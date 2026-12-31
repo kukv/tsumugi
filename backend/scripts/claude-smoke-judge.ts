@@ -10,8 +10,6 @@ export type Turn = {
   // 最後の応答の和。次の発言の起点
   last: number | undefined;
   answer: string;
-  // 呼んだ道具の名前
-  tools: string[];
 };
 
 // readTurn は 1 発言の間の stdout を読む。prev は前の発言の last。サブエージェントの行は数えない。
@@ -20,7 +18,6 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
   let first: number | undefined;
   let last: number | undefined;
   let answer = "";
-  const tools: string[] = [];
   for (const line of stdout.split("\n")) {
     const l = parse(line);
     if (l["type"] === "result") failed = l["is_error"] === true || l["subtype"] !== "success";
@@ -28,7 +25,6 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
     const message = record(l["message"]);
     const content = message["content"];
     for (const block of Array.isArray(content) ? content : []) {
-      if (record(block)["type"] === "tool_use") tools.push(String(record(block)["name"]));
       const text = record(block)["text"];
       if (typeof text === "string") answer += text;
     }
@@ -38,7 +34,7 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
     last = sum;
   }
   const growth = first === undefined || prev === undefined ? undefined : first - prev;
-  return { failed, growth, last, answer: answer.trim(), tools };
+  return { failed, growth, last, answer: answer.trim() };
 }
 
 // inputSum は usage の入力の和。無いか 0(claude が API の代わりに作ったエラーの応答)なら undefined。

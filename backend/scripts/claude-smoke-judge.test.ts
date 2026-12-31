@@ -132,24 +132,13 @@ describe("聞き直し", () => {
 describe("stdout の行から取り出す", () => {
   test("同じ応答が複数の行に分かれる", () => {
     const turn = readTurn(out(assistant("m1", 10_500, "あ"), assistant("m1", 10_500, "い"), result()), prev);
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい", tools: [] });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい" });
   });
 
   test("道具を呼んで応答が 2 つあれば、増え方は最初の応答、次の起点は最後の応答", () => {
     const turn = readTurn(out(assistant("m1", 10_500, ""), assistant("m2", 19_000, "う"), result()), prev);
     expect(turn.growth).toBe(500);
     expect(turn.last).toBe(19_000);
-  });
-
-  test("呼んだ道具の名前を返す。サブエージェントの分は数えない", () => {
-    const use = (parent: string | null) =>
-      JSON.stringify({
-        type: "assistant",
-        parent_tool_use_id: parent,
-        message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] },
-      });
-    expect(readTurn(out(use(null), result()), 0).tools).toEqual(["Read"]);
-    expect(readTurn(out(use("t0"), assistant("m1", 30_000, "はい"), result()), 0).tools).toEqual([]);
   });
 
   test("サブエージェントの行は数えない", () => {
@@ -162,7 +151,7 @@ describe("stdout の行から取り出す", () => {
       ),
       prev,
     );
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親", tools: [] });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親" });
   });
 
   test("usage の無い行、和が 0 の行は数えない。無ければ増え方も起点も無い", () => {
@@ -173,7 +162,7 @@ describe("stdout の行から取り出す", () => {
       message: { id: "e", content: [], usage: { input_tokens: 0, output_tokens: 0 } },
     });
     const none = readTurn(out(zero, "壊れた行", result(true)), prev);
-    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "", tools: [] });
+    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "" });
   });
 
   test("起点が無ければ増え方は無い。result の行が無ければ失敗", () => {
