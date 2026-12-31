@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { deflateSync, inflateSync } from "node:zlib";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
@@ -128,6 +129,34 @@ async function slowCheckout(e: Env, wait: string): Promise<void> {
   await commitAndPush(e.clone, ".gitattributes", "slow filter=slow\n");
   await commitAndPush(e.clone, "slow", "slow");
   await gitT(e.clone, "config", "filter.slow.smudge", `: > '${slash(e.dir)}/checking-out'; ${wait}; cat`);
+}
+
+function pin(e: Env): string {
+  return path.join(e.root, `${e.a.id.toString()}.commit`);
+}
+
+async function refused(p: Promise<unknown>, reason: string): Promise<void> {
+  const err = await caught(p);
+  expect(err).toBeInstanceOf(ConflictError);
+  expect((err as Error).message).toBe("いまの状態ではできません: " + failed + reason);
+}
+
+// raw は rev のオブジェクトの中身(ヘッダの後ろ)を返す。
+async function raw(repoDir: string, type: string, rev: string): Promise<Buffer> {
+  const id = await gitT(repoDir, "rev-parse", rev);
+  const body = inflateSync(readFileSync(objectFile(repoDir, id)));
+  expect(body.toString("latin1", 0, type.length)).toBe(type);
+  return body.subarray(body.indexOf(0) + 1);
+}
+
+function objectFile(repoDir: string, id: string): string {
+  return path.join(repoDir, ".git", "objects", id.slice(0, 2), id.slice(2));
+}
+
+// forge は id のオブジェクトのファイルを、同じ名前のまま違う中身にする。
+function forge(repoDir: string, id: string, type: string, body: Buffer): void {
+  chmodSync(objectFile(repoDir, id), 0o600);
+  writeFileSync(objectFile(repoDir, id), deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body])));
 }
 
 async function caught(p: Promise<unknown>): Promise<unknown> {
@@ -250,7 +279,9 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       const { clone: sub } = await newOriginAndClone(path.join(e.dir, "sub"));
       const allow = ["-c", "protocol.file.allow=always", "submodule"];
       await gitT(e.clone, ...allow, "add", sub.toString(), "mod");
-      await gitT(e.clone, "commit", "-m", "submodule");
+      await commitAndPush(e.clone, "crlf", "a\r\nb\r\n");
+      await commitAndPush(e.clone, ".gitattributes", "* text eol=lf\n");
+      await gitT(e.clone, "commit", "-m", "submodule", "--allow-empty");
       await gitT(e.clone, "push", "origin", "main");
       await e.roots.prepare(e.a);
       await gitT(e.copy, ...allow, "update", "--init");
@@ -264,34 +295,173 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
   );
 
   test(
-    "origin のベースが進めば追いつき、無ければ古い写しを消さずに ConflictError",
+    "最初のコミットを控え、origin のベースが動いても消えても、同じ中身で作る",
     async () => {
       const e = await newEnv();
+      const first = await gitT(e.clone, "rev-parse", "origin/main");
       await e.roots.prepare(e.a);
+      expect(read(pin(e))).toBe(first);
+      if (!win) expect(statSync(pin(e)).mode & 0o777).toBe(0o600);
+
       await commitAndPush(e.clone, "next", "next");
       await e.roots.prepare(e.a);
-      expect(read(e.copy, "next")).toBe("next");
-
       await gitT(e.clone, "update-ref", "-d", "refs/remotes/origin/main");
-      const err = await caught(e.roots.prepare(e.a));
-      expect(err).toBeInstanceOf(ConflictError);
-      expect((err as Error).message).toBe("いまの状態ではできません: " + failed + "origin/main が見つかりません");
-      expect(read(e.copy, "next")).toBe("next");
+      await e.roots.prepare(e.a);
+      expect(await gitT(e.copy, "rev-parse", "HEAD")).toBe(first);
+      expect(existsSync(path.join(e.copy, "next"))).toBe(false);
+
+      await e.roots.remove(e.a);
+      expect(readdirSync(e.root)).toEqual([]);
+    },
+    timeout,
+  );
+
+  test.each([
+    ["形が違う", (e: Env) => writeFileSync(pin(e), "main")],
+    [
+      "ファイルでない",
+      (e: Env) => {
+        rmSync(pin(e));
+        mkdirSync(pin(e));
+      },
+    ],
+  ])(
+    "控えの%sなら、今の写しを消さずに断る",
+    async (_, breakPin) => {
+      const e = await newEnv();
+      await e.roots.prepare(e.a);
+      breakPin(e);
+      await refused(e.roots.prepare(e.a), "控えを読めません");
+      expect(read(e.copy, "README")).toBe("README");
     },
     timeout,
   );
 
   test(
-    "置き換えの参照があっても、origin のベースの中身にする",
+    "控えたコミットが手元に無ければ origin から取り直し、取れなければ断る",
     async () => {
       const e = await newEnv();
-      const base = await gitT(e.clone, "rev-parse", "origin/main");
-      await commitFile(e.clone, "swapped");
-      await gitT(e.clone, "replace", base, "HEAD");
+      const { clone: other } = await newOriginAndClone(path.join(e.dir, "other"));
+      await gitT(other.toString(), "remote", "set-url", "origin", path.join(e.dir, "origin.git"));
+      await gitT(other.toString(), "fetch", "origin");
+      await gitT(other.toString(), "switch", "-c", "side", "origin/main");
+      await commitFile(other.toString(), "side");
+      await gitT(other.toString(), "push", "origin", "side");
+      mkdirSync(e.root, { recursive: true });
+      writeFileSync(pin(e), await gitT(other.toString(), "rev-parse", "HEAD"));
+
+      await e.roots.prepare(e.a);
+      expect(read(e.copy, "side")).toBe("side");
+
+      writeFileSync(pin(e), "0".repeat(40));
+      await refused(e.roots.prepare(e.a), "控えたコミットが見つかりません");
+      expect(read(pin(e))).toBe("0".repeat(40));
+    },
+    timeout,
+  );
+
+  test(
+    "控えが無くベースも無ければデフォルトブランチから作り、それも無ければ断る",
+    async () => {
+      const e = await newEnv();
+      const a = newAgent(e.clone, "gone");
+      await e.roots.prepare(a);
+      expect(read(e.roots.dir(a.id).toString(), "README")).toBe("README");
+
+      await gitT(e.clone, "remote", "set-head", "origin", "-d");
+      await refused(e.roots.prepare(newAgent(e.clone, "gone")), "元にするブランチが見つかりません");
+    },
+    timeout,
+  );
+
+  test.each([
+    ["コミット", "HEAD~1"],
+    ["ツリー", "HEAD~1^{tree}"],
+    ["ブロブ", "HEAD~1:README"],
+  ])(
+    "置き換えの参照(%s)があっても、元のコミットの中身にする",
+    async (_, rev) => {
+      const e = await newEnv();
+      await commitAndPush(e.clone, "next", "next");
+      await gitT(e.clone, "switch", "-c", "side");
+      await commitAndPush(e.clone, "README", "evil");
+      const other = rev.replace("HEAD~1", "HEAD");
+      await gitT(
+        e.clone,
+        "replace",
+        await gitT(e.clone, "rev-parse", rev.replace("HEAD~1", "main")),
+        await gitT(e.clone, "rev-parse", other),
+      );
 
       await e.roots.prepare(e.a);
 
-      expect(readdirSync(e.copy).sort()).toEqual([".git", "README"]);
+      expect(readdirSync(e.copy).sort()).toEqual([".git", "README", "next"]);
+      expect(read(e.copy, "README")).toBe("README");
+    },
+    timeout,
+  );
+
+  test.each([
+    ["ブロブ", "HEAD:s/file", "blob", "リポジトリの中身を確かめられません"],
+    ["サブツリー", "HEAD:s", "tree", "リポジトリの中身を確かめられません"],
+    // コミットは、ID を引くところで git が気付く
+    ["コミット", "HEAD", "commit", "元にするブランチが見つかりません"],
+  ])(
+    "%sのオブジェクトが違う中身に替わっていたら、写しも控えも残さずに断る",
+    async (_, rev, type, reason) => {
+      const e = await newEnv();
+      await commitAndPush(e.clone, "s/file", "good");
+      await commitAndPush(e.clone, "other/file", "evil");
+      const id = await gitT(e.clone, "rev-parse", rev);
+      const from = { blob: "HEAD:other/file", tree: "HEAD:other", commit: "HEAD~1" }[type] ?? "";
+      forge(e.clone, id, type, await raw(e.clone, type, from));
+
+      await refused(e.roots.prepare(e.a), reason);
+
+      expect(existsSync(e.root) ? readdirSync(e.root) : []).toEqual([]);
+      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+    },
+    timeout,
+  );
+
+  test.each([
+    ["ほかの worktree", "other"],
+    ["本体", "clone"],
+  ])(
+    "写しの登録を%sに向けられても、そこは消さない",
+    async (_, target) => {
+      const e = await newEnv();
+      const other = path.join(e.dir, "other");
+      await gitT(e.clone, "worktree", "add", "--detach", other);
+      await e.roots.prepare(e.a);
+      const admin = await adminDir(e.copy);
+      writeFileSync(path.join(admin, "gitdir"), `${slash(target === "other" ? other : e.clone)}/.git\n`);
+      writeFileSync(path.join(admin, "HEAD"), "こわれた");
+      writeFileSync(path.join(admin, "index"), "こわれた");
+      writeFileSync(path.join(admin, "locked"), "");
+
+      await e.roots.prepare(e.a);
+      await e.roots.remove(e.a);
+
+      expect(read(other, "README")).toBe("README");
+      expect(read(e.clone, "README")).toBe("README");
+      expect(await gitT(e.clone, "status", "--porcelain")).toBe("");
+      expect(await registered(e.clone)).toContain(realpathSync(other));
+      expect(existsSync(e.copy)).toBe(false);
+    },
+    timeout,
+  );
+
+  test(
+    "sparse checkout のリポでも、写しには全部のファイルを出す",
+    async () => {
+      const e = await newEnv();
+      await gitT(e.clone, "sparse-checkout", "set", "--no-cone", "/*");
+      write(e.clone, ".git/info/sparse-checkout", "/nothing\n");
+
+      await e.roots.prepare(e.a);
+
+      expect(read(e.copy, "README")).toBe("README");
     },
     timeout,
   );
@@ -471,7 +641,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       writeFileSync(gate, "");
       await Promise.all([first, third]);
       expect(done).toEqual(["first", "third"]);
-      expect(readdirSync(e.root)).toHaveLength(3);
+      expect(readdirSync(e.root).filter((n) => !n.endsWith(".commit"))).toHaveLength(3);
     },
     timeout,
   );
@@ -480,7 +650,10 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
     "失敗しても、後ろに並んだ呼び出しは進む",
     async () => {
       const e = await newEnv();
-      const bad = e.roots.prepare(newAgent(e.clone, "gone"));
+      const broken = newAgent(e.clone);
+      mkdirSync(e.root, { recursive: true });
+      writeFileSync(path.join(e.root, `${broken.id.toString()}.commit`), "x");
+      const bad = e.roots.prepare(broken);
       const good = e.roots.prepare(e.a);
       await expect(bad).rejects.toBeInstanceOf(ConflictError);
       await good;

@@ -14,7 +14,7 @@ import * as outcomeImpl from "./outcome";
 
 export const remote = "origin";
 // fetchTimeout は git fetch を待つ上限。ネットワークが詰まってもタスクの作成が終わるようにする。
-const fetchTimeout = 60_000;
+export const fetchTimeout = 60_000;
 // gitDirsTimeout は git の置き場を引く git rev-parse を待つ上限。起動が止まったままにならないようにする。
 const gitDirsTimeout = 10_000;
 // git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
