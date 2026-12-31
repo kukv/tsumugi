@@ -20,9 +20,10 @@ function PeerTasks({ peer }: { peer: RemoteView["peers"][number] }) {
   const headingId = useId();
   const tasks = useRemoteTasks(peer);
   const heading = `相手の PC: ${peer.name}`;
-  const rows = tasks.data?.flatMap((workspace) =>
-    workspace.tasks.map((task) => <TaskRow key={task.id} task={task} workspace={workspace.title} />),
-  );
+  // ID は相手が決めるので重なりうる。重なった key は古い行を残すので、並びの番号にする(行は状態を持たない)
+  const rows = tasks.data
+    ?.flatMap((workspace) => workspace.tasks.map((task) => ({ task, workspace: workspace.title })))
+    .map((row, i) => <TaskRow key={i} task={row.task} workspace={row.workspace} />);
 
   let note;
   if (!peer.canListTasks) {

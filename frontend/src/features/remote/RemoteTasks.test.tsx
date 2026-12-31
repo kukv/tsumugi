@@ -15,8 +15,6 @@ const peer: Peer = { id: "peer-1", name: "WIN-PC", number: "", canListTasks: tru
 const agent = (status: RemoteAgentView["status"], extra: Partial<RemoteAgentView> = {}): RemoteAgentView => ({
   id: `agent-${status}`,
   role: "agent",
-  name: "solo",
-  title: "solo",
   status,
   closed: false,
   ...extra,
@@ -126,6 +124,18 @@ test("対応待ちの説明は「相手の PC で対応待ち」", async () => {
   setup({ remoteTasks: async () => workspaces(["在庫の集計", "waiting"]) });
   await screen.findByText("在庫の集計");
   expect(screen.getByTitle("相手の PC で対応待ち")).toBeTruthy();
+});
+
+test("同じ ID が重なった一覧が替わっても、古い行は残らない", async () => {
+  const remoteTasks = vi
+    .fn<Api["remoteTasks"]>()
+    .mockResolvedValueOnce(workspaces(["重複", "idle"], ["重複", "idle"], ["重複", "idle"]))
+    .mockResolvedValue(workspaces(["今の内容", "idle"]));
+  const { emit } = setup({ remoteTasks });
+  await screen.findAllByText("重複");
+  emit({ type: "remoteTasks", peerId: peer.id });
+  await screen.findByText("今の内容");
+  expect(rows()).toEqual(["今の内容 仕事用 待機中"]);
 });
 
 test("相手がいなければ、見出しも出さず、問い合わせない", async () => {
