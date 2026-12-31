@@ -44,6 +44,20 @@ export function useIssueRemoteCode() {
   });
 }
 
+// 覚えた相手を取り消す。失敗しても切れていることがあるので、どちらでも取り直す。
+// revoking は、確かめを閉じて開き直したあとも、返事を待っているか(二重に送らない)
+export function useRevokeRemote(id: string) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  const mutationKey = ["revoke-remote", id];
+  const revoke = useMutation({
+    mutationKey,
+    mutationFn: () => api.revokeRemote(id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
+  });
+  return { revoke, revoking: useIsMutating({ mutationKey }) > 0 };
+}
+
 const connectKey = ["connect-remote"];
 
 export function useConnectRemote() {

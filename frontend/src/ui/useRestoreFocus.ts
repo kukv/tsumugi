@@ -12,9 +12,12 @@ type Options = {
 // 開く直前にフォーカスしていた要素を覚えておき、閉じたら戻す。
 export function useRestoreFocus({ blocking = false, holdFocus = false }: Options = {}) {
   const previous = useRef<HTMLElement | null>(null);
+  // 開いた元が入っていたダイアログ(ダイアログの上に重ねて開いたとき)
+  const below = useRef<HTMLElement | null>(null);
   return {
     onOpenAutoFocus: (event: Event) => {
       previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      below.current = previous.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
       // 開いた直後は最初のボタンでなく dialog 自体にフォーカスし、リングは Tab を押してから出す
       event.preventDefault();
       if (!holdFocus && event.target instanceof HTMLElement) {
@@ -26,8 +29,9 @@ export function useRestoreFocus({ blocking = false, holdFocus = false }: Options
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();
-      // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう画面の本体へ移す
-      const target = previous.current?.isConnected ? previous.current : document.querySelector<HTMLElement>("main");
+      // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう、下のダイアログか画面の本体へ移す
+      const target =
+        [previous.current, below.current].find((e) => e?.isConnected) ?? document.querySelector<HTMLElement>("main");
       target?.focus();
     },
   };
