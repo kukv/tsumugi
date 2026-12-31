@@ -16,7 +16,10 @@ import { fetchTimeout } from "../git/git";
 import * as proc from "../proc/proc";
 
 // LFS の大きな実体は取らない(読ませるのは設定だけ)。置き換えの参照で別の中身にしない。
-const gitEnv = { GIT_LFS_SKIP_SMUDGE: "1", GIT_NO_REPLACE_OBJECTS: "1" };
+const gitEnv = { GIT_LFS_SKIP_SMUDGE: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" };
+
+// origin が答えないと、同じ本体のエージェントが順に待つので、fetch より短くする。
+const lsRemoteTimeout = 10_000;
 
 // 写しは設定を読むためだけなので、本体のフック・fsmonitor・サブモジュールの取り出しは動かさない。
 // longpaths は Windows の深いパスのため。
@@ -115,9 +118,13 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       const prefix = path.join(tmp, "pack", "p");
       try {
         await mkdir(path.dirname(prefix), { recursive: true, mode: 0o700 });
-        const list = await git(repoDir, ["rev-list", "--objects", "--no-walk", commit], signal);
-        // 各行は「ID パス」。ID だけを渡す
-        const stdin = list.replaceAll(/ [^\n]*/g, "");
+        // partial clone で足りないブロブは「?ID」で出させ、pack-objects にまとめて取らせる(1 つずつ取りに行かせない)。
+        // 足りないツリーの下は「?ID」にも出ないので、先にツリーだけを読んで取らせる
+        const args = ["rev-list", "--objects", "--no-walk"];
+        await git(repoDir, [...args, "--filter=blob:none", commit], signal);
+        const list = await git(repoDir, [...args, "--missing=print", commit], signal);
+        // 各行は「ID パス」か「?ID」。ID だけを渡す
+        const stdin = list.replaceAll(/^\?| [^\n]*/gm, "");
         const name = trimSpace(await git(repoDir, ["pack-objects", "-q", prefix], signal, { stdin }));
         // index-pack はパックの中身から ID を計算し直す
         await git(repoDir, ["index-pack", "--verify", `${prefix}-${name}.pack`], signal);
@@ -249,7 +256,7 @@ async function firstCommit(a: agent.Agent, signal?: AbortSignal): Promise<{ comm
   let out: string;
   try {
     const args = ["ls-remote", "--symref", "origin", "HEAD", base];
-    out = await git(repoDir, args, proc.withTimeout(signal, fetchTimeout));
+    out = await git(repoDir, args, proc.withTimeout(signal, lsRemoteTimeout));
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     console.warn("origin に聞けないので、手元の参照から作ります", { repo: repoDir, err: errorText(e) });

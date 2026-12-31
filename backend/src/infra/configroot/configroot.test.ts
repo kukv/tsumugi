@@ -574,10 +574,12 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
     timeout,
   );
 
-  test.each(["shallow", "partial", "sha256"] as const)(
+  test.each(["shallow", "partial", "treeless", "sha256"] as const)(
     "%s のリポでも作れる",
     async (kind) => {
-      const dir = path.join(tempDir(), "置き 場");
+      // パスに日本語があると、サーバーがフィルタの指定を無視して、全部の実体を送る
+      const filtered = kind === "partial" || kind === "treeless";
+      const dir = path.join(tempDir(), filtered ? "files" : "置き 場");
       mkdirSync(dir);
       isolate();
       const origin = path.join(dir, "origin.git");
@@ -588,10 +590,19 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await gitT(dir, "init", "-b", "main", ...format, src);
       await gitT(src, "remote", "add", "origin", origin);
       await commitFile(src, "old");
+      for (let n = 0; n < 20; n++) write(src, `blobs/${n}`, `${n}`);
+      await gitT(src, "add", "blobs");
       await commitAndPush(src, "new", "new");
       const clone = path.join(dir, "repo");
-      const how = { shallow: ["--depth=1"], partial: ["--filter=blob:none", "--no-checkout"], sha256: [] }[kind];
+      const how = {
+        shallow: ["--depth=1"],
+        partial: ["--filter=blob:none", "--no-checkout"],
+        treeless: ["--filter=tree:0", "--no-checkout"],
+        sha256: [],
+      }[kind];
       await gitT(dir, "clone", "-q", ...how, pathToFileURL(origin).href, clone);
+      const missing = await gitT(clone, "rev-list", "--objects", "--all", "--missing=print");
+      expect(missing.includes("?")).toBe(filtered);
       const roots = new ConfigRoots(fspath.newAbs(path.join(dir, "config-roots")));
       const a = newAgent(clone);
 
@@ -599,6 +610,9 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await roots.prepare(a);
 
       expect(read(roots.dir(a.id).toString(), "new")).toBe("new");
+      // partial clone で足りない実体を 1 つずつ取りに行くと、パックが実体の数だけ増える
+      const packs = readdirSync(path.join(clone, ".git", "objects", "pack")).filter((f) => f.endsWith(".pack"));
+      expect(packs.length).toBeLessThan(5);
     },
     timeout,
   );
