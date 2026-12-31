@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import {
   appendFileSync,
   chmodSync,
-  cpSync,
   existsSync,
   lstatSync,
+  cpSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -339,6 +339,26 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
     timeout,
   );
 
+  test(
+    "本体の .git に commondir があれば git を流さずに断り、閉じるときはフォルダと控えだけを消す",
+    async () => {
+      const e = await newEnv();
+      await slowCheckout(e, "true");
+      const other = path.join(e.dir, "other-git");
+      cpSync(path.join(e.clone, ".git"), other, { recursive: true });
+      await gitT(e.clone, "config", "--unset", "filter.slow.smudge");
+      await e.roots.prepare(e.a);
+      writeFileSync(path.join(e.clone, ".git", "commondir"), `${slash(other)}\n`);
+
+      await refused(e.roots.prepare(e.a), "リポジトリの本体の .git が書き換えられています");
+      await e.roots.remove(e.a);
+
+      expect(existsSync(path.join(e.dir, "checking-out"))).toBe(false);
+      expect(readdirSync(e.root)).toEqual([]);
+    },
+    timeout,
+  );
+
   test.each([
     ["形が違う", (e: Env) => writeFileSync(pin(e), "main")],
     [
@@ -354,7 +374,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       const e = await newEnv();
       await e.roots.prepare(e.a);
       breakPin(e);
-      await refused(e.roots.prepare(e.a), "控えを読めません");
+      await refused(e.roots.prepare(e.a), "設定の元にしたコミットの記録を読めません。エージェントを作り直してください");
       expect(read(e.copy, "README")).toBe("README");
     },
     timeout,
@@ -377,7 +397,10 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       expect(read(e.copy, "side")).toBe("side");
 
       writeFileSync(pin(e), "0".repeat(40));
-      await refused(e.roots.prepare(e.a), "控えたコミットが見つかりません");
+      await refused(
+        e.roots.prepare(e.a),
+        "設定の元にしたコミットが見つかりません。ネットワークにつながっていれば、エージェントを作り直してください",
+      );
       expect(read(pin(e))).toBe("0".repeat(40));
     },
     timeout,

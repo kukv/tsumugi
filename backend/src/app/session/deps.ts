@@ -20,7 +20,7 @@ export type SpecFunc = (t: task.Task, a: agent.Member, signal?: AbortSignal) => 
 
 // ConfigRoots はエージェントの Claude Code に設定を読ませる「設定の写し」を用意する。実装は infra/configroot。
 export interface ConfigRoots {
-  // prepare は a の写しを無ければ作り、あれば origin/<ベース> の中身に戻す。
+  // prepare は a の写しを作り直す。中身は、最初に作ったときに控えたコミットのもの。
   prepare(a: agent.Agent, signal?: AbortSignal): Promise<void>;
 }
 

@@ -9,7 +9,7 @@ const dirs = (gitDir: string, commonDir: string): sandbox.GitDirs => ({
 });
 
 const guarded = (commonDir: string) =>
-  ["HEAD", "index", "hooks", "config", "config.worktree", "info/attributes"].map((n) =>
+  ["HEAD", "index", "hooks", "config", "config.worktree", "commondir", "info/attributes"].map((n) =>
     fspathtest.abs(`${commonDir}/${n}`),
   );
 

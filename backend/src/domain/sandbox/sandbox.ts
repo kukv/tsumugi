@@ -17,12 +17,11 @@ function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
 }
 
 // 本体の共通の置き場で塞ぐ所。HEAD と index は本体のチェックアウトのもの。
-// hooks、config、config.worktree、info/attributes は、サンドボックスの外で走る git に命令や変換を仕込める。
+// hooks、config、config.worktree、commondir(設定と参照の読み先を変える)、info/attributes は、サンドボックスの外で走る git に命令や変換を仕込める。
 // info を丸ごと塞ぐと gc が info/refs を書けず、本体の自動の掃除が止まる。refs はコミットに要るので塞がない。
 function guarded(commonDir: fspath.Abs): fspath.Abs[] {
-  return ["HEAD", "index", "hooks", "config", "config.worktree", "info/attributes"].map((name) =>
-    commonDir.join(...name.split("/")),
-  );
+  const names = ["HEAD", "index", "hooks", "config", "config.worktree", "commondir", "info/attributes"];
+  return names.map((name) => commonDir.join(...name.split("/")));
 }
 
 // worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に

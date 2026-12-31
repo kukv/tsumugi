@@ -74,10 +74,13 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
     return this.run(a, "エージェントに読ませる設定を用意できません", signal, async () => {
       const repoDir = a.repoDir.toString();
       if (!(await hasRepo(repoDir))) throw new Failure("リポジトリの本体が見つかりません");
+      if (await redirected(repoDir)) throw new Failure("リポジトリの本体の .git が書き換えられています");
       const pinned = await readPin(this.pin(a.id));
       const { commit, pin } = pinned === undefined ? await firstCommit(a, signal) : { commit: pinned, pin: false };
       if (pinned !== undefined && !(await fetched(a, pinned, signal))) {
-        throw new Failure("控えたコミットが見つかりません");
+        throw new Failure(
+          "設定の元にしたコミットが見つかりません。ネットワークにつながっていれば、エージェントを作り直してください",
+        );
       }
       await this.discard(a, signal);
       await mkdir(this.root.toString(), { recursive: true, mode: 0o700 });
@@ -177,14 +180,14 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
     });
   }
 
-  // discard はフォルダと、本体の worktree の一覧にあるこの写しの登録を消す。本体が無ければフォルダだけ消す。
+  // discard はフォルダと、本体の worktree の一覧にあるこの写しの登録を消す。本体が無いか差し替えられていればフォルダだけ消す。
   private async discard(a: agent.Agent, signal?: AbortSignal): Promise<void> {
     const dir = this.dir(a.id).toString();
     // 一時の置き場は、途中でアプリが終わると残る
     await removeDir(`${dir}.verify`);
     await removeDir(dir);
     const repoDir = a.repoDir.toString();
-    if (!(await hasRepo(repoDir))) return;
+    if (!(await hasRepo(repoDir)) || (await redirected(repoDir))) return;
     const want = path.join(await realpathIfExists(this.root.toString()), a.id.toString());
     const list = await git(repoDir, ["worktree", "list", "--porcelain"], signal);
     const prefix = "worktree ";
@@ -288,7 +291,11 @@ async function fetched(a: agent.Agent, id: string, signal?: AbortSignal): Promis
   const repoDir = a.repoDir.toString();
   if ((await commitOf(repoDir, id, signal)) !== undefined) return true;
   try {
-    await git(repoDir, ["fetch", "--no-tags", "origin", id], proc.withTimeout(signal, fetchTimeout));
+    await git(
+      repoDir,
+      ["fetch", "--no-tags", "--no-write-fetch-head", "origin", id],
+      proc.withTimeout(signal, fetchTimeout),
+    );
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     console.warn("コミットを取得できません", { agent: a.id.toString(), err: brief(e) });
@@ -300,7 +307,8 @@ async function readPin(file: string): Promise<string | undefined> {
   const st = await lstatIfExists(file);
   if (st === undefined) return undefined;
   const id = st.isFile() ? trimSpace(await readFile(file, "utf8")) : "";
-  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id)) throw new Failure("控えを読めません");
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id))
+    throw new Failure("設定の元にしたコミットの記録を読めません。エージェントを作り直してください");
   return id;
 }
 
@@ -314,6 +322,11 @@ async function writePin(file: string, commit: string): Promise<void> {
 
 async function hasRepo(repoDir: string): Promise<boolean> {
   return (await lstatIfExists(path.join(repoDir, ".git"))) !== undefined;
+}
+
+// redirected は本体の .git に commondir があるか(普段は無い。git が設定も参照もその先から読む)。
+async function redirected(repoDir: string): Promise<boolean> {
+  return (await lstatIfExists(path.join(repoDir, ".git", "commondir"))) !== undefined;
 }
 
 // git は本体 repoDir に対して git を流し、標準出力を返す。置き場を指定して、親のフォルダのリポを探させない。
