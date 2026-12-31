@@ -315,7 +315,7 @@ describe("compose", () => {
   });
 
   test.skipIf(!gittest.hasGit)(
-    "エージェントの起動の指定に、System の鍵の置き場所が渡る",
+    "エージェントの起動の指定に、System の鍵の置き場所と、先に用意した設定の写しが渡る",
     async () => {
       const lead = leadTask();
       const { tk, a } = await withRepo(lead.tk, lead.a);
@@ -327,6 +327,14 @@ describe("compose", () => {
       const watch = new sessiontest.Watch();
       const cli = new sessiontest.Adapter(watch);
       const { c } = await build({ cli });
+      // 起動を呼んだ時点で、渡す設定の写しができているか
+      const copy = path.join(dir, "config-roots", a.id.toString());
+      const ready: boolean[] = [];
+      const start = cli.start.bind(cli);
+      spyOn(cli, "start").mockImplementation(async (o) => {
+        if (o.configRoot !== undefined) ready.push(existsSync(path.join(o.configRoot.toString(), ".git")));
+        return start(o);
+      });
 
       expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
         ok: true,
@@ -336,6 +344,8 @@ describe("compose", () => {
       const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
       await watch.until("エージェントの起動", () => mine() !== undefined);
       const opts = mine();
+      expect(opts?.configRoot?.toString()).toBe(copy);
+      expect(ready).toEqual([true]);
       expect(opts?.hidden.map(String)).toEqual([keysDir()]);
       expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
     },

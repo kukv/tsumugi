@@ -15,6 +15,7 @@ function opts(): StartOptions {
     choice: model.defaultChoice,
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir: fspathtest.abs("/app/claude-plugin"),
     env: [],
     permissionMode: "",
@@ -61,6 +62,7 @@ describe("TestArgsAgent", () => {
       "allowedTools",
       "disallowedTools",
       "settingSources",
+      "projectConfigRoot",
     ]) {
       expect(Object.hasOwn(got, key)).toBe(false);
     }
@@ -136,6 +138,20 @@ describe("sdkOptions のサンドボックス", () => {
     const got = sdkOptions({ ...opts(), sandbox: scope }, parts());
     expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
     expect(got.settingsDelivery).toBe("initialize");
+  });
+});
+
+describe("sdkOptions の設定の写し", () => {
+  test("projectConfigRoot に入れ、サンドボックス、拒否の決まり、フック、プラグイン、再開の指定は変えない", () => {
+    const base = {
+      ...opts(),
+      resume: agent.newSessionID("sess-1"),
+      hidden: [fspathtest.abs("/s/remote")],
+      sandbox: { allowWrite: [], denyWrite: [fspathtest.abs("/w/b")], denyRead: [] },
+    };
+    const injected: SdkParts = { ...parts(), hooks: {} };
+    const got = sdkOptions({ ...base, configRoot: fspathtest.abs("/app/config-roots/a") }, injected);
+    expect(got).toEqual({ ...sdkOptions(base, injected), projectConfigRoot: fspathtest.path("/app/config-roots/a") });
   });
 });
 

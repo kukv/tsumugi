@@ -258,6 +258,7 @@ async function main(): Promise<void> {
     choice,
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir: fspath.newAbs(pluginDir),
     env,
     permissionMode: "",
@@ -284,6 +285,7 @@ async function main(): Promise<void> {
     choice,
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode,
@@ -631,12 +633,27 @@ async function main(): Promise<void> {
   const sbAgents = [fspath.newAbs(sbAgent), fspath.newAbs(sbOther)];
   // リードの worktree。9c の ws_add が足す
   const sbOwn = [fspath.newAbs(sbLead)];
-  const leadScope = async (): Promise<sandbox.Scope> =>
-    sandbox.forLead(
-      await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
-      sbAgents,
+  // 設定の写しと本体の .claude はこのスクリプトでは使わないので、もともと塞ぐ鍵の置き場所を渡す
+  const forSbAgent = async (worktree: fspath.Abs, secret: fspath.Abs): Promise<sandbox.Scope> =>
+    sandbox.forAgent({
+      worktree,
+      own: await gits.gitDirs(worktree),
+      repoDir: secret,
+      copies: secret,
+      copyGitDir: secret,
       secret,
-    );
+    });
+  const forSbLead = async (worktrees: readonly fspath.Abs[], secret: fspath.Abs): Promise<sandbox.Scope> =>
+    sandbox.forLead({
+      own: await Promise.all(
+        worktrees.map(async (d) => ({ worktree: d, repoDir: secret, dirs: await gits.gitDirs(d) })),
+      ),
+      agents: sbAgents,
+      taskDir: fspath.newAbs(sbTask),
+      copies: secret,
+      secret,
+    });
+  const leadScope = (): Promise<sandbox.Scope> => forSbLead(sbOwn, secret);
   const sbAgentOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),
     cwd: fspath.newAbs(sbAgent),
@@ -647,7 +664,7 @@ async function main(): Promise<void> {
       approved: async () => true,
       secret,
     },
-    sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent)), secret),
+    sandbox: await forSbAgent(fspath.newAbs(sbAgent), secret),
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),
@@ -937,21 +954,11 @@ async function main(): Promise<void> {
       approved: async () => true,
       secret: f.remote,
     },
-    sandbox: openSupport(
-      f,
-      sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent)), f.remote),
-    ),
+    sandbox: openSupport(f, await forSbAgent(fspath.newAbs(sbAgent), f.remote)),
   });
   // リードの worktree は 9b と同じもの(9c が足した分は入れない)
   const fakeLeadScope = async (f: Fake): Promise<sandbox.Scope> =>
-    openSupport(
-      f,
-      sandbox.forLead(
-        [{ worktree: fspath.newAbs(sbLead), dirs: await gits.gitDirs(fspath.newAbs(sbLead)) }],
-        sbAgents,
-        f.remote,
-      ),
-    );
+    openSupport(f, await forSbLead([fspath.newAbs(sbLead)], f.remote));
   const fakeLeadOpts = async (f: Fake): Promise<StartOptions> => ({
     ...leadOpts(),
     cwd: fspath.newAbs(sbTask),
@@ -1594,7 +1601,7 @@ async function main(): Promise<void> {
   const hookFake = fakeRemote("fake-hook", true, "Application Support");
   const hookOpts = async (work: string): Promise<StartOptions> => {
     const cwd = fspath.newAbs(work);
-    const scope = sandbox.forAgent(cwd, await gits.gitDirs(cwd), hookFake.remote);
+    const scope = await forSbAgent(cwd, hookFake.remote);
     return {
       ...agentOpts(),
       cwd,

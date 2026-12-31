@@ -908,3 +908,17 @@ describe("Claude の設定への書き込み", () => {
     }
   });
 });
+
+// 設定の写しは作業フォルダの外なので、書く道具はどちらの役割でも断る。
+describe("TestGuardConfigRoot", () => {
+  test("エージェントもリードも、設定の写しには書けない", async () => {
+    const task = tempDir();
+    const wt = path.join(task, "nimbus");
+    mkdirSync(wt);
+    const write = { file_path: path.join(tempDir(), "config-roots", "a", ".claude", "settings.json") };
+    for (const s of [scope(wt, task), leadScope(task, { own: [wt], agents: [] })]) {
+      expect(await checkTool(s, "Write", write, wt)).toMatchObject({ deny: true });
+      expect(await checkTool(s, "Edit", write, wt)).toMatchObject({ deny: true });
+    }
+  });
+});

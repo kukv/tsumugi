@@ -162,7 +162,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
-  const configRoots = new ConfigRoots(support.join("config-roots"));
+  const configRootsDir = support.join("config-roots");
+  const configRoots = new ConfigRoots(configRootsDir);
   // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
   const publisher = new Publisher();
   const notifier = new Notifier({
@@ -213,6 +214,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
           attachments,
           gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
+          configRoots: { root: configRootsDir, dir: (id) => configRoots.dir(id) },
         },
         signal,
       ),
@@ -469,6 +471,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     choice: model.defaultChoice,
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir,
     env: [],
     permissionMode: "",

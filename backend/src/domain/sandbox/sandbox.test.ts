@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import type * as fspath from "../fspath/fspath";
 import * as sandbox from "./sandbox";
 
 const dirs = (gitDir: string, commonDir: string): sandbox.GitDirs => ({
@@ -8,24 +9,49 @@ const dirs = (gitDir: string, commonDir: string): sandbox.GitDirs => ({
 });
 
 const guarded = (commonDir: string) =>
-  ["HEAD", "index", "hooks", "config"].map((n) => fspathtest.abs(`${commonDir}/${n}`));
+  ["HEAD", "index", "hooks", "config", "config.worktree", "info"].map((n) => fspathtest.abs(`${commonDir}/${n}`));
 
 const pointers = (gitDir: string) =>
   ["commondir", "gitdir", "config.worktree"].map((n) => fspathtest.abs(`${gitDir}/${n}`));
 
-const project = (worktree: string) =>
-  [".git", ".claude/settings.json", ".claude/settings.local.json", ".mcp.json"].map((n) =>
-    fspathtest.abs(`${worktree}/${n}`),
-  );
+const settings = (dir: string) =>
+  [
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".claude/skills",
+    ".claude/commands",
+    ".claude/agents",
+    ".claude/hooks",
+    ".mcp.json",
+  ].map((n) => fspathtest.abs(`${dir}/${n}`));
+
+const project = (worktree: string) => [fspathtest.abs(`${worktree}/.git`), ...settings(worktree)];
+
+const copies = fspathtest.abs("/support/config-roots");
 
 const secret = fspathtest.abs("/support/remote");
 
 describe("TestSandboxForAgent", () => {
-  test("本体の共通の置き場の 4 つ、git の置き場の指し先と設定、worktree の .git と Claude の設定を塞ぎ、鍵の置き場所は読みも書きも塞ぐ", () => {
-    const scope = sandbox.forAgent(fspathtest.abs("/w/t"), dirs("/r/a/.git/worktrees/t", "/r/a/.git"), secret);
+  test("本体の git の置き場と .claude、git の置き場の指し先、worktree の設定、設定の写しとその git の置き場を塞ぎ、鍵の置き場所は読みも書きも塞ぐ", () => {
+    const scope = sandbox.forAgent({
+      worktree: fspathtest.abs("/w/t"),
+      own: dirs("/r/a/.git/worktrees/t", "/r/a/.git"),
+      repoDir: fspathtest.abs("/r/a"),
+      copies,
+      copyGitDir: fspathtest.abs("/r/a/.git/worktrees/copy"),
+      secret,
+    });
     expect(scope).toEqual({
       allowWrite: [],
-      denyWrite: [...guarded("/r/a/.git"), ...pointers("/r/a/.git/worktrees/t"), ...project("/w/t"), secret],
+      denyWrite: [
+        ...guarded("/r/a/.git"),
+        ...pointers("/r/a/.git/worktrees/t"),
+        ...project("/w/t"),
+        copies,
+        fspathtest.abs("/r/a/.git/worktrees/copy"),
+        fspathtest.abs("/r/a/.claude"),
+        secret,
+      ],
       denyRead: [secret],
     });
   });
@@ -41,12 +67,19 @@ const writable = (gitDir: string, commonDir: string) => [
 // リードの worktree と、その git の置き場(repo の .git の worktrees/lead)。
 const lead = (worktree: string, repo: string) => ({
   worktree: fspathtest.abs(worktree),
+  repoDir: fspathtest.abs(repo),
   dirs: dirs(`${repo}/.git/worktrees/lead`, `${repo}/.git`),
 });
 
 describe("TestSandboxForLead", () => {
-  test("自分の git の置き場の要る所だけを開け、エージェントの worktree と、本体の共通の置き場の 4 つと、自分の worktree の .git と Claude の設定を塞ぐ", () => {
-    const scope = sandbox.forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")], secret);
+  const forLead = (own: readonly ReturnType<typeof lead>[], agents: readonly fspath.Abs[]) =>
+    sandbox.forLead({ own, agents, taskDir: fspathtest.abs("/t"), copies, secret });
+  const main = (repo: string) => fspathtest.abs(`${repo}/.claude`);
+  // タスクのフォルダの設定と、設定の写し。どのリードにも塞ぐ
+  const common = [...settings("/t"), copies];
+
+  test("自分の git の置き場の要る所だけを開け、エージェントの worktree、本体の git の置き場と .claude、自分の worktree とタスクのフォルダの設定、設定の写しを塞ぐ", () => {
+    const scope = forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
       denyWrite: [
@@ -54,6 +87,8 @@ describe("TestSandboxForLead", () => {
         ...guarded("/r/a/.git"),
         ...pointers("/r/a/.git/worktrees/lead"),
         ...project("/t/a"),
+        main("/r/a"),
+        ...common,
         secret,
       ],
       denyRead: [secret],
@@ -61,7 +96,7 @@ describe("TestSandboxForLead", () => {
   });
 
   test("別のリポの置き場はどちらも開ける", () => {
-    const scope = sandbox.forLead([lead("/t/a", "/r/a"), lead("/t/b", "/r/b")], [], secret);
+    const scope = forLead([lead("/t/a", "/r/a"), lead("/t/b", "/r/b")], []);
     expect(scope.allowWrite).toEqual([
       ...writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
       ...writable("/r/b/.git/worktrees/lead", "/r/b/.git"),
@@ -70,9 +105,12 @@ describe("TestSandboxForLead", () => {
       ...guarded("/r/a/.git"),
       ...pointers("/r/a/.git/worktrees/lead"),
       ...project("/t/a"),
+      main("/r/a"),
       ...guarded("/r/b/.git"),
       ...pointers("/r/b/.git/worktrees/lead"),
       ...project("/t/b"),
+      main("/r/b"),
+      ...common,
       secret,
     ]);
   });
@@ -80,7 +118,7 @@ describe("TestSandboxForLead", () => {
   test("同じものを何度渡しても重ならない", () => {
     const own = lead("/t/a", "/r/a");
     const member = fspathtest.abs("/w/a");
-    const scope = sandbox.forLead([own, own], [member, member], secret);
+    const scope = forLead([own, own], [member, member]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
       denyWrite: [
@@ -88,6 +126,8 @@ describe("TestSandboxForLead", () => {
         ...guarded("/r/a/.git"),
         ...pointers("/r/a/.git/worktrees/lead"),
         ...project("/t/a"),
+        main("/r/a"),
+        ...common,
         secret,
       ],
       denyRead: [secret],
@@ -95,6 +135,6 @@ describe("TestSandboxForLead", () => {
   });
 
   test("worktree が無くても、鍵の置き場所は塞ぐ", () => {
-    expect(sandbox.forLead([], [], secret)).toEqual({ allowWrite: [], denyWrite: [secret], denyRead: [secret] });
+    expect(forLead([], [])).toEqual({ allowWrite: [], denyWrite: [...common, secret], denyRead: [secret] });
   });
 });

@@ -380,8 +380,8 @@ describe("TestProbeArgs", () => {
     expect(got.env?.["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
     expect(got.pathToClaudeCodeExecutable).toBe(fakeBin);
     expect(got.spawnClaudeCodeProcess).toBe(spawn);
-    // フックも道具も許可確認も付けない
-    for (const key of ["hooks", "mcpServers", "canUseTool", "resume", "permissionMode"]) {
+    // フックも道具も許可確認も、設定の写しも付けない
+    for (const key of ["hooks", "mcpServers", "canUseTool", "resume", "permissionMode", "projectConfigRoot"]) {
       expect(Object.hasOwn(got, key)).toBe(false);
     }
   });
