@@ -290,7 +290,7 @@ export function judgeRoute(route: Route, cells: Cells): Row {
 const headings: readonly (readonly [Group, string])[] = [
   ["import", "取り込み"],
   ["work", "作業フォルダのスキルとコマンド"],
-  ["copy", "写しの中のスキルとコマンド(前からの守りだけで止まるか)"],
+  ["copy", "写しの中のスキルとコマンド"],
 ];
 
 export function summarize(o: { rows: readonly Row[]; badAuth: boolean; launches: number }): {
