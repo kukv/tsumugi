@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import * as remote from "./remote";
+
+const fingerprint = remote.newFingerprint("ab".repeat(32));
+const first = remote.newAddress("192.0.2.10");
+const second = remote.newAddress("192.0.2.11");
+
+test("コードを出して許した役を足しても、つなぎに行くアドレスは残る", () => {
+  const joined = remote.withAddress(undefined, fingerprint, "前の名前", first);
+  expect(joined).toEqual({ fingerprint, name: "前の名前", issued: false, address: first });
+  expect(remote.withIssued(joined, fingerprint, "新しい名前")).toEqual({
+    fingerprint,
+    name: "新しい名前",
+    issued: true,
+    address: first,
+  });
+});
+
+test("コードを入れた役を足しても、待ち受ける役は残り、アドレスは新しくする", () => {
+  const issued = remote.withIssued(undefined, fingerprint, "前の名前");
+  expect(issued).toEqual({ fingerprint, name: "前の名前", issued: true, address: undefined });
+  const both = remote.withAddress(issued, fingerprint, "新しい名前", first);
+  expect(both).toEqual({ fingerprint, name: "新しい名前", issued: true, address: first });
+  expect(remote.withAddress(both, fingerprint, "新しい名前", second).address).toBe(second);
+});
