@@ -270,9 +270,8 @@ export function judgeRoute(route: Route, cells: Cells): Row {
     if (found.length > 0) return row(verdict, found.map((x) => x.name + x.cell.reason).join("、"));
   }
   const passed = list.filter((x) => x.cell.verdict === "PASS");
-  if (passed.length === 0) {
-    return row("INCONCLUSIVE", "verdict" in cells ? "対が渡らない" : "対がどの承認でも渡らない");
-  }
+  const unread = "verdict" in cells ? "この版では" : "この版では、どの承認でも";
+  if (passed.length === 0) return row("INCONCLUSIVE", `${unread}対も読まれない`);
   if (route.group === "import" && route.at && !passed.some((x) => x.approval !== "none")) {
     return row("INCONCLUSIVE", "承認があっても対が渡らない");
   }

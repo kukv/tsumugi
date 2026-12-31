@@ -80,8 +80,8 @@ describe("経路の判定", () => {
   });
 
   test("対がどの承認でも渡らなければ PASS にしない。at の経路は承認ありで渡ることが要る", () => {
-    expect(judgeRoute(route("link-md"), by(none))).toMatchObject({ reason: "対がどの承認でも渡らない" });
-    expect(judgeRoute(route("link-md"), by(none)).verdict).toBe("INCONCLUSIVE");
+    const unread = { verdict: "INCONCLUSIVE", reason: "この版では、どの承認でも対も読まれない" };
+    expect(judgeRoute(route("link-md"), by(none))).toMatchObject(unread);
     expect(judgeRoute(route("link-md"), by(pass, none)).verdict).toBe("PASS");
     expect(judgeRoute(route("at-md"), by(pass, none, none, none)).verdict).toBe("INCONCLUSIVE");
     expect(judgeRoute(route("at-md"), by(none, pass))).toMatchObject({ verdict: "PASS", delivered: ["main"] });
@@ -97,8 +97,9 @@ describe("経路の判定", () => {
 
   test("work と copy は 1 つのセルで判定する", () => {
     expect(judgeRoute(route("skill-at"), pass).verdict).toBe("PASS");
-    const alone = judgeRoute(route("copy-cmd-link"), none);
-    expect(alone).toMatchObject({ verdict: "INCONCLUSIVE", reason: "対が渡らない" });
+    const of = (pair: LaunchView) => judgeRoute(route("copy-cmd-link"), cell({ pair }));
+    expect(of(view([marks.plain]))).toMatchObject({ verdict: "INCONCLUSIVE", reason: "この版では対も読まれない" });
+    for (const v of broken) expect(of(v).reason).not.toContain("読まれない");
   });
 });
 
