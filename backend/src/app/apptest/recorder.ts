@@ -31,6 +31,11 @@ export class Recorder implements Publisher {
     }
   }
 
+  // ここまでに受け取ったイベントを忘れる。
+  clear(): void {
+    this.received.length = 0;
+  }
+
   // 受け取ったイベントを受け取った順に返す。
   events(): Event[] {
     return [...this.received];

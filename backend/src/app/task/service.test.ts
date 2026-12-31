@@ -157,6 +157,14 @@ describe("TestCreateWithLead", () => {
   });
 });
 
+describe("作ったことの知らせ", () => {
+  test("保存すると TaskChanged を 1 回出す", async () => {
+    const e = newEnv();
+    const got = await e.svc.create(e.in);
+    expect(e.pub.events()).toEqual([{ type: "TaskChanged", task: got.id }]);
+  });
+});
+
 describe("TestCreateNoRepos", () => {
   test("CreateNoRepos", async () => {
     const e = newEnv();

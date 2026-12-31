@@ -59,7 +59,7 @@ export async function restore(d: Deps, id: task.ID, signal?: AbortSignal): Promi
   d.publisher.publish({ type: "TaskChanged", task: id });
 }
 
-// close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
+// close はタスクを閉じ、消したら TaskChanged を発行する。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
 // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチとメンバーの記録は消し済みとして進む)。
 // 全員を引退させたあとで失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
 // 素通しすると internal になり、引退したまま誰にも送れないことと、閉じ直せば片づくことが利用者に見えないため。
@@ -72,7 +72,7 @@ export async function close(d: Deps, id: task.ID, signal?: AbortSignal): Promise
 }
 
 // discard は未コミット・未 push の変更ごとタスクを閉じ、取り込んでいないローカルブランチも消す。
-// 変更の有無は調べない。origin のブランチには触れない。途中で失敗したときの扱いは close と同じ。
+// TaskChanged は close と同じ。変更の有無は調べない。origin のブランチには触れない。途中で失敗したときの扱いは close と同じ。
 export async function discard(d: Deps, id: task.ID, signal?: AbortSignal): Promise<void> {
   const t = await d.tasks.find(id, signal);
   await retire(d, t, async () => {}, signal);
@@ -90,6 +90,7 @@ async function remove(d: Deps, t: task.Task, discard: boolean, signal?: AbortSig
 }
 
 // dismantle は worktree とタスクのディレクトリ、エージェントの設定の写し、ローカルブランチ(discard でなければ取り込み済みだけ)、メンバーの記録を消し、タスクを消す。
+// タスクを消したら TaskChanged を発行する。
 // タスクが先に消えるとやり直せないので、タスクは最後に消す。git の失敗で会話を先に失わないよう、メンバーの記録はブランチのあとに消す。
 async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
   for (const w of t.worktrees()) {
@@ -114,6 +115,7 @@ async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: Abort
     await d.attachments.delete(a.id, signal);
   }
   await d.tasks.delete(t.id, signal);
+  d.publisher.publish({ type: "TaskChanged", task: t.id });
 }
 
 // retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、起動したアプリも止め、止めたあとに then を呼ぶ。
