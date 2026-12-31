@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
-  cpSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -348,6 +348,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       cpSync(path.join(e.clone, ".git"), other, { recursive: true });
       await gitT(e.clone, "config", "--unset", "filter.slow.smudge");
       await e.roots.prepare(e.a);
+      cpSync(path.join(e.clone, ".git", "worktrees"), path.join(other, "worktrees"), { recursive: true });
       writeFileSync(path.join(e.clone, ".git", "commondir"), `${slash(other)}\n`);
 
       await refused(e.roots.prepare(e.a), "リポジトリの本体の .git が書き換えられています");
@@ -355,6 +356,8 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
 
       expect(existsSync(path.join(e.dir, "checking-out"))).toBe(false);
       expect(readdirSync(e.root)).toEqual([]);
+      // git を流していれば、commondir の先にあるこの写しの登録が消える
+      expect(existsSync(path.join(other, "worktrees", e.a.id.toString()))).toBe(true);
     },
     timeout,
   );
@@ -395,6 +398,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
 
       await e.roots.prepare(e.a);
       expect(read(e.copy, "side")).toBe("side");
+      expect(existsSync(path.join(e.clone, ".git", "FETCH_HEAD"))).toBe(false);
 
       writeFileSync(pin(e), "0".repeat(40));
       await refused(
