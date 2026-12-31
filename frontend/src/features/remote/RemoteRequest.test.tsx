@@ -66,8 +66,8 @@ function setup(overrides: Partial<Api> = {}, initial: RemoteView = sampleRemote)
   });
   const { queryClient } = renderWithApi(<App />, { api, events });
   // 要求を差し替えて、画面に取り直させる
-  const show = async (next: Request | null = request) => {
-    status = { ...status, request: next };
+  const show = async (next: Request | null = request, changes: Partial<RemoteView> = {}) => {
+    status = { ...status, ...changes, request: next };
     await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
     await advance(1);
   };
@@ -752,3 +752,18 @@ test.each<["許可" | "断る"]>([["許可"], ["断る"]])(
     expect(revokeRemote).not.toHaveBeenCalled();
   },
 );
+
+test("出ている間に下の確かめが閉じたら、答えたあとはリモート接続のダイアログに戻る", async () => {
+  const app = await start({}, sampleActiveRemote);
+  await app.user.click(await screen.findByRole("button", { name: /^リモート接続/ }));
+  await app.user.click(await screen.findByRole("button", { name: "取り消す" }));
+  await app.show();
+  // 相手の側で取り消されて、一覧から消える
+  await app.show(request, { peers: [] });
+  await arm();
+  await app.user.click(answer("許可"));
+  await advance(10);
+  expect(popup()).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "相手の取り消し" })).toBeNull();
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "リモート接続" }).contains(focused())).toBe(true));
+});

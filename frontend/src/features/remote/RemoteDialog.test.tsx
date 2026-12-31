@@ -455,6 +455,7 @@ test("使えないときは理由を出し、コードの作成と接続の欄�
   expect((await screen.findByRole("alert")).textContent).toBe(blocked);
   expect(screen.queryByRole("button", { name: "接続コードを作成" })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("覚えている PC はありません")).toBeNull();
 });
 
 const confirmName = "相手の取り消し";
@@ -535,6 +536,22 @@ test("取り消せなければ理由を確かめの中に出し、状態を取�
   expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
   await user.click(inConfirm("取り消す"));
   expect(revokeRemote).toHaveBeenCalledTimes(2);
+});
+
+test("つながっていた相手への取り消しは、送ったあとに切れても失敗しても、相手の PC での操作を求めない", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const revokeRemote = () => new Promise<void>((_, reject) => (fail = reject));
+  const { user, set, reload } = openRemembered([connectedPeer], { revokeRemote });
+  await askRevoke(user, connectedPeer.name);
+  await user.click(inConfirm("取り消す"));
+  set({ ...connectedPeer, connected: false });
+  await reload();
+  expect(await screen.findByText(/^切断中/)).toBeTruthy();
+  expect(within(confirm()).queryByText(alsoThere)).toBeNull();
+
+  fail(new ApiError("conflict", "保存できませんでした"));
+  expect(await within(confirm()).findByRole("alert")).toBeTruthy();
+  expect(within(confirm()).queryByText(alsoThere)).toBeNull();
 });
 
 test("送っている間は、開き直しても二重に送らない", async () => {

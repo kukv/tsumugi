@@ -18,7 +18,10 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
   if (status.data) {
     body = (
       <>
-        <Peers peers={status.data.peers} listenError={status.data.listenError} />
+        {/* 使えない間は相手を読めていないので、「覚えている PC はありません」と出さない */}
+        {(!status.data.blocked || status.data.peers.length > 0) && (
+          <Peers peers={status.data.peers} listenError={status.data.listenError} />
+        )}
         {status.data.blocked ? (
           <ErrorText>{status.data.blocked}</ErrorText>
         ) : (

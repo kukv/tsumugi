@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { errorMessage, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -12,6 +13,9 @@ type Props = {
 // 覚えた相手を取り消すと、つなぎ直すのに両方の PC の操作が要るので、先に確かめる
 export function RevokeDialog({ peer, onClose }: Props) {
   const { revoke, revoking } = useRevokeRemote(peer.id);
+  // 送ると先に切れる。送るときにつながっていた相手には伝わるので、そのあとは文を変えない
+  const [sentLost, setSentLost] = useState<boolean | null>(null);
+  const lost = sentLost ?? !peer.connected;
   return (
     <Dialog
       open
@@ -24,7 +28,14 @@ export function RevokeDialog({ peer, onClose }: Props) {
           <Button variant="ghost" onClick={onClose}>
             キャンセル
           </Button>
-          <Button variant="danger" loading={revoking} onClick={() => revoke.mutate(undefined, { onSuccess: onClose })}>
+          <Button
+            variant="danger"
+            loading={revoking}
+            onClick={() => {
+              setSentLost(lost);
+              revoke.mutate(undefined, { onSuccess: onClose });
+            }}
+          >
             取り消す
           </Button>
         </>
@@ -37,7 +48,7 @@ export function RevokeDialog({ peer, onClose }: Props) {
           すぐに切断し、もう一度つなぐには新しい接続コードと許可が要ります
         </p>
         {/* 切れている相手には取り消しが伝わらない */}
-        {!peer.connected && <p className="m-0">相手の PC でも取り消してください</p>}
+        {lost && <p className="m-0">相手の PC でも取り消してください</p>}
         {revoke.isError && <ErrorText>{errorMessage(revoke.error)}</ErrorText>}
       </div>
     </Dialog>
