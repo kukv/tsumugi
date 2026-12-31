@@ -1199,6 +1199,13 @@ const fingerprintOf = (p: PC) => {
   return p.transport.fingerprint(identity);
 };
 
+const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
+const notRemovedError = `いまの状態ではできません: ${notRemoved}`;
+
+const revoke = (p: PC, other: PC) => p.service.revoke(fingerprintOf(other));
+const records = (p: PC) => p.store.repository.peers.size;
+const states = (p: PC) => p.service.status().peers.map((peer) => [peer.name, peer.connected, peer.problem]);
+
 // 鍵を持つ相手になりすます生の待ち受け。届いた行を覚える。
 async function serve(identity: Identity, host: string, reply: (type: string, conn: FakeConn) => unknown) {
   const transport = new FakeTransport(net, host);
@@ -2121,6 +2128,13 @@ describe("許可の保存中に断る", () => {
       ["c の名前", true, undefined],
       ["b の名前", false, undefined],
     ]);
+    // 許可の結果は、記録が消えるまで返さない
+    let answered = false;
+    approved.catch(() => {
+      answered = true;
+    });
+    await settle();
+    expect(answered).toBe(false);
     remove.open();
     await fails(approved, gone);
     expect(w.a.store.repository.peers.size).toBe(1);
@@ -2221,6 +2235,7 @@ describe("許可の保存中に断る", () => {
     await fails(w.approved, gone);
     await join(w.a, w.b, await issue(w.b));
     await settle();
+    expect(states(w.a)).toEqual([["b の名前", true, undefined]]);
     expect(roles(w.a)).toEqual(["入れた"]);
     expect([online(w.a), online(w.b)]).toEqual([["b の名前"], ["a の名前"]]);
   });
@@ -2472,13 +2487,6 @@ test.each([
   await expectSettled(small, large);
 });
 
-const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
-const notRemovedError = `いまの状態ではできません: ${notRemoved}`;
-
-const revoke = (p: PC, other: PC) => p.service.revoke(fingerprintOf(other));
-const records = (p: PC) => p.store.repository.peers.size;
-const states = (p: PC) => p.service.status().peers.map((peer) => [peer.name, peer.connected, peer.problem]);
-
 // 10 分たっても、2 台はつながらない
 async function apart(a: PC, b: PC) {
   await clock.advance(10 * 60_000);
@@ -2500,7 +2508,10 @@ describe("取り消し", () => {
     async (which) => {
       const { a, b } = await connected();
       const [from, to] = which === "出した側" ? [a, b] : [b, a];
+      const end = which === "出した側" ? lastLink().accepted : lastLink().dialed;
       const done = revoke(from, to);
+      // すぐ切らず、送ったものを流してから切る
+      expect([end.sent.at(-1), end.finished]).toEqual([JSON.stringify({ type: "revoked" }), true]);
       // 呼んだ区間で切れて、消し終わるまでは切断中で残る
       expect(states(from)).toEqual([[to.name, false, undefined]]);
       await done;
@@ -2553,7 +2564,15 @@ describe("取り消し", () => {
     await issue(a);
     await clock.advance(60_000);
     expect(states(b)).toEqual([[a.name, false, maybeRevoked]]);
-    await revoke(b, a);
+    const gate = new Gate();
+    b.store.repository.saveGate = gate;
+    const published = b.events.events().length;
+    const revoked = revoke(b, a);
+    // 消している間は、前の理由を出さない
+    expect(states(b)).toEqual([[a.name, false, undefined]]);
+    expect(b.events.events()).toHaveLength(published + 1);
+    gate.open();
+    await revoked;
     expect([names(b), records(b)]).toEqual([[], 0]);
     await apart(a, b);
   });
@@ -2561,7 +2580,15 @@ describe("取り消し", () => {
   test("消せなければ、切ったまま一覧に残して投げ、もう一度取り消すと消える", async () => {
     const { a, b } = await connected();
     a.store.repository.failRemove = true;
-    await fails(revoke(a, b), notRemovedError);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const failed = revoke(a, b);
+    failed.catch(() => {});
+    await settle();
+    const published = a.events.events().length;
+    gate.open();
+    await fails(failed, notRemovedError);
+    expect(a.events.events()).toHaveLength(published + 1);
     await settle();
     expect(states(a)).toEqual([[b.name, false, notRemoved]]);
     expect([names(b), records(a)]).toEqual([[], 1]);
@@ -2689,9 +2716,12 @@ describe("取り消し", () => {
     if (at === "paired") net.holdNew = true;
     else a.transport.dialGate = gate;
     const manual = await start(a, b, code);
+    const pending = at === "paired" ? lastLink().dialed : undefined;
     await revoke(a, b);
     gate.open();
     await fails(manual.done, gone);
+    // つながる前の接続には、revoked を送らない
+    expect(pending?.sent.filter((line) => line.includes("revoked")) ?? []).toEqual([]);
     expect([names(a), records(a)]).toEqual([[], 0]);
   });
 

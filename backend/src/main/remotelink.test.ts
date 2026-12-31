@@ -621,6 +621,13 @@ describe("偽の Transport", () => {
     expect(JSON.parse(readFileSync(path.join(a.keyDir, "peers.json"), "utf8"))).toEqual({ version: 1, peers: [] });
   }, 30_000);
 
+  test("指紋の形でない id の取り消しは断る", async () => {
+    const n = await memory();
+    const a = await boot(supportDir(true), n.a);
+    const got = await a.c.handlers.revokeRemote({ id: "x" });
+    expect(got.ok ? "ok" : got.error.code).toBe("validation");
+  });
+
   test("接続コードの合言葉は、出すたびに変わる", async () => {
     const n = await memory();
     const a = await boot(supportDir(true), n.a);

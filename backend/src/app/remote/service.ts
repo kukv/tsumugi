@@ -357,18 +357,15 @@ export class Service implements RemoteSwitch {
       },
       (e: unknown) => {
         console.warn("リモート接続の相手の記録を消せません", { err: errorText(e) });
-        // 覚え直せたあとなら、残さない
-        if (distrust.state === "removing") distrust.state = "failed";
+        // 覚え直しの保存はこの消去の後ろに並ぶので、ここより先に cleared にはならない
+        distrust.state = "failed";
         this.changed();
         return false;
       },
     );
     // つなぎかけは links に無いので、ここで止める
     const rejoin = this.rejoins.get(fingerprint);
-    if (rejoin !== undefined) {
-      this.cancelRejoin(rejoin);
-      this.rejoins.delete(fingerprint);
-    }
+    if (rejoin !== undefined) this.cancelRejoin(rejoin);
     this.problems.delete(fingerprint);
     for (const [link, peer] of this.links) if (peer === fingerprint) end(link);
     this.maintain();

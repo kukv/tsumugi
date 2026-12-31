@@ -54,6 +54,8 @@ export class FakeConn implements Conn {
   // 1 通の上限を広げた回数。偽の通信は上限を持たない
   widened = 0;
   isClosed = false;
+  // 送ったものを流してから切った
+  finished = false;
   readonly closed: Promise<void>;
   other: FakeConn | undefined;
   private onLine: ((line: string) => void) | undefined;
@@ -91,6 +93,7 @@ export class FakeConn implements Conn {
 
   // 先に送った行は、切れる知らせより前に届く
   finish(): void {
+    this.finished = true;
     this.close();
   }
 
