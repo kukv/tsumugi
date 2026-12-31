@@ -236,7 +236,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - サンドボックスの外で動くもの（`ws_launch` で起動したアプリ、利用者が `excludedCommands` に足したコマンド、MCP サーバー、フック）。
   - 利用者が自分の Claude の設定で開けた場合（`sandbox.filesystem.allowRead`、`filesystem.disabled`）。
   - Windows で、共有名（UNC）を使って親のフォルダを指した検索。
-  - 開発モードで起動したアプリから見た、ふだん使うアプリの `remote/`（守るのは自分の置き場所だけ）。
+  - 開発モードで起動したアプリと、ふだん使うアプリの、互いの `remote/`（守るのは自分の置き場所だけ）。
   - 判定の直後のリンクの差し替えと、tsumugi の外で動かすアプリ。
   - Claude Code 自身がファイルを読み込む経路（発言の `@ファイル` など）はフックを通らず、拒否の決まりだけが頼り。パスを独自の書き方で受けて自分で開く道具も、判定では見分けられない。
 
