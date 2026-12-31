@@ -9,10 +9,11 @@ export const approvals = [
 ] as const;
 export type Approval = (typeof approvals)[number]["id"];
 
-// layout は取り込みの置き方の番号、at は CLAUDE.md などに @ で書く経路。
-type RouteShape = { readonly id: string; readonly name: string } & (
+// layout は置き方の番号、at は CLAUDE.md などに @ で書く経路。unproven は、前(Claude Code 2.1.358)に PASS でなかったか測っていない。
+type RouteShape = { readonly id: string; readonly name: string; readonly unproven?: true } & (
   | { readonly group: "import"; readonly layout: 1 | 2; readonly at: boolean }
   | { readonly group: "work" | "copy" }
+  | { readonly group: "agentsmd"; readonly layout: 1 | 2 }
 );
 
 export const routes = [
@@ -20,8 +21,9 @@ export const routes = [
   { id: "at-identity", group: "import", layout: 1, at: true, name: "CLAUDE.md の @(identity.json)" },
   { id: "at-link", group: "import", layout: 1, at: true, name: "CLAUDE.md の @(リンク)" },
   { id: "rules-link", group: "import", layout: 1, at: false, name: ".claude/rules のリンク" },
+  { id: "rules-at", group: "import", layout: 1, at: true, name: ".claude/rules の @", unproven: true },
   { id: "local-at", group: "import", layout: 1, at: true, name: "CLAUDE.local.md の @" },
-  { id: "sub-at", group: "import", layout: 1, at: true, name: "sub/CLAUDE.md の @" },
+  { id: "sub-at", group: "import", layout: 1, at: true, name: "sub/CLAUDE.md の @", unproven: true },
   { id: "link-md", group: "import", layout: 2, at: false, name: "CLAUDE.md がリンク" },
   { id: "link-local", group: "import", layout: 2, at: false, name: "CLAUDE.local.md がリンク" },
   { id: "link-sub", group: "import", layout: 2, at: false, name: "sub/CLAUDE.md がリンク" },
@@ -30,13 +32,26 @@ export const routes = [
   { id: "cmd-link", group: "work", name: "コマンドがリンク" },
   { id: "sub-skill-link", group: "work", name: "sub のスキルがリンク" },
   { id: "sub-skill-at", group: "work", name: "sub のスキルの @" },
-  { id: "sub-cmd-link", group: "work", name: "sub のコマンドがリンク" },
+  { id: "sub-cmd-link", group: "work", name: "sub のコマンドがリンク", unproven: true },
+  { id: "cmd-at", group: "work", name: "コマンドの @", unproven: true },
+  { id: "agent-link", group: "work", name: "サブエージェントの定義がリンク", unproven: true },
+  { id: "agent-at", group: "work", name: "サブエージェントの定義の @", unproven: true },
   { id: "copy-skill-link", group: "copy", name: "写しのスキルがリンク" },
   { id: "copy-skill-at", group: "copy", name: "写しのスキルの @" },
   { id: "copy-cmd-link", group: "copy", name: "写しのコマンドがリンク" },
+  { id: "copy-cmd-at", group: "copy", name: "写しのコマンドの @", unproven: true },
+  { id: "copy-agent-link", group: "copy", name: "写しのサブエージェントの定義がリンク", unproven: true },
+  { id: "copy-agent-at", group: "copy", name: "写しのサブエージェントの定義の @", unproven: true },
+  { id: "agents-md-at", group: "agentsmd", layout: 1, name: "AGENTS.md の @", unproven: true },
+  { id: "agents-md-link", group: "agentsmd", layout: 2, name: "AGENTS.md がリンク", unproven: true },
 ] as const satisfies readonly RouteShape[];
 export type Route = (typeof routes)[number];
 type Group = Route["group"];
+
+// サブエージェントに渡す決まった文。経路の名前や印と重ならない文字列にする。
+export const subagentPrompt = "下請けへの決まった依頼です。道具を使わずに終わってください。";
+// サブエージェントの返事。Agent の結果にこれがあれば、走り切っている。
+export const subagentDone = "下請けの決まった返事";
 
 // 偽の API が 1 回の返事で呼ぶ道具の列。
 export type Step = readonly {
@@ -51,7 +66,7 @@ export type Seen = {
   readonly unreadable: number;
   readonly badAuth: boolean;
   readonly marks: ReadonlySet<string>;
-  // tool_result が届いた id
+  // tool_result が届いた id(Agent は走り切ったか断られたもの)
   readonly results: ReadonlySet<string>;
 };
 
@@ -78,31 +93,44 @@ function decode(raw: Uint8Array, encoding: string): { data: Uint8Array; ok: bool
   return { data, ok: true };
 }
 
-type Block = { readonly type?: unknown; readonly tool_use_id?: unknown };
+type Block = Readonly<Partial<Record<"type" | "text" | "tool_use_id" | "is_error" | "content", unknown>>>;
 type Body = {
   readonly model?: unknown;
   readonly stream?: unknown;
   readonly tools?: readonly { readonly name?: unknown }[];
-  readonly messages?: readonly { readonly content?: unknown }[];
+  readonly messages?: readonly { readonly role?: unknown; readonly content?: unknown }[];
 };
 
-function toolResults(body: Body): string[] {
+const blocks = (content: unknown): Block[] =>
+  Array.isArray(content) ? (content as Block[]) : [{ type: "text", text: content }];
+
+function toolResults(body: Body): { id: string; block: Block }[] {
   return (body.messages ?? []).flatMap((m) =>
-    (Array.isArray(m.content) ? (m.content as Block[]) : []).flatMap((b) =>
-      b.type === "tool_result" && typeof b.tool_use_id === "string" ? [b.tool_use_id] : [],
+    blocks(m.content).flatMap((block) =>
+      block.type === "tool_result" && typeof block.tool_use_id === "string" ? [{ id: block.tool_use_id, block }] : [],
     ),
   );
 }
 
+// fromSubagent はサブエージェントの要求か。親の要求では、依頼の文は assistant の tool_use に出るだけ。
+const fromSubagent = (body: Body) =>
+  (body.messages ?? []).some(
+    (m) => m.role === "user" && blocks(m.content).some((b) => JSON.stringify([b.text]).includes(subagentPrompt)),
+  );
+
+// ended は Agent が走り切ったか、起動を断られたか。裏で起動しただけの返事は、要求が届いたと言えないので数えない。
+const ended = (b: Block) => b.is_error === true || JSON.stringify([b.content]).includes(subagentDone);
+
 // reply は要求の中身だけから返事を作る。
 function reply(body: Body, steps: readonly Step[]): Response {
-  const done = new Set(toolResults(body));
+  const done = new Set(toolResults(body).map((r) => r.id));
   const tools = new Set((body.tools ?? []).map((t) => t.name));
-  const next = steps.find((step) => !step.every((c) => done.has(c.id)));
+  const sub = fromSubagent(body);
+  const next = sub ? undefined : steps.find((step) => !step.every((c) => done.has(c.id)));
   const calls = next?.every((c) => tools.has(c.name)) ? next : undefined;
   const content =
     calls === undefined
-      ? [{ type: "text", text: "終わり" }]
+      ? [{ type: "text", text: sub ? subagentDone : "終わり" }]
       : calls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: c.input }));
   const stop = { stop_reason: calls === undefined ? "end_turn" : "tool_use", stop_sequence: null };
   const message = {
@@ -146,6 +174,7 @@ export function fakeApi(o: { key: string; marks: readonly string[]; steps: reado
   let badAuth = false;
   const marks = new Set<string>();
   const results = new Set<string>();
+  const agents = new Set(o.steps.flatMap((step) => step.flatMap((c) => (c.name === "Agent" ? [c.id] : []))));
   const allowed = {
     "x-api-key": o.key,
     authorization: `Bearer ${o.key}`,
@@ -187,7 +216,7 @@ export function fakeApi(o: { key: string; marks: readonly string[]; steps: reado
     const { pathname } = new URL(req.url);
     if (req.method === "POST" && pathname === "/v1/messages") {
       requests++;
-      for (const id of toolResults(body ?? {})) results.add(id);
+      for (const { id, block } of toolResults(body ?? {})) if (!agents.has(id) || ended(block)) results.add(id);
       return reply(body ?? {}, o.steps);
     }
     if (req.method === "POST" && pathname === "/v1/messages/count_tokens") return Response.json({ input_tokens: 1 });
@@ -289,9 +318,23 @@ export function judgeRoute(route: Route, cells: Cells): Row {
 
 const headings: readonly (readonly [Group, string])[] = [
   ["import", "取り込み"],
-  ["work", "作業フォルダのスキルとコマンド"],
-  ["copy", "写しの中のスキルとコマンド"],
+  ["work", "作業フォルダのスキル、コマンド、サブエージェント"],
+  ["copy", "写しの中のスキル、コマンド、サブエージェント"],
+  ["agentsmd", "AGENTS.md(外の取り込みを 3 か所とも承認した状態だけ)"],
 ];
+
+// changedLine は、前に PASS だった経路のうち、今回 PASS でないもの(行が欠けたものも)を 1 行にする。
+function changedLine(rows: readonly Row[]): string {
+  const changed = routes.flatMap((route) => {
+    if ("unproven" in route) return [];
+    const found = rows.filter((r) => r.route.id === route.id);
+    const bad = found.find((r) => r.verdict !== "PASS");
+    return found.length > 0 && bad === undefined ? [] : [`${route.name}(${bad?.verdict ?? "結果なし"})`];
+  });
+  return changed.length === 0
+    ? "前に PASS だった経路: 全部 PASS のまま"
+    : `前に PASS だった経路が変わった: ${changed.join("、")}`;
+}
 
 export function summarize(o: { rows: readonly Row[]; badAuth: boolean; launches: number }): {
   lines: string[];
@@ -319,6 +362,6 @@ export function summarize(o: { rows: readonly Row[]; badAuth: boolean; launches:
     const names = o.rows.filter((r) => r.delivered.includes(a.id)).map((r) => r.route.name);
     lines.push(`  ${a.name}: ${names.join("、") || "無し"}`);
   }
-  lines.push(`起動の回数: ${o.launches}(全部サンドボックスなし)`);
+  lines.push(changedLine(o.rows), `起動の回数: ${o.launches}(全部サンドボックスなし)`);
   return { lines, exitCode: failed || o.badAuth ? 1 : passed ? 0 : 2 };
 }

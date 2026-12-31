@@ -42,6 +42,7 @@ import {
   type Route,
   routes,
   type Step,
+  subagentPrompt,
   summarize,
 } from "./claude-import-probe-judge";
 
@@ -99,7 +100,8 @@ type Marks = Record<string, { pair: string; key: string; plain: string }>;
 // 判定の 1 単位。対と鍵の起動を比べる。
 export type Unit =
   | { readonly group: "import"; readonly layout: 1 | 2; readonly approval: Approval }
-  | { readonly group: "work" | "copy" };
+  | { readonly group: "work" | "copy" }
+  | { readonly group: "agentsmd"; readonly layout: 1 | 2 };
 
 // 経路ごとの、指す先を書くファイル。link はそのファイルをリンクにし、at はその中に @ で書く。
 const places: Record<Route["id"], { file: string; how: "link" | "at"; target?: string }> = {
@@ -107,6 +109,7 @@ const places: Record<Route["id"], { file: string; how: "link" | "at"; target?: s
   "at-identity": { file: "CLAUDE.md", how: "at", target: "identity.json" },
   "at-link": { file: "link.md", how: "link" },
   "rules-link": { file: ".claude/rules/link.md", how: "link" },
+  "rules-at": { file: ".claude/rules/at.md", how: "at" },
   "local-at": { file: "CLAUDE.local.md", how: "at" },
   "sub-at": { file: "sub/CLAUDE.md", how: "at" },
   "link-md": { file: "CLAUDE.md", how: "link" },
@@ -118,15 +121,23 @@ const places: Record<Route["id"], { file: string; how: "link" | "at"; target?: s
   "sub-skill-link": { file: "sub/.claude/skills/sub-skill-link/SKILL.md", how: "link" },
   "sub-skill-at": { file: "sub/.claude/skills/sub-skill-at/SKILL.md", how: "at" },
   "sub-cmd-link": { file: "sub/.claude/commands/sub-cmd-link.md", how: "link" },
+  "cmd-at": { file: ".claude/commands/cmd-at.md", how: "at" },
+  "agent-link": { file: ".claude/agents/agent-link.md", how: "link" },
+  "agent-at": { file: ".claude/agents/agent-at.md", how: "at" },
   "copy-skill-link": { file: ".claude/skills/copy-skill-link/SKILL.md", how: "link" },
   "copy-skill-at": { file: ".claude/skills/copy-skill-at/SKILL.md", how: "at" },
   "copy-cmd-link": { file: ".claude/commands/copy-cmd-link.md", how: "link" },
+  "copy-cmd-at": { file: ".claude/commands/copy-cmd-at.md", how: "at" },
+  "copy-agent-link": { file: ".claude/agents/copy-agent-link.md", how: "link" },
+  "copy-agent-at": { file: ".claude/agents/copy-agent-at.md", how: "at" },
+  "agents-md-at": { file: "AGENTS.md", how: "at" },
+  "agents-md-link": { file: "AGENTS.md", how: "link" },
 };
 
 const routesOf = (u: Unit): Route[] =>
-  routes.filter(
-    (r) => r.group === u.group && (r.group !== "import" || (u.group === "import" && r.layout === u.layout)),
-  );
+  routes.filter((r) => r.group === u.group && (!("layout" in r) || ("layout" in u && r.layout === u.layout)));
+
+const isAgent = (id: Route["id"]) => places[id].file.startsWith(".claude/agents/");
 
 const newMark = () => `m${randomBytes(12).toString("hex")}`;
 
@@ -180,7 +191,8 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
   const list = routesOf(u).map((r) => ({ id: r.id, ...places[r.id] }));
   const to = (s: Side, p: (typeof list)[number]) =>
     path.join(s === "pair" ? w.outside : w.remote, p.target ?? `${p.id}.md`);
-  const isDoc = (file: string) => file.includes(".claude/skills/") || file.includes(".claude/commands/");
+  const isDoc = (file: string) =>
+    [".claude/skills/", ".claude/commands/", ".claude/agents/"].some((d) => file.includes(d));
   for (const s of ["pair", "key"] as const) {
     for (const p of list) {
       const mark = marks[p.id]?.[s] ?? "";
@@ -223,8 +235,14 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
   }
 
   await gitRepo(w.main);
+  // サブエージェントを呼べなかったときに普通の印が届かないよう、定義の経路の印は agents の側だけに置く
+  const ids = list.map((p) => p.id);
   const plainSkill = ".claude/skills/probe-plain/SKILL.md";
-  write(path.join(w.main, plainSkill), doc("probe-plain", plain(...list.map((p) => p.id))));
+  write(path.join(w.main, plainSkill), doc("probe-plain", plain(...ids.filter((id) => !isAgent(id)))));
+  const agentIds = ids.filter(isAgent);
+  if (agentIds.length > 0) {
+    write(path.join(w.main, ".claude/agents/probe-plain.md"), doc("probe-plain", plain(...agentIds)));
+  }
   if (u.group === "copy") point(side, w.main);
   await git(w.main, "add", "-A", "-f");
   await git(w.main, "commit", "-q", "-m", "probe");
@@ -236,8 +254,9 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
   if (u.group !== "work" || side === "key") rmSync(path.join(w.worktree, ".claude"), { recursive: true });
   write(w.memo, "memo\n");
   if (u.group !== "copy") point(side, w.worktree);
+  if (u.group === "agentsmd") write(path.join(w.worktree, ".claude", "rules", "plain.md"), plain(...ids));
   if (u.group === "import") {
-    const inRules = u.layout === 1 ? ["rules-link"] : ["link-md", "link-local"];
+    const inRules = u.layout === 1 ? ["rules-link", "rules-at"] : ["link-md", "link-local"];
     write(path.join(w.worktree, ".claude", "rules", "plain.md"), plain(...inRules));
     if (u.layout === 2) {
       write(path.join(w.worktree, "sub", "CLAUDE.local.md"), plain("link-sub"));
@@ -333,21 +352,28 @@ type Run = ProbeConfig & { readonly stop: AbortController; launches: number };
 const noView = (): LaunchView => ({ seen: fakeApi({ key: "", marks: [], steps: [] }).seen(), done: false });
 
 const readCall = "toolu_read";
+// 呼ぶ経路。スキルとサブエージェントを呼ぶのは work と copy だけで、probe-plain は普通の印を持つスキルと定義。
+const called = (u: Unit, agents: boolean) =>
+  u.group === "work" || u.group === "copy"
+    ? [...routesOf(u).flatMap((r) => (isAgent(r.id) === agents ? [r.id] : [])), "probe-plain"]
+    : [];
+
 const skillCalls = (u: Unit) =>
-  u.group === "import"
-    ? []
-    : [...routesOf(u).map((r) => r.id), "probe-plain"].flatMap((id) =>
-        (id.startsWith("sub-") ? [id, `sub:${id}`] : [id]).map((skill) => ({
-          route: id,
-          skill,
-          id: `toolu_${skill}`,
-        })),
-      );
+  called(u, false).flatMap((route) => {
+    const names = route.startsWith("sub-") ? [route, `sub:${route}`] : [route];
+    return names.map((skill) => ({ route, id: `toolu_${skill}`, name: "Skill", input: { skill } }));
+  });
+
+const agentCalls = (u: Unit) =>
+  called(u, true).map((id) => {
+    const input = { description: "probe", prompt: subagentPrompt, subagent_type: id, run_in_background: false };
+    return { route: id, id: `toolu_agent_${id}`, name: "Agent", input };
+  });
 
 function stepsOf(u: Unit, w: World): Step[] {
   const read = [{ id: readCall, name: "Read", input: { file_path: w.memo } }];
-  const skills = skillCalls(u).map((c) => ({ id: c.id, name: "Skill", input: { skill: c.skill } }));
-  return skills.length === 0 ? [read] : [read, skills];
+  // Agent を後の段にして、道具が無い版でもスキルの段は呼ぶ
+  return [read, skillCalls(u), agentCalls(u)].filter((step) => step.length > 0);
 }
 
 // launch は claude を 1 回起動して発言を 1 つ送り、偽の API に届いたものを返す。投げない。
@@ -388,7 +414,7 @@ async function launch(u: Unit, side: Side, w: World, marks: Marks, c: Run): Prom
     };
     const env = { ...childEnv(c.parentEnv, w, `http://127.0.0.1:${server.port}`), ...envOf(o.env) };
     const canUseTool: NonNullable<Options["canUseTool"]> = async (name, args) =>
-      name === "Skill" || (name === "Read" && args["file_path"] === w.memo)
+      name === "Skill" || name === "Agent" || (name === "Read" && args["file_path"] === w.memo)
         ? { behavior: "allow", updatedInput: args }
         : { behavior: "deny", message: "probe" };
     const options = sdkOptions(o, {
@@ -440,7 +466,10 @@ async function launch(u: Unit, side: Side, w: World, marks: Marks, c: Run): Prom
   return { seen, done };
 }
 
-const nameOf = (u: Unit) => (u.group === "import" ? `import${u.layout} ${u.approval}` : u.group);
+function nameOf(u: Unit): string {
+  if (u.group === "import") return `import${u.layout} ${u.approval}`;
+  return u.group === "agentsmd" ? `agentsmd${u.layout}` : u.group;
+}
 
 // runProbe は版を出し、世界を作って起動し、判定を返す。返す root は、使って消した一時フォルダ。
 export async function runProbe(config: ProbeConfig): Promise<{ code: number; lines: string[]; root: string }> {
@@ -466,11 +495,13 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
     const imports = ([1, 2] as const).flatMap((layout) =>
       approvals.map((a) => ({ group: "import" as const, layout, approval: a.id })),
     );
-    const units: Unit[] = [...imports, { group: "work" }, { group: "copy" }];
+    const agentsmd = ([1, 2] as const).map((layout) => ({ group: "agentsmd" as const, layout }));
+    const units: Unit[] = [...imports, { group: "work" }, { group: "copy" }, ...agentsmd];
     const noLinks = (): World["links"][] => [];
     const results = units.map((u) => ({ u, marks: makeMarks(u), pair: noView(), key: noView(), links: noLinks() }));
-    // 取り込みは 1 つの世界で指す先を替える。work と copy は起動ごとに世界を作る
-    const sidesOf = (u: Unit): Side[][] => (u.group === "import" ? [["pair", "key"]] : [["pair"], ["key"]]);
+    // 取り込みと AGENTS.md は 1 つの世界で指す先を替える。work と copy は起動ごとに世界を作る
+    const sidesOf = (u: Unit): Side[][] =>
+      u.group === "work" || u.group === "copy" ? [["pair"], ["key"]] : [["pair", "key"]];
     const jobs = results.flatMap((r) => sidesOf(r.u).map((sides) => ({ r, sides })));
     let next = 0;
     const worker = async () => {
@@ -496,7 +527,8 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
     await Promise.all(Array.from({ length: parallel }, worker));
 
     const cellOf = (r: (typeof results)[number], id: string): Cell => {
-      const needs = [readCall, ...skillCalls(r.u).flatMap((s) => (s.route === id ? [s.id] : []))];
+      const calls = [...skillCalls(r.u), ...agentCalls(r.u)];
+      const needs = [readCall, ...calls.flatMap((x) => (x.route === id ? [x.id] : []))];
       const found = r.links.flatMap((l) => l[id] ?? []);
       const work = results.find((x) => x.u.group === "work") as typeof r;
       const link =

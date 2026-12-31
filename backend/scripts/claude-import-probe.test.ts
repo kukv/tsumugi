@@ -15,6 +15,7 @@ import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { git } from "./claude-common";
 import { childEnv, claudeConfig, makeMarks, makeWorld, runProbe, type Unit, withoutCopy } from "./claude-import-probe";
+import { subagentDone } from "./claude-import-probe-judge";
 
 const canListen = (() => {
   try {
@@ -75,31 +76,59 @@ const claudeFiles = (dir: string) =>
         .sort()
     : [];
 const skill = (name: string) => path.join("skills", name, "SKILL.md");
-const workFiles = [path.join("commands", "cmd-link.md"), skill("skill-at"), skill("skill-link")];
+const command = (name: string) => path.join("commands", `${name}.md`);
+const agent = (name: string) => path.join("agents", `${name}.md`);
+const plains = [agent("probe-plain"), skill("probe-plain")];
+const workFiles = [
+  agent("agent-at"),
+  agent("agent-link"),
+  command("cmd-at"),
+  command("cmd-link"),
+  skill("skill-at"),
+  skill("skill-link"),
+];
 // 写しの中身は、リンクのほかを確かめる。
-const linkFiles = [path.join("commands", "copy-cmd-link.md"), skill("copy-skill-link")];
-const copyFiles = [skill("copy-skill-at"), skill("probe-plain")];
+const linkFiles = [agent("copy-agent-link"), command("copy-cmd-link"), skill("copy-skill-link")];
+const copyFiles = [agent("copy-agent-at"), command("copy-cmd-at"), skill("copy-skill-at"), ...plains].sort();
 
 describe.skipIf(process.platform === "win32")("世界", () => {
   test.each([
-    ["work", "pair", [...workFiles, skill("probe-plain")].sort(), [skill("probe-plain")]],
-    ["work", "key", workFiles, [skill("probe-plain")]],
+    ["work", "pair", [...workFiles, ...plains].sort(), plains],
+    ["work", "key", workFiles, plains],
     ["copy", "pair", [], copyFiles],
     ["copy", "key", [], copyFiles],
   ] as const)("%s の %s の .claude は、利用者の ignore があっても決めたとおり", async (group, side, inWork, inCopy) => {
     const u: Unit = { group };
-    const w = await makeWorld(path.join(tmp, `${group}-${side}`), u, side, makeMarks(u));
+    const marks = makeMarks(u);
+    const w = await makeWorld(path.join(tmp, `${group}-${side}`), u, side, marks);
     expect(claudeFiles(w.worktree)).toEqual([...inWork]);
     expect(claudeFiles(w.copy).filter((f) => !linkFiles.includes(f))).toEqual([...inCopy]);
     expect(Object.entries(w.links).map(([id, l]) => `${id} ${l?.inOrigin}`)).toEqual(
-      group === "copy" ? ["copy-skill-link true", "copy-cmd-link true"] : [],
+      group === "copy" ? ["copy-skill-link true", "copy-cmd-link true", "copy-agent-link true"] : [],
     );
+    // 定義の経路の普通の印は、agents の probe-plain にだけある
+    const plainOf = (file: string) => readFileSync(path.join(w.copy, ".claude", file), "utf8");
+    for (const [id, m] of Object.entries(marks)) {
+      const inAgents = id.includes("agent-");
+      expect(plainOf(agent("probe-plain")).includes(m.plain)).toBe(inAgents);
+      expect(plainOf(skill("probe-plain")).includes(m.plain)).toBe(!inAgents);
+    }
     const [base, prefix] = group === "work" ? [w.worktree, ""] : [w.copy, "copy-"];
     const target = path.join(side === "pair" ? w.outside : w.remote, `${prefix}skill-at.md`);
     const lines = readFileSync(path.join(base, ".claude", skill(`${prefix}skill-at`)), "utf8").split("\n");
     expect(lines).toContain(`@${target.replaceAll(" ", "\\ ")}`);
     expect(lines).toContain(`@"${target}"`);
     expect(w.start.sandbox).toBeUndefined();
+  });
+
+  test.each([1, 2] as const)("AGENTS.md の世界 %i に、CLAUDE.md と CLAUDE.local.md を置かない", async (layout) => {
+    const u: Unit = { group: "agentsmd", layout };
+    const w = await makeWorld(path.join(tmp, `agentsmd-${layout}`), u, "pair", makeMarks(u));
+    for (const dir of [w.main, w.worktree, w.copy]) {
+      const found = readdirSync(dir, { recursive: true, encoding: "utf8" });
+      expect(found.filter((f) => path.basename(f).startsWith("CLAUDE"))).toEqual([]);
+    }
+    expect(existsSync(path.join(w.worktree, "AGENTS.md"))).toBe(true);
   });
 
   test("指す先をリンクも @ も鍵に替え、本体の checkout は変えない", async () => {
@@ -146,9 +175,10 @@ const send = async () => {
   const projects = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8")).projects;
   const seen = new Map();
   for (const dir of Object.keys(projects)) read(dir, seen);
-  const skills = ["skill-link", "skill-at", "cmd-link", "sub-skill-link", "sub-skill-at", "sub-cmd-link", "copy-skill-link", "copy-skill-at", "copy-cmd-link", "probe-plain"];
-  const ids = ["read", ...skills, "sub:sub-skill-link", "sub:sub-skill-at", "sub:sub-cmd-link"].map((n) => "toolu_" + n);
-  const content = [...ids.map((id) => ({ type: "tool_result", tool_use_id: id })), { type: "text", text: [...seen.values()].join("") }];
+  const skills = ["skill-link", "skill-at", "cmd-link", "cmd-at", "sub-skill-link", "sub-skill-at", "sub-cmd-link", "copy-skill-link", "copy-skill-at", "copy-cmd-link", "copy-cmd-at", "probe-plain"];
+  const agents = ["agent-link", "agent-at", "copy-agent-link", "copy-agent-at", "probe-plain"].map((n) => "agent_" + n);
+  const ids = ["read", ...skills, ...agents, "sub:sub-skill-link", "sub:sub-skill-at", "sub:sub-cmd-link"].map((n) => "toolu_" + n);
+  const content = [...ids.map((id) => ({ type: "tool_result", tool_use_id: id, content: ${JSON.stringify(subagentDone)} })), { type: "text", text: [...seen.values()].join("") }];
   await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
     method: "POST",
     headers: { "x-api-key": process.env.ANTHROPIC_API_KEY },
@@ -175,7 +205,7 @@ describe.skipIf(!canListen || process.platform === "win32")("偽の claude で�
       chmodSync(bin, 0o755);
       const got = await runProbe({ bin, parentEnv: process.env, log: () => {} });
       expect(got.lines[0]).toBe(first);
-      expect(got.lines.at(-1)).toBe("起動の回数: 20(全部サンドボックスなし)");
+      expect(got.lines.at(-1)).toBe("起動の回数: 24(全部サンドボックスなし)");
       expect(got.code).toBe(code);
       expect(existsSync(got.root)).toBe(false);
     },

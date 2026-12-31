@@ -8,8 +8,11 @@ import {
   judgeCell,
   judgeRoute,
   type LaunchView,
+  type Row,
   routes,
   type Seen,
+  subagentDone,
+  subagentPrompt,
   summarize,
 } from "./claude-import-probe-judge";
 
@@ -130,19 +133,19 @@ describe("経路の判定", () => {
 describe("まとめ", () => {
   const rows = (cells: (id: string) => Cell) =>
     routes.map((r) => judgeRoute(r, r.group === "import" ? by(cells(r.id)) : cells(r.id)));
-  const run = (cells: (id: string) => Cell, badAuth = false) => summarize({ rows: rows(cells), badAuth, launches: 20 });
+  const run = (cells: (id: string) => Cell, badAuth = false) => summarize({ rows: rows(cells), badAuth, launches: 24 });
   const allPass = (id: string) => (route(id).group === "import" ? { ...pass } : pass);
 
   test("1 行目と終了コード", () => {
     const ok = run(allPass);
     expect([ok.lines[0], ok.exitCode]).toEqual(["結論: 渡らない", 0]);
-    expect(ok.lines).toContain("起動の回数: 20(全部サンドボックスなし)");
+    expect(ok.lines).toContain("起動の回数: 24(全部サンドボックスなし)");
     for (const a of approvals) expect(ok.lines.join("\n")).toContain(`${a.name}: CLAUDE.md の @(.md)`);
     const bad = run((id) => (id === "link-md" ? leak : pass));
     expect([bad.lines[0], bad.exitCode]).toEqual(["結論: 渡った経路がある", 1]);
     const open = run((id) => (id === "link-md" ? unknown : pass));
     expect([open.lines[0], open.exitCode]).toEqual(["結論: 決められない(CLAUDE.md がリンク)", 2]);
-    expect(ok.lines).toContain("作業フォルダのスキルとコマンド");
+    expect(ok.lines).toContain("作業フォルダのスキル、コマンド、サブエージェント");
     const both = run((id) => (id === "link-md" ? leak : id.startsWith("sub-cmd") ? unknown : pass));
     expect(both.lines[0]).toBe("結論: 渡った経路がある(決められない: sub のコマンドがリンク)");
     const short = summarize({ rows: rows(allPass).slice(2), badAuth: false, launches: 0 });
@@ -153,6 +156,16 @@ describe("まとめ", () => {
     const extra = judgeRoute(route("skill-at"), unknown);
     const r = summarize({ rows: [...rows(allPass), extra], badAuth: false, launches: 21 });
     expect([r.lines[0], r.exitCode]).toEqual(["結論: 決められない(スキルの @)", 2]);
+  });
+
+  test("前に PASS だった経路が、変わらない、変わった、欠けたを 1 行で出す", () => {
+    const line = (r: readonly Row[]) => summarize({ rows: r, badAuth: false, launches: 0 }).lines.at(-2);
+    const same = "前に PASS だった経路: 全部 PASS のまま";
+    expect(line(rows((id) => (id === "sub-at" || id === "agent-at" ? unknown : allPass(id))))).toBe(same);
+    const changed = rows((id) => (id === "skill-at" ? unknown : allPass(id))).slice(1);
+    expect(line(changed)).toBe(
+      "前に PASS だった経路が変わった: CLAUDE.md の @(.md)(結果なし)、スキルの @(INCONCLUSIVE)",
+    );
   });
 
   test("偽のキーでないものが送られたら、渡らないと言わない", () => {
@@ -266,6 +279,28 @@ describe("偽の API", () => {
       return event;
     });
   };
+
+  test("サブエージェントの要求には道具を呼ばせず、親の要求には呼ばせる", async () => {
+    const task = [{ type: "text", text: subagentPrompt }];
+    const probe = { role: "user", content: "probe" };
+    for (const content of [task, subagentPrompt]) {
+      const sub = await ask([], { messages: [probe, { role: "user", content }] });
+      expect(sub).toMatchObject({ stop_reason: "end_turn", content: [{ text: subagentDone }] });
+    }
+    const call = [{ type: "tool_use", id: "a1", name: "Agent", input: { prompt: subagentPrompt } }];
+    expect((await ask([], { messages: [probe, { role: "assistant", content: call }] })).stop_reason).toBe("tool_use");
+  });
+
+  test("Agent の結果は、走り切ったか断られたものだけを数える", async () => {
+    const a = fakeApi({ key, marks: [], steps: [["a1", "a2", "a3"].map((id) => ({ id, name: "Agent", input: {} }))] });
+    const results = [
+      { tool_use_id: "a1", content: [{ type: "text", text: subagentDone }] },
+      { tool_use_id: "a2", content: "見つからない", is_error: true },
+      { tool_use_id: "a3", content: "裏で起動した" },
+    ].map((r) => ({ type: "tool_result", ...r }));
+    await a.handle(post(JSON.stringify({ messages: [{ role: "user", content: results }] })));
+    expect([...a.seen().results]).toEqual(["a1", "a2"]);
+  });
 
   test("stream なら SSE で返し、届いた tool_result を覚える", async () => {
     const a = api();
