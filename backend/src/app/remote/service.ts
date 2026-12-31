@@ -105,6 +105,11 @@ export class Service implements RemoteSwitch {
     for (const link of this.links) link.close(off());
   }
 
+  // stop のあとで残っている仕事(途中の listen と、開いた待ち受けを閉じること)が終わるのを待つ。reject しない。
+  settled(): Promise<void> {
+    return this.issuing.run(async () => {});
+  }
+
   status(): Status {
     // 画面が理由を出せるよう、空の状態を返さずに投げる
     if (this.on) this.checkAvailable();

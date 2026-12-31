@@ -572,6 +572,39 @@ describe("オフ", () => {
     expect(clock.pending).toBe(0);
   });
 
+  test("listen の途中で止めたら、開いた待ち受けが閉じるまで settled は終わらない", async () => {
+    const a = pc("a");
+    const gate = new Gate();
+    a.transport.listenGate = gate;
+    const failed = fails(a.service.issueCode(), off);
+    await settle();
+    a.service.stop();
+    let open: number | undefined;
+    const settled = a.service.settled().then(() => {
+      open = net.listeners.size;
+    });
+    await settle();
+    expect(open).toBeUndefined();
+    gate.open();
+    await settled;
+    expect(open).toBe(0);
+    await failed;
+  });
+
+  test("待っている listen が失敗しても、settled は reject しない", async () => {
+    const a = pc("a");
+    const gate = new Gate();
+    a.transport.listenGate = gate;
+    a.transport.busy = true;
+    const failed = fails(a.service.issueCode(), off);
+    await settle();
+    a.service.stop();
+    const settled = a.service.settled();
+    gate.open();
+    await expect(settled).resolves.toBeUndefined();
+    await failed;
+  });
+
   test("listen の途中でオフにしたら、待ち受けに失敗してもオフと伝える", async () => {
     const a = pc("a");
     const gate = new Gate();
