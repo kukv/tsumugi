@@ -10,7 +10,7 @@ import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
 import { Backoff } from "./backoff";
 import { Keeper } from "./keeper";
-import { Link, type Side } from "./link";
+import { Link, refused, type Side } from "./link";
 import type { Lock, Repository } from "./repository";
 import type { Conn, Identity, Transport } from "./transport";
 
@@ -30,6 +30,7 @@ const keyNotSaved = "この PC の鍵を保存できなかったので、つな�
 const notSavedOnApprove = "相手を保存できなかったので、まだつながっていません。もう一度「許可」を押してください";
 const notSavedOnConnect = "相手を保存できなかったので、切断しました。新しい接続コードでやり直してください";
 const rejectedHere = () => new ConflictError("この相手の許可を断ったので、つなぎません");
+const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
 const moved =
   "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは、新しい接続コードでつなぎ直してください";
 
@@ -99,8 +100,14 @@ type Pending = {
   request?: remote.Request;
   // 許可した相手を保存している間の結果
   approving?: Promise<void>;
-  // 保存を待つ間に断った。記録を消し終わると決まる
-  removal?: Promise<void>;
+};
+
+// 断るか取り消した印。cleared になるまで、その相手を覚えていないのと同じに扱う
+type Distrust = {
+  // それより前に始めた接続を閉じる理由
+  readonly reason: () => ConflictError;
+  // removing は記録を消している途中、failed は消せなかった
+  state: "removing" | "failed" | "cleared";
 };
 
 // 覚えた相手へのつなぎ直し。cancel は、いま待っているタイマーか、つなぎかけを止める(無ければ何もしていない)
@@ -137,11 +144,9 @@ export class Service implements RemoteSwitch {
   private readonly rejoins = new Map<remote.Fingerprint, Rejoin>();
   // 手でコードを入れてつないでいる数。その間、同じ相手には自動でつなぎに行かない
   private readonly manual = new Map<remote.Fingerprint, number>();
-  // 許可の保存中に断った相手。記録が消えるまで、覚えていないのと同じに扱う。
-  // 消せなければ、アプリを終えるまで残す(stop では消さない)。値は、最後に断ったときの印
-  private readonly distrusted = new Map<remote.Fingerprint, symbol>();
-  // 相手ごとの、断った回数。断る前に始めた接続を見分ける
-  private readonly rejections = new Map<remote.Fingerprint, number>();
+  // 相手ごとの、最後に断るか取り消した印。印が替わっていれば、その前に始めた接続だと分かる。
+  // 消せなかった印は、アプリを終えるまで残る(stop では消さない)
+  private readonly distrusts = new Map<remote.Fingerprint, Distrust>();
   // コードは 1 回しか使えず、作り直すと閉じるので、1 つだけ
   private pending: Pending | undefined;
   // 入れた側で、相手の PC の許可を待っている接続
@@ -221,12 +226,13 @@ export class Service implements RemoteSwitch {
     return {
       code,
       addresses: code === undefined ? [] : this.d.transport.addresses(),
-      peers: this.peers().map(({ fingerprint, name }) => ({
+      // 記録を消せていない相手も出す(もう一度取り消せるように)
+      peers: this.keeper.peers().map(({ fingerprint, name }) => ({
         fingerprint,
         name,
         number: remote.confirmationNumber(fingerprint),
         connected: this.connected.has(fingerprint),
-        problem: this.problems.get(fingerprint),
+        problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
       })),
       request:
         request === undefined || request.expired(this.d.now())
@@ -256,7 +262,15 @@ export class Service implements RemoteSwitch {
   reject(id: string): void {
     const pending = this.requested(id);
     if (pending.approving === undefined) pending.link.close();
-    else pending.removal = this.distrust(pending.fingerprint);
+    else void this.distrust(pending.fingerprint, rejectedHere, (link) => link.close(rejectedHere()));
+  }
+
+  // 覚えた相手を取り消す。接続とつなぎ直しは、呼んだ区間で止める。記録を消せなければ投げる。
+  async revoke(fingerprint: remote.Fingerprint): Promise<void> {
+    if (!this.on) throw off();
+    if (this.blocked !== undefined) throw new ConflictError(this.blocked);
+    const removed = await this.distrust(fingerprint, gone, (link) => link.revoke(gone()));
+    if (!removed) throw new ConflictError(notRemoved);
   }
 
   private requested(id: string): Pending {
@@ -275,6 +289,7 @@ export class Service implements RemoteSwitch {
     const request = pending.request;
     if (request === undefined) throw gone();
     const fingerprint = pending.fingerprint;
+    const before = this.distrusts.get(fingerprint);
     try {
       await this.saveIssued(fingerprint, request.name);
     } catch (e) {
@@ -283,54 +298,88 @@ export class Service implements RemoteSwitch {
       console.warn("リモート接続の相手を保存できません", { err: errorText(e) });
       throw new ConflictError(notSavedOnApprove);
     }
-    await pending.removal;
+    const cut = this.cutSince(fingerprint, before) !== undefined;
+    // 保存を待つ間に断るか取り消したときは、記録が消えるのを待つ
+    if (cut) await this.keeper.settled();
     this.check(generation);
     const expired = request.expired(this.d.now());
     if (expired) pending.link.close();
-    // 前に断った相手でも、新しい許可で覚え直せた
-    if (pending.removal === undefined) this.distrusted.delete(fingerprint);
-    const alive = !expired && pending.removal === undefined && this.pending === pending;
+    // 前に断るか取り消した相手でも、新しい許可で覚え直せた
+    if (!cut) this.trustAgain(fingerprint);
+    const alive = !expired && !cut && this.pending === pending;
     if (alive) pending.link.approve();
     this.maintain();
     this.changed();
     if (!alive) throw gone();
   }
 
-  // 覚えた相手のうち、断っていないもの。
+  // 覚えた相手のうち、断っても取り消してもいないもの。
   private peers(): readonly remote.KnownPeer[] {
-    return this.keeper.peers().filter((p) => !this.distrusted.has(p.fingerprint));
+    return this.keeper.peers().filter((p) => !this.distrusted(p.fingerprint));
   }
 
   private known(fingerprint: remote.Fingerprint): remote.KnownPeer | undefined {
-    return this.distrusted.has(fingerprint) ? undefined : this.keeper.find(fingerprint);
+    return this.distrusted(fingerprint) ? undefined : this.keeper.find(fingerprint);
   }
 
-  // 許可の保存中に断った。その場で覚えていない扱いにして接続を全部閉じ、記録を役ごと消す。reject しない。
-  private distrust(fingerprint: remote.Fingerprint): Promise<void> {
-    this.rejections.set(fingerprint, (this.rejections.get(fingerprint) ?? 0) + 1);
-    const mark = Symbol();
-    this.distrusted.set(fingerprint, mark);
+  private distrusted(fingerprint: remote.Fingerprint): boolean {
+    const distrust = this.distrusts.get(fingerprint);
+    return distrust !== undefined && distrust.state !== "cleared";
+  }
+
+  private trustAgain(fingerprint: remote.Fingerprint): void {
+    const distrust = this.distrusts.get(fingerprint);
+    if (distrust !== undefined) distrust.state = "cleared";
+  }
+
+  // before を読んだあとに断るか取り消していれば、その接続を閉じる理由
+  private cutSince(fingerprint: remote.Fingerprint, before: Distrust | undefined): ConflictError | undefined {
+    const distrust = this.distrusts.get(fingerprint);
+    return distrust === before ? undefined : distrust?.reason();
+  }
+
+  // 断るか取り消した。その場で覚えていないのと同じにして、end で接続を全部閉じ、記録を役ごと消す。
+  // 返すのは、消せたか。reject しない。
+  private distrust(
+    fingerprint: remote.Fingerprint,
+    reason: () => ConflictError,
+    end: (link: Link) => void,
+  ): Promise<boolean> {
+    const distrust: Distrust = { reason, state: "removing" };
+    this.distrusts.set(fingerprint, distrust);
     // 走っている保存の後ろに並ぶ。このあとオフにしても、錠を外す前に消える
     const removal = this.keeper.remove(fingerprint).then(
       () => {
-        // あとでもう一度断っていれば、その消去が外す
-        if (this.distrusted.get(fingerprint) === mark) this.distrusted.delete(fingerprint);
+        // あとでもう一度断るか取り消していれば、その印は変わらない
+        distrust.state = "cleared";
+        this.changed();
+        return true;
       },
-      (e: unknown) => console.warn("リモート接続の相手の記録を消せません", { err: errorText(e) }),
+      (e: unknown) => {
+        console.warn("リモート接続の相手の記録を消せません", { err: errorText(e) });
+        // 覚え直せたあとなら、残さない
+        if (distrust.state === "removing") distrust.state = "failed";
+        this.changed();
+        return false;
+      },
     );
     // つなぎかけは links に無いので、ここで止める
     const rejoin = this.rejoins.get(fingerprint);
-    if (rejoin !== undefined) this.cancelRejoin(rejoin);
-    for (const [link, peer] of this.links) if (peer === fingerprint) link.close(rejectedHere());
+    if (rejoin !== undefined) {
+      this.cancelRejoin(rejoin);
+      this.rejoins.delete(fingerprint);
+    }
+    this.problems.delete(fingerprint);
+    for (const [link, peer] of this.links) if (peer === fingerprint) end(link);
     this.maintain();
     this.changed();
     return removal;
   }
 
-  // 断って消せずに残った記録は、役を引き継がない。
+  // 断るか取り消して消せずに残った記録は、役を引き継がない。
   private saveIssued(fingerprint: remote.Fingerprint, name: string): Promise<void> {
     return this.keeper.save(fingerprint, (old) =>
-      remote.withIssued(this.distrusted.has(fingerprint) ? undefined : old, fingerprint, name),
+      remote.withIssued(this.distrusted(fingerprint) ? undefined : old, fingerprint, name),
     );
   }
 
@@ -358,7 +407,7 @@ export class Service implements RemoteSwitch {
 
   // 相手の PC が許可して、hello を受け、相手を覚えるまで待つ。
   async connect(to: remote.Address, code: remote.Code): Promise<void> {
-    const rejections = this.rejections.get(code.fingerprint) ?? 0;
+    const before = this.distrusts.get(code.fingerprint);
     const generation = await this.ready();
     const identity = await this.identity(generation);
     const fingerprint = code.fingerprint;
@@ -369,7 +418,7 @@ export class Service implements RemoteSwitch {
     const rejoin = this.rejoins.get(fingerprint);
     if (rejoin !== undefined) this.cancelRejoin(rejoin);
     try {
-      await this.pair(generation, identity, to, code, rejections);
+      await this.pair(generation, identity, to, code, before);
     } finally {
       const rest = (this.manual.get(fingerprint) ?? 1) - 1;
       if (rest === 0) this.manual.delete(fingerprint);
@@ -378,13 +427,13 @@ export class Service implements RemoteSwitch {
     }
   }
 
-  // rejections は、connect を始めたときの、相手を断った回数
+  // before は、connect を始めたときの、相手を断るか取り消した印
   private async pair(
     generation: number,
     identity: Identity,
     to: remote.Address,
     code: remote.Code,
-    rejections: number,
+    before: Distrust | undefined,
   ): Promise<void> {
     const conn = await this.dial(generation, identity, to, new AbortController());
     // dial が返ってからここまでに止められると、この接続は stop が閉じられないので、open と同じ同期の区間で確かめる
@@ -397,10 +446,11 @@ export class Service implements RemoteSwitch {
       conn.close();
       throw mismatched();
     }
-    // つなぎかけの間に断ると、この接続は閉じられないので、ここで閉じる
-    if ((this.rejections.get(fingerprint) ?? 0) !== rejections) {
+    // つなぎかけの間に断るか取り消すと、この接続は閉じられないので、ここで閉じる
+    const cut = this.cutSince(fingerprint, before);
+    if (cut !== undefined) {
       conn.close();
-      throw rejectedHere();
+      throw cut;
     }
     await new Promise<void>((resolve, reject) => {
       let greeted = false;
@@ -412,7 +462,7 @@ export class Service implements RemoteSwitch {
         {
           hello: (link, name) => {
             greeted = true;
-            this.paired(generation, link, { fingerprint, name, address: to }, rejections).then(resolve, reject);
+            this.paired(generation, link, { fingerprint, name, address: to }, before).then(resolve, reject);
           },
           end: (reason) => {
             if (greeted) return;
@@ -431,12 +481,12 @@ export class Service implements RemoteSwitch {
     generation: number,
     link: Link,
     peer: { readonly fingerprint: remote.Fingerprint; readonly name: string; readonly address: remote.Address },
-    rejections: number,
+    before: Distrust | undefined,
   ): Promise<void> {
     const { fingerprint, name, address } = peer;
     try {
       await this.keeper.save(fingerprint, (old) =>
-        remote.withAddress(this.distrusted.has(fingerprint) ? undefined : old, fingerprint, name, address),
+        remote.withAddress(this.distrusted(fingerprint) ? undefined : old, fingerprint, name, address),
       );
     } catch (e) {
       link.close();
@@ -447,9 +497,10 @@ export class Service implements RemoteSwitch {
     }
     this.check(generation);
     this.waiting.delete(link);
-    // 保存を待つ間に断った相手の記録は、この保存の後ろで消える
-    if ((this.rejections.get(fingerprint) ?? 0) !== rejections) throw rejectedHere();
-    this.distrusted.delete(fingerprint);
+    // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える
+    const cut = this.cutSince(fingerprint, before);
+    if (cut !== undefined) throw cut;
+    this.trustAgain(fingerprint);
     // 保存を待つ間に切れても、覚えたので、あとはつなぎ直す
     if (link.ended) this.changed();
     else this.add(fingerprint, link, fingerprint);
@@ -545,6 +596,8 @@ export class Service implements RemoteSwitch {
         this.announce(id);
       },
       onHello: (name) => events.hello(link, name),
+      // 消すのは、この接続の指紋の相手だけ
+      onRevoked: () => void this.distrust(fingerprint, refused, (l) => l.close(refused())),
       onEnd: (reason, problem) => {
         this.links.delete(link);
         this.waiting.delete(link);
@@ -731,7 +784,8 @@ export class Service implements RemoteSwitch {
           this.changed();
         });
       } catch (e) {
-        if (generation !== this.generation) return;
+        // 待ち受けの途中で、待ち受ける相手がいなくなることがある
+        if (generation !== this.generation || !this.hasIssuedPeers()) return;
         if (this.listenError === undefined) console.warn("リモート接続で待ち受けられません", { err: errorText(e) });
         this.listenError = errorText(e);
         this.cancelListenRetry = this.d.after(this.listenBackoff.next(), () => {

@@ -14,7 +14,8 @@ const pingMs = 15_000;
 // これだけ何も届かなければ切る。
 const silenceMs = 45_000;
 
-const refused = () => new ConflictError("相手の PC に断られました。相手の PC で新しい接続コードを作成してください");
+export const refused = () =>
+  new ConflictError("相手の PC に断られました。相手の PC で新しい接続コードを作成してください");
 
 const notApproved = () =>
   new ConflictError(
@@ -48,6 +49,8 @@ export type LinkDeps = {
   readonly onRequest: (name: string) => void;
   // つながった
   readonly onHello: (name: string) => void;
+  // つながった相手が、この PC を取り消した
+  readonly onRevoked: () => void;
   // 接続が終わった。1 回だけ呼ぶ。problem は、相手の行に出す文があるとき
   readonly onEnd: (reason: ConflictError, problem: string | undefined) => void;
 };
@@ -113,6 +116,14 @@ export class Link {
     if (this.over || this.phase !== "approval") return;
     this.sendHello(this.d.name);
     this.opened(this.peerName);
+  }
+
+  // 相手を取り消す。つながっていれば相手にも伝え、流してから切る。
+  revoke(reason: ConflictError): void {
+    if (this.phase !== "open") return this.close(reason);
+    this.send({ type: "revoked" });
+    this.end(reason);
+    this.conn.finish();
   }
 
   // すぐ切る。タイマーもこの場で取り消す。
@@ -187,7 +198,9 @@ export class Link {
         if (m.type === "hello") this.handleHello(m);
         return;
       case "approval":
+        return;
       case "open":
+        if (m.type === "revoked") this.d.onRevoked();
         return;
       default:
         this.phase satisfies never;

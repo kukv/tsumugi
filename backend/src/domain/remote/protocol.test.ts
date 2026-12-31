@@ -5,7 +5,7 @@ import * as remote from "./remote";
 const parse = (v: unknown) => remote.parseMessage(JSON.stringify(v));
 
 describe("parseMessage", () => {
-  test("4 種類を読み、知らない項目を落とす", () => {
+  test("5 種類を読み、知らない項目を落とす", () => {
     expect(parse({ type: "pair", version: 1, secret: "s", later: 1 })).toEqual({
       type: "pair",
       version: 1,
@@ -18,6 +18,7 @@ describe("parseMessage", () => {
       name: "pc",
     });
     expect(parse({ type: "ping", later: 1 })).toEqual({ type: "ping" });
+    expect(parse({ type: "revoked", later: 1 })).toEqual({ type: "revoked" });
   });
 
   test("知らない種類は unknown にする", () => {

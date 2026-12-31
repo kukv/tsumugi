@@ -2117,7 +2117,10 @@ describe("許可の保存中に断る", () => {
     expect(w.a.store.repository.peers.size).toBe(2);
     const { conn, received } = await helloAs(w.b, w.a);
     expect([received, conn.isClosed]).toEqual([[], true]);
-    expect(names(w.a)).toEqual(["c の名前"]);
+    expect(states(w.a)).toEqual([
+      ["c の名前", true, undefined],
+      ["b の名前", false, undefined],
+    ]);
     remove.open();
     await fails(approved, gone);
     expect(w.a.store.repository.peers.size).toBe(1);
@@ -2133,12 +2136,12 @@ describe("許可の保存中に断る", () => {
     await fails(w.done, notApproved);
     await settle();
     expect(roles(w.a)).toEqual(["出した"]);
-    expect([names(w.a), net.listeners.size]).toEqual([[], 0]);
+    expect([states(w.a), net.listeners.size]).toEqual([[["b の名前", false, notRemoved]], 0]);
     // オフにしてオンにしても、覚えていないまま
     await stopped(w.a);
     w.a.service.start();
     await settle();
-    expect([names(w.a), net.listeners.size]).toEqual([[], 0]);
+    expect([states(w.a), net.listeners.size]).toEqual([[["b の名前", false, notRemoved]], 0]);
 
     const code = await issue(w.a);
     const { conn, received } = await helloAs(w.b, w.a);
@@ -2467,4 +2470,409 @@ test.each([
   small = await reopen(small);
   large = await reopen(large);
   await expectSettled(small, large);
+});
+
+const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
+const notRemovedError = `いまの状態ではできません: ${notRemoved}`;
+
+const revoke = (p: PC, other: PC) => p.service.revoke(fingerprintOf(other));
+const records = (p: PC) => p.store.repository.peers.size;
+const states = (p: PC) => p.service.status().peers.map((peer) => [peer.name, peer.connected, peer.problem]);
+
+// 10 分たっても、2 台はつながらない
+async function apart(a: PC, b: PC) {
+  await clock.advance(10 * 60_000);
+  expect([online(a), online(b), net.open]).toEqual([[], [], 0]);
+}
+
+// 両側を順に開き直しても、つながらない
+async function apartAfterReopen(a: PC, b: PC) {
+  await apart(a, b);
+  a = await reopen(a);
+  await apart(a, b);
+  b = await reopen(b);
+  await apart(a, b);
+}
+
+describe("取り消し", () => {
+  test.each(["出した側", "入れた側"] as const)(
+    "%sから取り消すと、その場で切れ、両側の一覧と記録から消えて戻らない",
+    async (which) => {
+      const { a, b } = await connected();
+      const [from, to] = which === "出した側" ? [a, b] : [b, a];
+      const done = revoke(from, to);
+      // 呼んだ区間で切れて、消し終わるまでは切断中で残る
+      expect(states(from)).toEqual([[to.name, false, undefined]]);
+      await done;
+      await settle();
+      expect([names(a), names(b), records(a), records(b)]).toEqual([[], [], 0, 0]);
+      expect([net.listeners.size, clock.pending]).toEqual([0, 0]);
+      await apartAfterReopen(a, b);
+      expect([records(a), records(b)]).toEqual([0, 0]);
+    },
+  );
+
+  test.each(["a", "b"] as const)("両方の役を持つ 2 台で、%s がつながっているときに取り消す", async (which) => {
+    const { a, b } = await bothRoles();
+    const [from, to] = which === "a" ? [a, b] : [b, a];
+    await revoke(from, to);
+    await settle();
+    expect([records(a), records(b)]).toEqual([0, 0]);
+    await apartAfterReopen(a, b);
+  });
+
+  test.each(["a", "b"] as const)(
+    "両方の役を持つ 2 台で、%s が切れているときに取り消すと、もう片方に残るがつながらない",
+    async (which) => {
+      let { a, b } = await bothRoles();
+      await stopped(a, b);
+      const [from, to] = which === "a" ? [a, b] : [b, a];
+      from.service.start();
+      await settle();
+      await revoke(from, to);
+      expect([records(from), records(to)]).toEqual([0, 1]);
+      const before = net.links.length;
+      to.service.start();
+      await apart(a, b);
+      // 取り消した側は、相手の hello に 1 行も返さず、自分からもつなぎに行かない
+      expect(net.links.slice(before).map((l) => l.accepted.sent)).toEqual(net.links.slice(before).map(() => []));
+      a = await reopen(a);
+      await apart(a, b);
+      b = await reopen(b);
+      await apart(a, b);
+    },
+  );
+
+  test("切れている間に取り消すと、入れた側には取り消された可能性の文が出て、そちらでも取り消すと消える", async () => {
+    const { a, b } = await connected();
+    b.service.stop();
+    await settle();
+    await revoke(a, b);
+    b.service.start();
+    // a は待ち受けていないので、コードを出して、待ち受けている間にする
+    await issue(a);
+    await clock.advance(60_000);
+    expect(states(b)).toEqual([[a.name, false, maybeRevoked]]);
+    await revoke(b, a);
+    expect([names(b), records(b)]).toEqual([[], 0]);
+    await apart(a, b);
+  });
+
+  test("消せなければ、切ったまま一覧に残して投げ、もう一度取り消すと消える", async () => {
+    const { a, b } = await connected();
+    a.store.repository.failRemove = true;
+    await fails(revoke(a, b), notRemovedError);
+    await settle();
+    expect(states(a)).toEqual([[b.name, false, notRemoved]]);
+    expect([names(b), records(a)]).toEqual([[], 1]);
+    await apart(a, b);
+    a.store.repository.failRemove = false;
+    await revoke(a, b);
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test.each(["出した側", "入れた側"] as const)(
+    "%sで消せなければ、オフにしてオンにしても、待ち受けもつなぎ直しも始めない",
+    async (which) => {
+      const { a, b } = await connected();
+      const [from, to] = which === "出した側" ? [a, b] : [b, a];
+      // 相手の記録は残しておく
+      to.service.stop();
+      await settle();
+      from.store.repository.failRemove = true;
+      await fails(revoke(from, to), notRemovedError);
+      from.service.stop();
+      from.service.start();
+      await settle();
+      expect(states(from)).toEqual([[to.name, false, notRemoved]]);
+      expect([net.listeners.size, clock.pending]).toEqual([0, 0]);
+      const dials = from.transport.dials;
+      to.service.start();
+      await apart(a, b);
+      expect(from.transport.dials).toBe(dials);
+    },
+  );
+
+  test("消せなかった相手は、新しいコードでは許可を聞き、覚え直すと自動でつなぎ直せる", async () => {
+    const { a, b: before } = await connected();
+    a.store.repository.failRemove = true;
+    await fails(revoke(a, before), notRemovedError);
+    const code = await issue(a);
+    const again = await start(before, a, code);
+    await a.service.approve(requestOf(a).id);
+    await again.done;
+    expect(states(a)).toEqual([[before.name, true, undefined]]);
+    const b = await reopen(before);
+    await clock.advance(60_000);
+    expectJoined(a, b);
+  });
+
+  test("もう記録の無い相手の取り消しは、何もせず成功する", async () => {
+    const { a, b } = await connected();
+    await Promise.all([revoke(a, b), revoke(b, a)]);
+    await revoke(a, b);
+    expect([records(a), records(b), a.service.status().peers]).toEqual([0, 0, []]);
+  });
+
+  test("オフの間と、鍵の置き場所が使えない間は、断る", async () => {
+    const { a, b } = await connected();
+    a.service.stop();
+    await fails(revoke(a, b), off);
+    a.store.lock.busy = true;
+    a.service.start();
+    await settle();
+    await fails(revoke(a, b), `いまの状態ではできません: ${blockedByOther}`);
+    expect(records(a)).toBe(1);
+  });
+
+  test("1 台を取り消しても、もう 1 台の接続と記録は変わらない", async () => {
+    const { a, b } = await connected();
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    await revoke(a, b);
+    await settle();
+    expect([states(a), states(c), records(a)]).toEqual([[[c.name, true, undefined]], [[a.name, true, undefined]], 1]);
+    // c から届いた revoked は、c の記録だけを消す
+    await revoke(c, a);
+    await settle();
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test("最後の出した役の相手を取り消すと、待ち受けの文と試し直しも消える", async () => {
+    const { a, b } = await connected();
+    await stopped(a, b);
+    a.transport.busy = true;
+    a.service.start();
+    await settle();
+    expect(a.service.status().listenError).toBe(busyPort);
+    await revoke(a, b);
+    expect([a.service.status().listenError, clock.pending]).toEqual([undefined, 0]);
+  });
+
+  test("待ち受けの途中で最後の相手を取り消すと、失敗しても文も試し直しも出さない", async () => {
+    const { a, b } = await connected();
+    await stopped(a, b);
+    a.transport.busy = true;
+    a.transport.listenGate = new Gate();
+    a.service.start();
+    await settle();
+    await revoke(a, b);
+    a.transport.listenGate.open();
+    await settle();
+    expect([a.service.status().listenError, clock.pending]).toEqual([undefined, 0]);
+  });
+
+  test("つなぎ直しの途中に取り消すと、あとで dial が返っても、つながらない", async () => {
+    const { a, b } = await connected();
+    b.service.stop();
+    b.service.start();
+    await settle();
+    a.service.stop();
+    a.service.start();
+    await settle();
+    const gate = new Gate();
+    b.transport.dialGate = gate;
+    b.transport.ignoreAbort = true;
+    await clock.advance(2000);
+    await revoke(b, a);
+    gate.open();
+    await settle();
+    await apart(a, b);
+    expect(lastLink().dialed.sent).toEqual([]);
+  });
+
+  test.each(["paired", "つなぎかけ"] as const)("手で入れたコードの接続(%s)は、取り消すと閉じる", async (at) => {
+    const { a, b } = await connected();
+    const code = await issue(b);
+    const gate = new Gate();
+    // b は a を覚えているので、許可を聞かずに返すので、行を止めて待たせる
+    if (at === "paired") net.holdNew = true;
+    else a.transport.dialGate = gate;
+    const manual = await start(a, b, code);
+    await revoke(a, b);
+    gate.open();
+    await fails(manual.done, gone);
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test("許可の保存中に取り消すと、記録が残らず、つながらない", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const { done } = await start(b, a, await issue(a));
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const approved = a.service.approve(requestOf(a).id);
+    approved.catch(() => {});
+    await settle();
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await fails(approved, gone);
+    await fails(done, notApproved);
+    expect([names(a), records(a), records(b)]).toEqual([[], 0, 0]);
+    await apart(a, b);
+  });
+
+  test("消せなかった取り消しは、その前に始めた許可の保存が終わっても外れない", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    await start(b, a, await issue(a));
+    const save = new Gate();
+    a.store.repository.saveGate = save;
+    const approved = a.service.approve(requestOf(a).id);
+    approved.catch(() => {});
+    await settle();
+    // 接続が先に切れて、許可の待ちは無くなっている
+    lastLink().dialed.close();
+    await settle();
+    a.store.repository.failRemove = true;
+    const revoked = revoke(a, b);
+    revoked.catch(() => {});
+    save.open();
+    await fails(revoked, notRemovedError);
+    await fails(approved, gone);
+    expect(states(a)).toEqual([[b.name, false, notRemoved]]);
+  });
+
+  test("入れた側の保存中に取り消すと、記録が残らず、両側から消える", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const gate = new Gate();
+    const { done } = await start(b, a, await issue(a));
+    b.store.repository.saveGate = gate;
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    const revoked = revoke(b, a);
+    gate.open();
+    await revoked;
+    await fails(done, gone);
+    await settle();
+    expect([names(a), names(b), records(a), records(b)]).toEqual([[], [], 0, 0]);
+    await apart(a, b);
+  });
+
+  test("覚え直しの保存中に取り消すと、記録が残らず、つながらない", async () => {
+    const { a, b } = await connected();
+    const code = await issue(a);
+    b.service.stop();
+    b.service.start();
+    await settle();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const again = await start(b, a, code);
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await again.done.catch(() => {});
+    await settle();
+    expect([names(a), records(a)]).toEqual([[], 0]);
+    await apart(a, b);
+  });
+
+  test.each<[string, (p: PC) => void]>([
+    ["オフ", (p) => p.service.stop()],
+    [
+      "オフにしてオン",
+      (p) => {
+        p.service.stop();
+        p.service.start();
+      },
+    ],
+    ["終了", (p) => p.service.close()],
+  ])("取り消しの保存中の%sでも、settled は消し終わるのを待ち、記録が残らない", async (_, act) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const revoked = revoke(a, b);
+    await settle();
+    act(a);
+    let settled = false;
+    const waiting = a.service.settled().then(() => {
+      settled = true;
+    });
+    await settle();
+    expect(settled).toBe(false);
+    gate.open();
+    await revoked;
+    await waiting;
+    await settle();
+    expect([names(a), records(a)]).toEqual([[], 0]);
+    await apart(a, b);
+  });
+});
+
+describe("相手から届く revoked", () => {
+  const revoked = JSON.stringify({ type: "revoked" });
+
+  test("受けた側で消せなければ、取り消す側と同じ扱いになる", async () => {
+    const { a, b } = await bothRoles();
+    b.store.repository.failRemove = true;
+    await revoke(a, b);
+    await settle();
+    expect(states(b)).toEqual([[a.name, false, notRemoved]]);
+    await apart(a, b);
+    b.store.repository.failRemove = false;
+    await revoke(b, a);
+    expect([names(b), records(b)]).toEqual([[], 0]);
+  });
+
+  test.each(["dialed", "accepted"] as const)(
+    "両方の役を持つ 2 台で、%s の端から届くと、受けた側が記録を消し、どちらを開き直してもつながらない",
+    async (from) => {
+      const { a, b } = await bothRoles();
+      const link = net.links.find((l) => !l.dialed.isClosed);
+      if (link === undefined) throw new Error("接続が無い");
+      // 相手の端から、取り消さずに revoked だけを送る
+      link[from].send(revoked);
+      await settle();
+      expect(records(a) + records(b)).toBe(1);
+      await apartAfterReopen(a, b);
+    },
+  );
+
+  test("入れた側の保存中に届くと、保存のあとで消え、つながらない", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const gate = new Gate();
+    const { done } = await start(b, a, await issue(a));
+    b.store.repository.saveGate = gate;
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    lastLink().accepted.send(revoked);
+    await settle();
+    gate.open();
+    await fails(done, refused);
+    await settle();
+    expect([names(b), records(b)]).toEqual([[], 0]);
+    await clock.advance(10 * 60_000);
+    expect(online(b)).toEqual([]);
+  });
+
+  test("許可の前と、番号の確かめの前に届いても、記録には何も起きない", async () => {
+    const a = pc("a");
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    const code = await issue(a);
+    const early = await raw(a);
+    await early.send({ type: "revoked" });
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ type: "revoked" });
+    await peer.send(hello([1]));
+    await peer.send({ type: "revoked" });
+    await a.service.approve(requestOf(a).id);
+    expect([names(a), records(a), online(a)]).toEqual([[c.name, "生の PC"], 2, [c.name, "生の PC"]]);
+  });
+
+  test("入れた側で、相手の許可の前に届いても、記録には何も起きない", async () => {
+    const { a, b } = await connected();
+    const identity = a.store.repository.identity!;
+    a.service.stop();
+    await settle();
+    await serve(identity, "a", (type) => (type === "pair" ? { type: "revoked" } : undefined));
+    const made = remote.newCode(fingerprintOf(a), new Uint8Array(16));
+    secrets.push(made.secret);
+    await fails(b.service.connect(a.address, made), refused);
+    expect([names(b), records(b)]).toEqual([[a.name], 1]);
+  });
 });

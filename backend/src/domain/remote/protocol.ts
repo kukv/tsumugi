@@ -6,7 +6,9 @@ export type Message =
   | { readonly type: "pair"; readonly version: number; readonly secret: string }
   | { readonly type: "paired" }
   | { readonly type: "hello"; readonly protocols: readonly number[]; readonly name: string }
-  | { readonly type: "ping" };
+  | { readonly type: "ping" }
+  // 送った PC が、受けた PC を取り消した
+  | { readonly type: "revoked" };
 
 const maxNameLength = 64;
 const unnamed = "名前の分からない PC";
@@ -52,6 +54,7 @@ export function parseMessage(line: string): Message | "unknown" {
       return { type, version, secret };
     case "paired":
     case "ping":
+    case "revoked":
       return { type };
     case "hello":
       if (!Array.isArray(protocols) || !protocols.every((p): p is number => Number.isInteger(p))) throw malformed();
