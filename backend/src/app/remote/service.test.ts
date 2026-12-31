@@ -2222,6 +2222,58 @@ describe("許可の保存中に断る", () => {
     expect([online(w.a), online(w.b)]).toEqual([["b の名前"], ["a の名前"]]);
   });
 
+  // a が b のコードを入れた(保存が遅れ、手での接続は切れる)あと、自動のつなぎ直しが b を向いている。
+  // a には b の許可を待つ要求がある。before は、切れたあと、つなぎ直しのタイマーが動く前に行う
+  async function rejoining(before: (a: PC) => void = () => {}) {
+    const a = pc("a");
+    const b = pc("b");
+    const { done: toA } = await start(b, a, await issue(a));
+    const { done: toB } = await start(a, b, await issue(b));
+    const first = new Gate();
+    a.store.repository.saveGate = first;
+    await b.service.approve(requestOf(b).id);
+    await settle();
+    lastLink().accepted.close();
+    await settle();
+    before(a);
+    a.store.repository.saveGate = undefined;
+    first.open();
+    await toB;
+    await clock.advance(1000);
+    const save = new Gate();
+    a.store.repository.saveGate = save;
+    const { id } = requestOf(a);
+    const approved = a.service.approve(id);
+    approved.catch(() => {});
+    await settle();
+    a.service.reject(id);
+    save.open();
+    await fails(approved, gone);
+    await fails(toA, notApproved);
+    return { a, b };
+  }
+
+  test("つなぎ直しの途中に断ると、あとで dial が返っても、つながらない", async () => {
+    const dial = new Gate();
+    const { a, b } = await rejoining((a) => {
+      a.transport.dialGate = dial;
+    });
+    a.transport.dialGate = undefined;
+    dial.open();
+    await settle();
+    await expectNever(a, b);
+  });
+
+  test("断ったあとは、タイマーからもつなぎに行かない", async () => {
+    // 届かないので、つなぎ直しはタイマーを待っている
+    const listeners = new Map(net.listeners);
+    const { a, b } = await rejoining(() => net.listeners.delete("b"));
+    for (const [host, listener] of listeners) if (host === "b") net.listeners.set(host, listener);
+    const dials = a.transport.dials;
+    await expectNever(a, b);
+    expect(a.transport.dials).toBe(dials);
+  });
+
   // 断った相手とはつながらず、記録も残らない
   async function expectNever(a: PC, b: PC) {
     await clock.advance(10 * 60_000);

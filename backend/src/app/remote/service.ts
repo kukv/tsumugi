@@ -316,6 +316,9 @@ export class Service implements RemoteSwitch {
       },
       (e: unknown) => console.warn("リモート接続の相手の記録を消せません", { err: errorText(e) }),
     );
+    // つなぎかけは links に無いので、ここで止める
+    const rejoin = this.rejoins.get(fingerprint);
+    if (rejoin !== undefined) this.cancelRejoin(rejoin);
     for (const [link, peer] of this.links) if (peer === fingerprint) link.close(rejectedHere());
     this.maintain();
     this.changed();
