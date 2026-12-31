@@ -1165,6 +1165,9 @@ describe("相手のタスクの一覧", () => {
 
   test("変化は 1 通にまとめて、頼んできた相手にだけ知らせる", async () => {
     const { a, b } = await connected();
+    // つながったときの分は数えない
+    a.events.clear();
+    b.events.clear();
     const task = b.catalog.add("b のタスク");
     b.service.publish({ type: "TaskChanged", task: task.id });
     await clock.advance(1000);
@@ -1197,6 +1200,54 @@ describe("相手のタスクの一覧", () => {
     a.service.publish({ type: "TaskChanged", task: task.id });
     await clock.advance(1000);
     expect(tasksChanged(b)).toEqual([]);
+  });
+
+  // 画面は相手の id が同じだと取り直さないので、接続ごとに知らせる
+  describe("つながったことで、相手の一覧の取り直しを促す", () => {
+    // 1 回だけ、相手の一覧が変わった知らせのあとに出ている
+    function toldOnce(p: PC): void {
+      expect(tasksChanged(p)).toEqual([{ type: "RemoteTasksChanged", peer: peerOf(p).fingerprint }]);
+      expect(
+        p.events
+          .events()
+          .slice(-2)
+          .map((e) => e.type),
+      ).toEqual(["RemoteChanged", "RemoteTasksChanged"]);
+    }
+
+    test("初めてつながったとき", async () => {
+      const { a, b } = await connected();
+      await settle();
+      toldOnce(a);
+      toldOnce(b);
+    });
+
+    test.each<[string, () => unknown]>([
+      ["同じ相手の接続が置き換わったとき", () => {}],
+      ["切れてつなぎ直したとき", () => lastLink().dialed.close()],
+    ])("%s", async (_, cut) => {
+      const { a, b } = await connected();
+      cut();
+      await settle();
+      a.events.clear();
+      b.events.clear();
+      await join(b, a, await issue(a));
+      await settle();
+      toldOnce(a);
+      toldOnce(b);
+    });
+
+    test("置き換えで負けた接続では出ない", async () => {
+      const { a, b } = await connected();
+      a.events.clear();
+      b.events.clear();
+      // 指紋の大きいほうが出した接続は残らない
+      await join(a, b, await issue(b));
+      await settle();
+      expect(net.open).toBe(2);
+      expect(tasksChanged(a)).toEqual([]);
+      expect(tasksChanged(b)).toEqual([]);
+    });
   });
 
   test("許可の前の request には、許可のあとも切れたあとも答えない", async () => {

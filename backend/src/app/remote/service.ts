@@ -333,6 +333,10 @@ export class Service implements RemoteSwitch {
           operations,
         );
         this.add(fingerprint, { name, link, host: side.kind === "host" ? own : fingerprint, exchange });
+        // 接続が入れ替わっても相手の id は同じで、こちらが頼むまで changed も来ないので、画面に一覧を取り直させる
+        if (this.peers.get(fingerprint)?.link === link) {
+          this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint });
+        }
         onOpen?.();
       },
       onMessage: (m) => exchange?.receive(m),
