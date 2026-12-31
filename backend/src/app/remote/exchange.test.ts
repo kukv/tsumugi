@@ -114,7 +114,6 @@ describe("頼む側", () => {
 
   test.each([
     ["unsupported", unsupported],
-    ["not_found", unreadable],
     ["busy", unreadable],
     ["failed", unreadable],
   ] as const)("refused の %s は、理由の文で終わる", async (reason, message) => {
@@ -141,6 +140,20 @@ describe("頼む側", () => {
     expect(await next.done).toEqual(list("work"));
   });
 
+  test("2,000 件を超える一覧は、理由の分かる文で終わり、次を頼める", async () => {
+    const e = setup();
+    const asked = await ask(e);
+    const tasks = Array.from({ length: 2001 }, (_, i) => ({ id: `t${i}`, title: payload, agents: [] }));
+    const parts = remote.split(JSON.stringify([{ title: "work", tasks }]));
+    for (const [i, body] of parts.entries()) reply(e, 1, body, i === parts.length - 1);
+    await fails(asked.done, "いまの状態ではできません: タスクが多すぎて表示できません");
+    expect(e.clock.pending).toBe(0);
+
+    const next = await ask(e);
+    reply(e, 2);
+    expect(await next.done).toEqual(list("work"));
+  });
+
   test("閉じると、待っている頼みも順番待ちの頼みもすぐ終わる", async () => {
     const e = setup();
     const first = await ask(e);
@@ -158,6 +171,62 @@ describe("頼む側", () => {
     e.exchange.receive({ type: "changed", operation: "まだ知らないもの" });
     expect(e.changed.count).toBe(0);
     e.exchange.receive({ type: "changed", operation: "tasks" });
+    expect(e.changed.count).toBe(1);
+  });
+});
+
+describe("相手からの変化の知らせ", () => {
+  const changed = { type: "changed", operation: "tasks" } as const;
+
+  test("続けて届いても、すぐの 1 回と 1 秒後の 1 回だけ伝える", async () => {
+    const e = setup();
+    for (let i = 0; i < 50; i++) e.exchange.receive(changed);
+    expect(e.changed.count).toBe(1);
+    await e.clock.advance(1000);
+    expect(e.changed.count).toBe(2);
+    await e.clock.advance(5000);
+    expect(e.changed.count).toBe(2);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("まとめている間に来た最後の changed は、1 秒後に必ず伝わる", async () => {
+    const e = setup();
+    e.exchange.receive(changed);
+    await e.clock.advance(999);
+    e.exchange.receive(changed);
+    expect(e.changed.count).toBe(1);
+    await e.clock.advance(1);
+    expect(e.changed.count).toBe(2);
+  });
+
+  test("1 秒の間に何も来なければ伝えず、次はすぐ伝える", async () => {
+    const e = setup();
+    e.exchange.receive(changed);
+    await e.clock.advance(1000);
+    expect(e.changed.count).toBe(1);
+    expect(e.clock.pending).toBe(0);
+    e.exchange.receive(changed);
+    expect(e.changed.count).toBe(2);
+  });
+
+  test("届き続ける間は 1 秒に 1 回", async () => {
+    const e = setup();
+    for (let i = 0; i < 30; i++) {
+      e.exchange.receive(changed);
+      await e.clock.advance(100);
+    }
+    // 0、1、2、3 秒
+    expect(e.changed.count).toBe(4);
+  });
+
+  test("閉じたあとは伝えず、タイマーも残さない", async () => {
+    const e = setup();
+    e.exchange.receive(changed);
+    e.exchange.receive(changed);
+    e.exchange.close();
+    expect(e.clock.pending).toBe(0);
+    await e.clock.advance(1000);
+    e.exchange.receive(changed);
     expect(e.changed.count).toBe(1);
   });
 });

@@ -8,7 +8,7 @@ import type { ExchangeMessage } from "./link";
 
 // 頼んでから、返事が何も届かない時間の上限。
 const silenceMs = 30_000;
-// 変化を知らせるまで待つ時間。この間の変化は 1 通にまとめる。
+// 変化をまとめる時間。相手へ送るのも、相手から届いたのを伝えるのも、この間に 1 回まで。
 const changedDelayMs = 1_000;
 
 export const notConnected = () => new ConflictError("相手の PC とつながっていません");
@@ -45,6 +45,10 @@ export class Exchange {
   // 相手が一度でも一覧を頼んできた
   private asked = false;
   private cancelChanged: (() => void) | undefined;
+  // 相手の変化を伝えてから changedDelayMs の間だけある
+  private cancelQuiet: (() => void) | undefined;
+  // その間にも届いた
+  private missed = false;
 
   constructor(d: ExchangeDeps, operations: readonly remote.Operation[]) {
     this.d = d;
@@ -64,7 +68,7 @@ export class Exchange {
         this.take(m.id)?.reject(m.reason === "unsupported" ? unsupported() : unreadable());
         return;
       case "changed":
-        if (m.operation === "tasks") this.d.onChanged();
+        if (m.operation === "tasks") this.changed();
         return;
       default:
         m satisfies never;
@@ -89,7 +93,23 @@ export class Exchange {
   close(): void {
     this.closed = true;
     this.cancelChanged?.();
+    this.cancelQuiet?.();
     if (this.asking !== undefined) this.take(this.asking.id)?.reject(notConnected());
+  }
+
+  // 相手が続けて送っても、画面の取り直しは changedDelayMs に 1 回まで。間に届いた分は、あとで 1 回伝える。
+  private changed(): void {
+    if (this.cancelQuiet !== undefined) {
+      this.missed = true;
+      return;
+    }
+    this.d.onChanged();
+    this.cancelQuiet = this.d.after(changedDelayMs, () => {
+      this.cancelQuiet = undefined;
+      if (!this.missed) return;
+      this.missed = false;
+      this.changed();
+    });
   }
 
   private ask(): Promise<remote.SharedWorkspace[]> {
@@ -123,12 +143,18 @@ export class Exchange {
     if (asking?.id !== id) return;
     try {
       asking.parts.add(body);
+    } catch {
+      this.take(id)?.reject(unreadable());
+      return;
+    }
+    try {
       if (!last) return this.arm(asking);
       const tasks = remote.parseTasks(asking.parts.text());
       this.take(id)?.resolve(tasks);
-    } catch {
-      // 届いた中身を持ちうるので、cause にしない
-      this.take(id)?.reject(unreadable());
+    } catch (e) {
+      // parseTasks の ConflictError は、利用者に理由を出せる決まった文なのでそのまま返す。
+      // ほかは届いた中身を持ちうるので、cause にもしない
+      this.take(id)?.reject(e instanceof ConflictError ? e : unreadable());
     }
   }
 

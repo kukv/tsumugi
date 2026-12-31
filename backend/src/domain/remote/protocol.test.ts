@@ -125,10 +125,12 @@ describe("タスクと会話のやり取りの 1 通", () => {
   });
 
   test("知らない reason は failed にする", () => {
-    for (const reason of ["unsupported", "not_found", "busy", "failed"]) {
+    for (const reason of ["unsupported", "busy", "failed"]) {
       expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason });
     }
-    expect(parse({ type: "refused", id: 1, reason: "later" })).toMatchObject({ reason: "failed" });
+    for (const reason of ["later", "not_found"]) {
+      expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason: "failed" });
+    }
   });
 
   test("形の違う行を断り、文にも cause にも中身を入れない", () => {

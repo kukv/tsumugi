@@ -6,7 +6,7 @@ import { ValidationError } from "../errors";
 export const operations = ["tasks"] as const;
 export type Operation = (typeof operations)[number];
 
-const refusedReasons = ["unsupported", "not_found", "busy", "failed"] as const;
+const refusedReasons = ["unsupported", "busy", "failed"] as const;
 export type RefusedReason = (typeof refusedReasons)[number];
 
 export type Message =
