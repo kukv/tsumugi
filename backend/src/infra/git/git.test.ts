@@ -753,6 +753,8 @@ for (const [rel, isFile, op] of [
   ["logs/refs/heads", false, "deleteBranch"],
   ["logs/refs/heads", false, "removeWorktree"],
   ["packed-refs", true, "fetch"],
+  ["logs/refs/heads", false, "addDetachedWorktree"],
+  ["logs/refs/heads", false, "deleteBranchIfMerged"],
 ] as const) {
   test.skipIf(!hasGit || (isFile && cannotSymlink))(
     `${op} は、.git/${rel} がリンクなら断り、その先を変えない`,
@@ -767,17 +769,21 @@ for (const [rel, isFile, op] of [
       if (op === "undoSwitchCreate") await g.switchCreate(wt, b);
       else if (op !== "switchCreate") await gitT(clone.toString(), "branch", b.toString());
       if (rel === "packed-refs") await gitT(clone.toString(), "pack-refs", "--all");
+      const added = fspath.newAbs(path.join(tempDir(), "added"));
       const ops = {
+        addDetachedWorktree: () => g.addDetachedWorktree(clone, added, name("main")),
+        deleteBranchIfMerged: () => g.deleteBranchIfMerged(clone, b, name("main")),
         fetch: () => g.fetch(clone),
         switchCreate: () => g.switchCreate(wt, b),
         undoSwitchCreate: () => g.undoSwitchCreate(wt, b),
         deleteBranch: () => g.deleteBranch(clone, b),
         removeWorktree: () => g.removeWorktree(clone, wt, true),
       };
-      // ブランチの有無と、作業フォルダの HEAD(消えていれば投げる)
+      // ブランチの有無、作業フォルダの HEAD(消えていれば投げる)、足す作業フォルダの有無
       const state = async () => [
         await gitT(clone.toString(), "branch", "--list", b.toString()),
         await gitT(wt.toString(), "rev-parse", "--abbrev-ref", "HEAD"),
+        existsSync(added.toString()),
       ];
       const link = path.join(clone.toString(), ".git", rel);
       const moved = path.join(tempDir(), "moved");

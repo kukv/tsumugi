@@ -98,12 +98,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // addDetachedWorktree は origin/<base> から detached の worktree を作る。
+  // リンクがあると次の switchCreate も片付けも断られて残るので、何も作らないうちに断る。
   async addDetachedWorktree(
     repoDir: fspath.Abs,
     path: fspath.Abs,
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     await run(
       ["-C", repoDir.toString(), "worktree", "add", "--detach", path.toString(), `${remote}/${base.toString()}`],
       signal,
