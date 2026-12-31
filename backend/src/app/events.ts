@@ -24,7 +24,8 @@ export type AgentActivitiesChanged = {
   readonly agent: agent.ID;
 };
 
-// タスクの形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
+// タスクを作ったか消した、または形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
+// 消したあとは、task の ID で引けない。
 export type TaskChanged = {
   readonly type: "TaskChanged";
   readonly task: task.ID;

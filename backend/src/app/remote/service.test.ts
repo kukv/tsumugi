@@ -1175,12 +1175,24 @@ describe("相手のタスクの一覧", () => {
     await clock.advance(1000);
     expect(tasksChanged(a)).toEqual([]);
 
-    b.service.publish({ type: "TaskChanged", task: task.id });
     const lead = task.members()[0];
     if (lead === undefined) throw new Error("リードがいない");
-    b.service.publish({ type: "AgentStatusChanged", agent: lead.id, status: "working" });
+    const taskChanged = () => b.service.publish({ type: "TaskChanged", task: task.id });
+    const statusChanged = () => b.service.publish({ type: "AgentStatusChanged", agent: lead.id, status: "working" });
+    const changed = { type: "RemoteTasksChanged", peer: peerOf(a).fingerprint } as const;
+
+    // どちらの出来事も、単独で 1 通になる
+    taskChanged();
     await clock.advance(1000);
-    expect(tasksChanged(a)).toEqual([{ type: "RemoteTasksChanged", peer: peerOf(a).fingerprint }]);
+    expect(tasksChanged(a)).toEqual([changed]);
+    statusChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed]);
+
+    taskChanged();
+    statusChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed, changed]);
     // b は一度も頼んでいないので、a の変化は届かない
     a.service.publish({ type: "TaskChanged", task: task.id });
     await clock.advance(1000);
