@@ -11,7 +11,10 @@ const maxLinks = 40;
 
 // dropOutsideLinks は写し dir の .claude と .mcp.json から届くリンクのうち、写しの中で完結しないものを消し、
 // その場所(dir からの / 区切り)を返す。リンクだけを消し、行き先には触れない。
-export async function dropOutsideLinks(dir: string, signal?: AbortSignal): Promise<string[]> {
+// maxSteps は全部のリンクで分け合う、たどる部品の数の上限。長いリンクを並べて起動を長く止めさせないため
+// (1 手は数マイクロ秒で、全部でも 1 秒ほど。ふつうのリンクは 1 本 10 手ほど)。使い切ったら、あとのリンクは外す。
+export async function dropOutsideLinks(dir: string, signal?: AbortSignal, maxSteps = 100_000): Promise<string[]> {
+  const steps = { left: maxSteps };
   const root = await realpath(dir);
   const dropped: string[] = [];
   // all のフォルダは下の全部のリンクを確かめ、ほかは設定の名前を探すだけ。深いフォルダのため、再帰にしない
@@ -32,12 +35,12 @@ export async function dropOutsideLinks(dir: string, signal?: AbortSignal): Promi
       if (entry.isDirectory()) {
         stack.push({ folder: p, all: check });
       } else if (check && entry.isSymbolicLink()) {
-        const to = await follow(root, p, signal);
+        const to = await follow(root, p, steps, signal);
         if (to === undefined) {
           await unlink(p);
           dropped.push(path.relative(root, p).split(path.sep).join("/"));
         } else if (to.isDirectory) {
-          stack.push({ folder: await realpath(to.path), all: true });
+          stack.push({ folder: to.path, all: true });
         }
       }
     }
@@ -50,6 +53,7 @@ export async function dropOutsideLinks(dir: string, signal?: AbortSignal): Promi
 async function follow(
   root: string,
   link: string,
+  steps: { left: number },
   signal?: AbortSignal,
 ): Promise<{ path: string; isDirectory: boolean } | undefined> {
   // たどった先の、root からの部品(リンクは含まない)
@@ -59,7 +63,7 @@ async function follow(
   let isDirectory = true;
   for (let part = rest.shift(); part !== undefined; part = rest.shift()) {
     signal?.throwIfAborted();
-    if (!isDirectory) return undefined;
+    if (steps.left-- <= 0 || !isDirectory) return undefined;
     if (part === "" || part === ".") continue;
     if (part === "..") {
       if (at.pop() === undefined) return undefined;
@@ -75,7 +79,7 @@ async function follow(
     }
     if (st.isSymbolicLink()) {
       if (++links > maxLinks) return undefined;
-      const parts = targetParts(await readlink(p));
+      const parts = await readlink(p).then(targetParts, () => undefined);
       if (parts === undefined) return undefined;
       rest.unshift(...parts);
     } else {
@@ -83,7 +87,10 @@ async function follow(
       isDirectory = st.isDirectory();
     }
   }
-  return { path: path.join(root, ...at), isDirectory };
+  // 自分のたどり方と OS の解き方が食い違っても、外を歩かず、外のリンクを消さないよう、OS の答えとも照らす
+  const real = await realpath(link).catch(() => undefined);
+  if (real === undefined || (real !== root && !real.startsWith(root + path.sep))) return undefined;
+  return { path: real, isDirectory };
 }
 
 // targetParts はリンクの行き先を部品に分ける。絶対パス(ドライブつきも)と、a/../b の形は undefined
@@ -91,6 +98,8 @@ async function follow(
 function targetParts(target: string): string[] | undefined {
   if (path.parse(target).root !== "") return undefined;
   const parts = target.split(path.sep === "\\" ? /[\\/]/ : "/");
+  // Windows は名前の末尾の空白と . を落とすので、.. を隠せる
+  if (path.sep === "\\" && parts.some((p) => p !== "." && p !== ".." && /[ .]$/.test(p))) return undefined;
   const named = parts.filter((p) => p !== "" && p !== ".");
   const first = named.findIndex((p) => p !== "..");
   return first !== -1 && named.indexOf("..", first) !== -1 ? undefined : parts;

@@ -92,7 +92,7 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
         // 写しの外のファイルを、設定として読ませない
         const links = await dropOutsideLinks(dir, signal);
         if (links.length > 0) {
-          console.warn("設定の写しから、リポの外を指すリンクを外しました", { agent: a.id.toString(), links });
+          console.warn("設定の写しから、リポの中で完結しないリンクを外しました", { agent: a.id.toString(), links });
         }
         if (pin) await writePin(this.pin(a.id), commit);
       } catch (e) {

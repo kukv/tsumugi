@@ -923,7 +923,10 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       expect(read(e.copy, ".claude/settings.json")).toBe("{}");
       expect(read(pin(e))).toBe(first);
       expect(read(e.clone, rel, "SKILL.md")).toBe("outside");
-      const call = ["設定の写しから、リポの外を指すリンクを外しました", { agent: e.a.id.toString(), links: [rel] }];
+      const call = [
+        "設定の写しから、リポの中で完結しないリンクを外しました",
+        { agent: e.a.id.toString(), links: [rel] },
+      ];
       expect(spies[0]?.mock.calls).toEqual([call, call]);
     },
     timeout,

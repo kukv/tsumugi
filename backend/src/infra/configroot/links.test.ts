@@ -34,7 +34,7 @@ function exists(rel: string): boolean {
 
 // 外のフォルダの中身が変わっていないことを確かめる。
 function untouched(): void {
-  expect((readdirSync(outside, { recursive: true }) as string[]).length).toBe(4);
+  expect(readdirSync(outside, { recursive: true, encoding: "utf8" }).length).toBe(4);
   expect(readFileSync(path.join(outside, "dir", "s", "SKILL.md"), "utf8")).toBe("keep");
   expect(readFileSync(path.join(outside, "file"), "utf8")).toBe("keep");
 }
@@ -70,6 +70,7 @@ describe("dropOutsideLinks", () => {
     ["根より上へ出る", [[".claude/x", "../../shared"]]],
     ["外へ出て戻る", [[".claude/x", "../../copy/shared"]]],
     ["a/../b", [[".claude/x", "../shared/../shared"]]],
+    ["末尾に空白のある ..", [[".claude/x", "../.. /外/dir"]]],
     ["行き先が無い", [[".claude/x", "../nothing"]]],
     ["名前が長すぎる", [[".claude/x", `../${"a".repeat(300)}`]]],
     ["途中がファイル", [[".claude/x", "../shared/x/SKILL.md/y"]]],
@@ -124,6 +125,19 @@ describe("dropOutsideLinks", () => {
     link("docs/out", "../../外/file");
     expect(await dropOutsideLinks(copy)).toEqual(["docs/out"]);
     untouched();
+  });
+
+  test.skipIf(cannotSymlink)("手数を使い切ったら、そのあとのリンクは中で完結していても外す", async () => {
+    for (const rel of [".claude/a", ".claude/b", ".claude/c"]) link(rel, "../shared/x");
+    // 1 本は 4 手
+    expect((await dropOutsideLinks(copy, undefined, 5)).length).toBe(2);
+    expect(exists("shared/x/SKILL.md")).toBe(true);
+  });
+
+  // macOS の realpath がたどれるのは 32 本までで、自分のたどり方は 40 本まで通す
+  test.skipIf(process.platform !== "darwin")("OS がたどれないリンクは外す", async () => {
+    for (let i = 1; i <= 35; i++) link(`.claude/l${i}`, i === 1 ? "../shared/x" : `l${i - 1}`);
+    expect(await dropOutsideLinks(copy)).toContain(".claude/l35");
   });
 
   test("junction は行き先に触れずに消す", async () => {
