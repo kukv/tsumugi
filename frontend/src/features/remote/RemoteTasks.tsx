@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { errorMessage, type RemoteTaskView, type RemoteView } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { StatusGlyph } from "../../ui/StatusGlyph";
@@ -28,8 +29,17 @@ function PeerTasks({ peer }: { peer: RemoteView["peers"][number] }) {
     note = <p className="m-0 px-2 py-1 text-ink-sub">相手の tsumugi では使えません</p>;
   } else if (tasks.isError) {
     note = (
-      <div className="px-2 py-1">
+      <div className="flex flex-col items-start gap-1 px-2 py-1">
         <ErrorText size="2xs">{errorMessage(tasks.error)}</ErrorText>
+        {/* 遅い回線でも結果が出るように、進行中の取得は捨てない */}
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={tasks.isFetching}
+          onClick={() => void tasks.refetch({ cancelRefetch: false })}
+        >
+          再試行
+        </Button>
       </div>
     );
   } else if (!rows) {
@@ -71,12 +81,13 @@ function remoteStatus(task: RemoteTaskView) {
 function TaskRow({ task, workspace }: { task: RemoteTaskView; workspace: string }) {
   const status = remoteStatus(task);
   return (
-    <li className="flex h-8 shrink-0 items-center gap-2 pr-2.5 pl-2 text-ink/85">
+    // sr-only の文は absolute なので、relative が無いと行の外に置かれて、スクロールの欄からはみ出す
+    <li className="relative flex h-8 shrink-0 items-center gap-2 pr-2.5 pl-2 text-ink/85">
       <StatusGlyph status={status} />
       <span title={task.title} className="min-w-0 flex-1 truncate">
         {task.title}
       </span>{" "}
-      <span title={workspace} className="max-w-24 shrink-0 truncate text-2xs text-ink-sub">
+      <span title={workspace} className="max-w-16 shrink-0 truncate text-2xs text-ink-sub">
         {workspace}
       </span>{" "}
       <span className="shrink-0 text-2xs">

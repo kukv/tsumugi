@@ -35,7 +35,13 @@ const list: RemoteWorkspaceView[] = [
     title: "仕事用",
     tasks: [task("在庫の集計", "waiting"), task("請求書の出力", "working"), task("知らない状態のタスク", "unknown")],
   },
-  { title: "とても長い名前のワークスペース", tasks: [task("とても長いタスクの名前は途中で切る。".repeat(3), "idle")] },
+  {
+    title: "とても長い名前のワークスペース",
+    tasks: [
+      task("とても長いタスクの名前は途中で切る。".repeat(3), "idle"),
+      task("長いワークスペース名と並ぶ対応待ちのタスク", "waiting"),
+    ],
+  },
 ];
 
 export const 通常: Story = {

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteAgentView, type RemoteView, type RemoteWorkspaceView } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
@@ -242,4 +243,73 @@ test("相手が 2 台なら、それぞれの一覧を出す", async () => {
   setPeers(two);
   expect(await screen.findByText("README の更新")).toBeTruthy();
   expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["相手の PC: WIN-PC", "相手の PC: MAC-PC"]);
+});
+
+test("失敗したら「再試行」で取り直せる", async () => {
+  const user = userEvent.setup();
+  const remoteTasks = vi
+    .fn<Api["remoteTasks"]>()
+    .mockRejectedValueOnce(new ApiError("conflict", "相手から返事がありません"))
+    .mockResolvedValue(workspaces(["在庫の集計", "idle"]));
+  setup({ remoteTasks });
+  await user.click(await screen.findByRole("button", { name: "再試行" }));
+  expect(await screen.findByText("在庫の集計")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("前の一覧が残る失敗でも「再試行」を出し、取り直し中は押せない", async () => {
+  const user = userEvent.setup();
+  const remoteTasks = vi
+    .fn<Api["remoteTasks"]>()
+    .mockResolvedValueOnce(workspaces(["在庫の集計", "idle"]))
+    .mockRejectedValueOnce(new ApiError("conflict", "相手から返事がありません"))
+    .mockImplementation(pending);
+  const { emit } = setup({ remoteTasks });
+  await screen.findByText("在庫の集計");
+  emit({ type: "remoteTasks", peerId: peer.id });
+
+  const retry = await screen.findByRole<HTMLButtonElement>("button", { name: "再試行" });
+  await user.click(retry);
+  await waitFor(() => expect(retry.disabled).toBe(true));
+  expect(remoteTasks).toHaveBeenCalledTimes(3);
+  expect(screen.getByText("在庫の集計")).toBeTruthy();
+});
+
+test("一覧が出たあとの取り直し中の変化も、終わったあとの 1 回にまとめる", async () => {
+  const { remoteTasks, answer } = held();
+  const { emit } = setup({ remoteTasks });
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(1));
+  await answer(workspaces(["最初の内容", "idle"]));
+  await screen.findByText("最初の内容");
+
+  emit({ type: "remoteTasks", peerId: peer.id });
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(2));
+  for (let i = 0; i < 5; i++) emit({ type: "remoteTasks", peerId: peer.id });
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(remoteTasks).toHaveBeenCalledTimes(2);
+
+  await answer(workspaces(["途中の内容", "idle"]));
+  expect(await screen.findByText("途中の内容")).toBeTruthy();
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(3));
+  await answer(workspaces(["新しい内容", "idle"]));
+  expect(await screen.findByText("新しい内容")).toBeTruthy();
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(remoteTasks).toHaveBeenCalledTimes(3);
+});
+
+test("ある相手の取り直し中でも、ほかの相手の取り直しは待たせない", async () => {
+  const { remoteTasks, answer } = held();
+  const { emit } = setup({ remoteTasks }, [peer, { ...peer, id: "peer-2", name: "MAC-PC" }]);
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(2));
+  // 2 台とも最初の取得を返してから、1 台目だけを取り直しの途中にする
+  await answer(workspaces());
+  await answer(workspaces());
+
+  emit({ type: "remoteTasks", peerId: peer.id });
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(3));
+  emit({ type: "remoteTasks", peerId: peer.id });
+  emit({ type: "remoteTasks", peerId: "peer-2" });
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(4));
+  expect(remoteTasks.mock.calls[3]).toEqual(["peer-2"]);
 });
