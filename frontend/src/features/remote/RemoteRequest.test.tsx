@@ -111,6 +111,7 @@ test("入力の途中に出ると、フォーカスは枠に移り、続けて�
   expect(describedBy?.textContent).toContain(
     "20 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
   );
+  expect(describedBy?.textContent).toContain("許可すると、互いのタスクの一覧が見えます");
   expect(within(dialog).getByText("windows-pc").getAttribute("title")).toBe("windows-pc");
   // 押す順は「断る」「許可」
   expect(
