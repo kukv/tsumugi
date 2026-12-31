@@ -395,7 +395,13 @@ test("残った一時ファイルを消せなければ、書けないと投げ�
 });
 
 const mode = (p: string) => statSync(p).mode & 0o777;
-const stored = () => ({ "identity.json": identityJSON(), "peers.json": peersJSON(toStored), "lock.db": "" });
+const stored = () => ({
+  "identity.json": identityJSON(),
+  "identity.json.tmp": identityJSON(),
+  "peers.json": peersJSON(toStored),
+  "peers.json.tmp": peersJSON(toStored),
+  "lock.db": "",
+});
 const toStored = { fingerprint: fpA, name: "windows-pc", side: "host" };
 
 // 4 つの操作。
@@ -459,7 +465,7 @@ describe.skipIf(process.platform === "win32")("読むときの権限", () => {
 });
 
 describe("リンクは断る", () => {
-  const files = ["identity.json", "peers.json", "lock.db"];
+  const files = ["identity.json", "identity.json.tmp", "peers.json", "peers.json.tmp", "lock.db"];
   // フォルダへのリンク。Windows では junction(権限が要らない)
   const linkDir = (target: string, link: string) => symlinkSync(target, link, "junction");
 

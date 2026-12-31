@@ -29,9 +29,11 @@ function osError(prefix: string, e: unknown): Error {
 // Windows 以外では、あるものの権限を、フォルダは 0700、ファイルは 0600 に直す。直せなければ投げる。
 export async function secureRemoteDir(dir: fspath.Abs, setMode: SetMode = chmod): Promise<void> {
   // label は文の頭。ファイル名のあとは空白を入れる
+  // 書きかけ(.tmp)にも、鍵や相手の記録が残りうる
+  const files = [identityFile, `${identityFile}.tmp`, peersFile, `${peersFile}.tmp`, lockFile];
   const targets = [
     { label: "鍵の置き場所", path: dir.toString(), mode: 0o700 },
-    ...[identityFile, peersFile, lockFile].map((n) => ({ label: `${n} `, path: dir.join(n).toString(), mode: 0o600 })),
+    ...files.map((n) => ({ label: `${n} `, path: dir.join(n).toString(), mode: 0o600 })),
   ];
   const found = [];
   for (const t of targets) {

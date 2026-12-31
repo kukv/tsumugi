@@ -48,10 +48,9 @@ export type Status = {
   readonly waitingNumber: string | undefined;
 };
 
-// 出しているコードと、その待ち受け。
+// 出しているコードと、その期限のタイマー。
 type Offering = {
   readonly offer: remote.Offer;
-  readonly listener: { close(): void };
   readonly cancelExpiry: () => void;
 };
 
@@ -68,6 +67,8 @@ export class Service implements RemoteSwitch {
   private generation = 0;
   private identity: Identity | undefined;
   private offering: Offering | undefined;
+  // コードより長く開くことがあるので、コードとは別に持つ
+  private listener: { close(): void } | undefined;
   // 照合の前のものも含む、生きている接続
   private readonly links = new Set<Link>();
   private readonly peers = new Map<remote.Fingerprint, Peer>();
@@ -104,6 +105,11 @@ export class Service implements RemoteSwitch {
     for (const link of this.links) link.close(off());
   }
 
+  // stop のあとで残っている仕事(途中の listen と、開いた待ち受けを閉じること)が終わるのを待つ。reject しない。
+  settled(): Promise<void> {
+    return this.issuing.run(async () => {});
+  }
+
   status(): Status {
     // 画面が理由を出せるよう、空の状態を返さずに投げる
     if (this.on) this.checkAvailable();
@@ -131,7 +137,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 許可を待つ要求を通して、つなぐ。
-  approve(id: string): void {
+  async approve(id: string): Promise<void> {
     this.requested(id).approve();
   }
 
@@ -173,9 +179,9 @@ export class Service implements RemoteSwitch {
       }
       const code = remote.newCode(this.d.transport.fingerprint(identity), this.d.random(16));
       const expiresAt = new Date(this.d.now().getTime() + remote.codeLifetimeMs);
+      this.listener = listener;
       this.offering = {
         offer: new remote.Offer({ code, expiresAt }),
-        listener,
         cancelExpiry: this.d.after(remote.codeLifetimeMs, () => this.dropOffer()),
       };
       this.changed();
@@ -334,8 +340,19 @@ export class Service implements RemoteSwitch {
     if (offering === undefined) return;
     this.offering = undefined;
     offering.cancelExpiry();
-    offering.listener.close();
+    this.closeUnneededListener();
     this.changed();
+  }
+
+  // 待ち受けが要るかは、ここだけで決める。
+  private needsListener(): boolean {
+    return this.offering !== undefined;
+  }
+
+  private closeUnneededListener(): void {
+    if (this.needsListener()) return;
+    this.listener?.close();
+    this.listener = undefined;
   }
 
   // いまの世代。オフなら投げる。

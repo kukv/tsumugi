@@ -100,7 +100,7 @@ function requestOf(p: PC) {
 async function join(from: PC, to: PC, code: remote.Code): Promise<void> {
   const { done } = await start(from, to, code);
   const request = to.service.status().request;
-  if (request !== undefined) to.service.approve(request.id);
+  if (request !== undefined) await to.service.approve(request.id);
   await done;
 }
 
@@ -203,7 +203,7 @@ describe("つなぐ", () => {
     const b_c = [pc("b"), pc("c")];
     const settled = Promise.allSettled(b_c.map((p) => p.service.connect(a.address, code)));
     await settle();
-    a.service.approve(requestOf(a).id);
+    await a.service.approve(requestOf(a).id);
     const results = await settled;
     expect(results.map((r) => r.status).toSorted()).toEqual(["fulfilled", "rejected"]);
     expect(names(a)).toHaveLength(1);
@@ -572,6 +572,39 @@ describe("オフ", () => {
     expect(clock.pending).toBe(0);
   });
 
+  test("listen の途中で止めたら、開いた待ち受けが閉じるまで settled は終わらない", async () => {
+    const a = pc("a");
+    const gate = new Gate();
+    a.transport.listenGate = gate;
+    const failed = fails(a.service.issueCode(), off);
+    await settle();
+    a.service.stop();
+    let open: number | undefined;
+    const settled = a.service.settled().then(() => {
+      open = net.listeners.size;
+    });
+    await settle();
+    expect(open).toBeUndefined();
+    gate.open();
+    await settled;
+    expect(open).toBe(0);
+    await failed;
+  });
+
+  test("待っている listen が失敗しても、settled は reject しない", async () => {
+    const a = pc("a");
+    const gate = new Gate();
+    a.transport.listenGate = gate;
+    a.transport.busy = true;
+    const failed = fails(a.service.issueCode(), off);
+    await settle();
+    a.service.stop();
+    const settled = a.service.settled();
+    gate.open();
+    await expect(settled).resolves.toBeUndefined();
+    await failed;
+  });
+
   test("listen の途中でオフにしたら、待ち受けに失敗してもオフと伝える", async () => {
     const a = pc("a");
     const gate = new Gate();
@@ -686,7 +719,7 @@ describe("許可", () => {
 
     expect(widened()).toEqual([[0, 0]]);
 
-    a.service.approve(requestOf(a).id);
+    await a.service.approve(requestOf(a).id);
     await done;
     expect(widened()).toEqual([[1, 1]]);
     expect([names(a), names(b)]).toEqual([["b の名前"], ["a の名前"]]);
@@ -702,8 +735,9 @@ describe("許可", () => {
   test("出した側は許可した区間で、入れた側は hello を受けた区間で、上限を広げる", async () => {
     const { a, done, link } = await waiting();
     link.dialed.hold();
-    a.service.approve(requestOf(a).id);
+    const approved = a.service.approve(requestOf(a).id);
     expect(link.accepted.widened).toBe(1);
+    await approved;
     await settle();
     expect(link.dialed.widened).toBe(0);
     link.dialed.release();
@@ -744,7 +778,7 @@ describe("許可", () => {
     expect([w.link.dialed.widened, w.link.accepted.widened]).toEqual([0, 0]);
     expect(net.open).toBe(0);
     expect(clock.pending).toBe(timers);
-    expect(() => w.a.service.approve(id)).toThrow(gone);
+    await expect(w.a.service.approve(id)).rejects.toThrow(gone);
     const again = await pc("c")
       .service.connect(w.a.address, w.code)
       .then(
@@ -758,7 +792,7 @@ describe("許可", () => {
   test("89 秒では許可でき、90 秒では許可できない", async () => {
     const early = await waiting();
     await clock.advance(89_000);
-    early.a.service.approve(requestOf(early.a).id);
+    await early.a.service.approve(requestOf(early.a).id);
     await early.done;
     expect(names(early.a)).toEqual(["b の名前"]);
     early.a.service.stop();
@@ -769,7 +803,7 @@ describe("許可", () => {
     const { id } = requestOf(late.a);
     await clock.advance(90_000);
     await failed;
-    expect(() => late.a.service.approve(id)).toThrow(gone);
+    await expect(late.a.service.approve(id)).rejects.toThrow(gone);
     expect(names(late.a)).toEqual([]);
   });
 
@@ -783,7 +817,7 @@ describe("許可", () => {
       expect(a.service.status().request?.id).toBe(id);
       clock.jump(1);
       expect(a.service.status().request).toBeUndefined();
-      expect(() => a.service[method](id)).toThrow(gone);
+      await expect((async () => a.service[method](id))()).rejects.toThrow(gone);
       await failed;
       expect(names(a)).toEqual([]);
     },
@@ -796,10 +830,10 @@ describe("許可", () => {
     const { done: second } = await start(b, a, await issue(a));
     await failed;
     expect(requestOf(a).id).not.toBe(first);
-    expect(() => a.service.approve(first)).toThrow(gone);
+    await expect(a.service.approve(first)).rejects.toThrow(gone);
     expect(() => a.service.reject(first)).toThrow(gone);
     expect(names(a)).toEqual([]);
-    a.service.approve(requestOf(a).id);
+    await a.service.approve(requestOf(a).id);
     await second;
   });
 
@@ -904,7 +938,7 @@ describe("OS の通知", () => {
     const { id } = requestOf(a);
     await clock.advance(60_000);
     expect(a.notified).toEqual([id]);
-    a.service.approve(id);
+    await a.service.approve(id);
     await done;
     expect(a.notified).toEqual([id]);
     // 入れた側は知らせない
@@ -956,7 +990,7 @@ describe("OS の通知", () => {
       throw new Error("通知を出せません");
     };
     const { done } = await ask(pc("b"), a);
-    a.service.approve(requestOf(a).id);
+    await a.service.approve(requestOf(a).id);
     await done;
     expect(names(a)).toEqual(["b の名前"]);
     // log, info, debug, warn, error の順
@@ -1002,7 +1036,7 @@ describe("2 台が互いのコードを入れる", () => {
       const { small, large, done } = await both();
       const order = first === "small" ? [small, large] : [large, small];
       const ids = order.map((p) => requestOf(p).id);
-      order.forEach((p, i) => p.service.approve(ids[i]));
+      await Promise.all(order.map((p, i) => p.service.approve(ids[i])));
       await oneEach(small, large, done);
       // net.links の 0 本目が、small の出した接続
       expect(alive()).toEqual([net.links[0]]);
@@ -1015,9 +1049,9 @@ describe("2 台が互いのコードを入れる", () => {
       const { small, large, done } = await both();
       const [one, other] = first === "small" ? [small, large] : [large, small];
       const { id } = requestOf(other);
-      one.service.approve(requestOf(one).id);
+      await one.service.approve(requestOf(one).id);
       await settle();
-      expect(() => other.service.approve(id)).toThrow(gone);
+      await expect(other.service.approve(id)).rejects.toThrow(gone);
       await oneEach(small, large, done);
       expect(alive()).toEqual([net.links[first === "small" ? 0 : 1]]);
     },
@@ -1030,8 +1064,7 @@ describe("2 台が互いのコードを入れる", () => {
     if (kept === undefined) throw new Error("接続が無い");
     kept.dialed.hold();
     const ids = [requestOf(small).id, requestOf(large).id];
-    small.service.approve(ids[0]);
-    large.service.approve(ids[1]);
+    await Promise.all([small.service.approve(ids[0]), large.service.approve(ids[1])]);
     await settle();
     // large は、自分が出した接続が切れて、いったん相手がいなくなる
     expect(names(large)).toEqual([]);
@@ -1062,7 +1095,7 @@ test("コード、要求、相手、オフで変わるたびに RemoteChanged �
   expect(count(a)).toBe(3);
   // 許可を待ち始めた
   expect(count(b)).toBe(1);
-  a.service.approve(requestOf(a).id);
+  await a.service.approve(requestOf(a).id);
   await done;
   // 相手が増えた
   expect(count(a)).toBe(4);
