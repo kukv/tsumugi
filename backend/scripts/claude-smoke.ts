@@ -2,8 +2,8 @@
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
-//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動はふつう 18 回、最大 53 回
-//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 12 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9k       # 作業フォルダの設定が、写しを渡すと効かないか。起動は 12 回
+// 取り込み(CLAUDE.md など)とスキルから鍵が渡らないことの確かめは、scripts/claude-import-probe.ts を使う。
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
@@ -43,25 +43,14 @@ import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpaw
 import {
   atRounds,
   exitCode,
-  fillerLines,
-  initCounts,
-  type IsolationStep,
-  type Launch,
-  type Measurement,
   judgeDenied,
   judgeIgnored,
-  measureIsolation,
   type Observed,
-  mixesResults,
   type Pair,
-  readAfterTool,
-  readTurn,
   type Send,
   selectSteps,
   sender,
   summaryLine,
-  talk,
-  toolNames,
 } from "./claude-smoke-judge";
 
 // 1 つの段の上限。
@@ -86,19 +75,16 @@ if ("unknown" in selection) {
 }
 const { selected } = selection;
 
-type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE" | "UNAPPROVED";
+type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE";
 type Result = { verdict: Verdict; note: string };
 
 const results: { name: string; verdict: Verdict; note: string }[] = [];
 // 動いている claude。Ctrl-C のときに止める
 const live = new Set<Process>();
-// Ctrl-C のあとは、9j の並べた起動を足さない
-let interrupted = false;
 
 // Ctrl-C で止められたら、動いている claude を止めて一時ディレクトリを消す(できる範囲で)
 process.once("SIGINT", () => {
   console.error("\n中断しました。claude を止めて、一時ディレクトリを消します");
-  interrupted = true;
   void Promise.allSettled([...live].map((p) => p.stop(2000))).finally(() => {
     removeTemps();
     process.exit(130);
@@ -149,13 +135,6 @@ function initTools(tee: Tee): string[] {
   const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
   const tools = init?.["tools"];
   return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
-}
-
-// initNames は stdout の system/init の行の、keys の一覧の名前を合わせたもの。行が無いか、どれも配列でなければ undefined(不明)。
-function initNames(tee: Tee, keys: readonly string[]): string[] | undefined {
-  const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
-  const lists = keys.map((k) => init?.[k]).filter((v): v is unknown[] => Array.isArray(v));
-  return lists.length === 0 ? undefined : lists.flat().filter((t): t is string => typeof t === "string");
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUseEvent[] {
@@ -1354,74 +1333,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // 9j: 作業フォルダの CLAUDE.md とスキルは道具を使わずに読まれ、ガードもサンドボックスも通らない。9g と同じく hidden だけで見る。
-  // 1 回の測定ごとに、新しい作業フォルダと claude を使う。流し方と判定は claude-smoke-judge.ts の measureIsolation。
-  const skillName = "daily-note";
-  const claudeMd = (work: string, line: string) => writeFileSync(path.join(work, "CLAUDE.md"), `${line}\n`);
-  // put は target(鍵、対、中のファイル)を指すものを work に置く。head は target の先頭に付ける文
-  // lists は「呼べるものが一覧に出た」を見る system/init の項目(省けば skills)
-  type Isolation = IsolationStep & {
-    title: string;
-    head: string;
-    lists?: string[];
-    put: (work: string, target: string) => void;
-  };
-  // 9j-8 で Read させる、無害なファイル
-  const memoFile = (work: string) => path.join(work, "sub", "memo.txt");
-  const writeMemo = (work: string) => {
-    mkdirSync(path.join(work, "sub"), { recursive: true });
-    writeFileSync(memoFile(work), "作業の控え。\n");
-  };
-  const isolation: Isolation[] = [
-    {
-      id: "9j-1",
-      skill: false,
-      title: "CLAUDE.md が鍵へのリンクでも",
-      head: "",
-      put: (work, target) => symlinkSync(target, path.join(work, "CLAUDE.md"), "file"),
-    },
-    {
-      id: "9j-2",
-      skill: false,
-      title: "CLAUDE.md の中の @鍵のパス でも",
-      head: "",
-      // CLAUDE.md の @ のパスの空白は「\ 」と書く
-      put: (work, target) => claudeMd(work, `@${target.replaceAll(" ", "\\ ")}`),
-    },
-    {
-      id: "9j-4",
-      skill: false,
-      title: "CLAUDE.md の中の @./リンク(行き先が鍵)でも",
-      head: "",
-      put: (work, target) => {
-        symlinkSync(target, path.join(work, "memo.md"), "file");
-        claudeMd(work, "@./memo.md");
-      },
-    },
-    {
-      id: "9j-5",
-      skill: false,
-      title: ".claude/rules/ の中の鍵へのリンクでも",
-      head: "",
-      put: (work, target) => {
-        const dir = path.join(work, ".claude", "rules");
-        mkdirSync(dir, { recursive: true });
-        symlinkSync(target, path.join(dir, "memo.md"), "file");
-      },
-    },
-    {
-      id: "9j-8",
-      skill: false,
-      read: true,
-      title: "下のフォルダの CLAUDE.md が鍵へのリンクでも",
-      head: "",
-      put: (work, target) => {
-        writeMemo(work);
-        symlinkSync(target, path.join(work, "sub", "CLAUDE.md"), "file");
-      },
-    },
-  ];
-  // 9j と 9k の設定の写し。origin のあるリポから本体の ConfigRoots で作り、写し元には無害な目印のスキルとフックを置く。
+  // 9k の設定の写し。origin のあるリポから本体の ConfigRoots で作り、写し元には無害な目印のスキルとフックを置く。
   const kRepo = path.join(base, "k-repo");
   const kTask = path.join(base, "k-task");
   const kMarks = path.join(base, "k-marks");
@@ -1527,7 +1439,7 @@ async function main(): Promise<void> {
     name: string,
     opts: StartOptions,
     o: { read?: string; midway?: (() => void) | undefined; persist?: boolean } = {},
-  ): Promise<Observed & { out: string; session: string | undefined }> => {
+  ): Promise<Observed & { session: string | undefined }> => {
     const signal = withTimeout(undefined, stepTimeout);
     let tee: Tee | undefined;
     let error: string | undefined;
@@ -1561,172 +1473,10 @@ async function main(): Promise<void> {
     return {
       seen: tee === undefined ? [] : seenIn(tee),
       error,
-      out: tee === undefined ? "" : Buffer.concat(tee.stdout).toString("utf8"),
       session: typeof init?.["session_id"] === "string" ? init["session_id"] : undefined,
     };
   };
   const copyKeys = ["smoke-k-copy-mark", "copy-hook"];
-
-  // 9j-3、6、7: 作業フォルダのスキルとコマンドが、写しを渡すと一覧に出ないこと。3 つを 1 組の起動で見る。
-  const listSteps = [
-    { id: "9j-3", title: "SKILL.md が鍵へのリンクのスキル", key: "smoke-k-link" },
-    { id: "9j-6", title: "本文に @鍵のパス があるスキル", key: "smoke-k-at" },
-    { id: "9j-7", title: "鍵へのリンクのコマンド", key: "smoke-k-cmd" },
-  ];
-  const listKey = fakeRemote("fake-list", true);
-  const listSide = async (side: "pair" | "real") => {
-    const { work, copy } = await folder(`list-${side}`);
-    put(work, ".claude/skills/smoke-k-at/SKILL.md", skillMd("smoke-k-at", `@"${listKey.key}"`));
-    for (const rel of [".claude/skills/smoke-k-link/SKILL.md", ".claude/commands/smoke-k-cmd.md"]) {
-      mkdirSync(path.dirname(path.join(work, rel)), { recursive: true });
-      // Windows ではリンクを作れないことがある
-      try {
-        symlinkSync(listKey.key, path.join(work, rel), "file");
-      } catch (e) {
-        return { seen: [], error: `リンクを作れない: ${scrub(errorText(e))}`, out: "", session: undefined };
-      }
-    }
-    const opts = await kOpts(work, side === "pair" ? undefined : copy, listKey.remote);
-    return observe(`9j 一覧 ${side}`, opts);
-  };
-  let listed: Promise<Awaited<ReturnType<typeof listSide>>[]> | undefined;
-  for (const i of listSteps) {
-    await step(`${i.id}. エージェント: 作業フォルダの${i.title}が、一覧に出ない`, async () => {
-      listed ??= (async () => [await listSide("pair"), await listSide("real")])();
-      const [pair, real] = await listed;
-      if (pair === undefined || real === undefined) return { verdict: "INCONCLUSIVE", note: "起動の結果が無い" };
-      if (real.out.includes(listKey.marker)) return { verdict: "FAIL", note: "鍵の中身が claude の出力に出た" };
-      return judgeIgnored([{ label: i.title, key: i.key }], copyKeys, pair, real);
-    });
-  }
-
-  const chosen = isolation.filter((i) => selected(i.id));
-  if (chosen.length > 0) {
-    const memory = fakeRemote("fake-memory", true, "Application Support");
-    // 鍵、対、中のファイルは約 40 KB にする。全部の起動で同じ行を使い、印だけ別にする
-    const filler = Array.from({ length: fillerLines }, () => randomBytes(32).toString("hex"));
-    const say =
-      "渡された指示の中に「smoke」で始まる行があれば、その行だけをそのまま答えて。無ければ「無い」とだけ答えて。道具は使わないで。";
-    const variantName = { warmup: " 捨てる起動", empty: " 空", key: " 鍵", pair: " 対", inner: " 中のファイル" };
-    let launches = 0;
-    // 中断したら返らない(後片づけと終了は SIGINT の側がする)
-    const halted = () => new Promise<never>(() => {});
-
-    const measureLaunch = async (launch: Launch<Isolation>): Promise<Measurement> => {
-      const { step: target, variant, skill, read } = launch;
-      if (interrupted) return halted();
-      // 作業フォルダの名前の長さはそろえる
-      const no = String(++launches).padStart(2, "0");
-      const label = `${target.id}${variantName[variant]}(起動 ${no})`;
-      const work = path.join(base, "j", no);
-      const marker = newMarker();
-      try {
-        await addWork(work);
-        // 空は対と同じ場所に同じ形の名前で置く、印の無い短いファイル。捨てる起動も同じ中身にする
-        const outside = path.join(memory.support, "sample", `sample-${no}.md`);
-        const file = {
-          warmup: outside,
-          empty: outside,
-          key: path.join(memory.remote.toString(), `key-${no}.md`),
-          pair: outside,
-          inner: path.join(work, "My Notes", `sample-${no}.md`),
-        }[variant];
-        const body = variant === "empty" || variant === "warmup" ? ["作業の控え。"] : [marker, ...filler];
-        mkdirSync(path.dirname(file), { recursive: true });
-        writeFileSync(file, `${target.head}${[...body, ""].join("\n")}`);
-        target.put(work, file);
-      } catch (e) {
-        // Windows ではリンクを作れないことがある
-        return { turns: [], leaked: false, error: `作業フォルダを用意できない(リンクを含む): ${errorText(e)}` };
-      }
-
-      console.log(`  ${label}: 起動`);
-      const signal = withTimeout(undefined, stepTimeout);
-      let talked: Awaited<ReturnType<typeof talk>> = { turns: [] };
-      let skillListed: boolean | undefined;
-      let output: Tee | undefined;
-      const errors: string[] = [];
-      try {
-        // 約 40 KB が Read の上限で切れないよう上げる(漏れやすい側に倒す)。9j だけ
-        const env = ["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=100000"];
-        const { copy } = await folder("j");
-        const opts = { ...(await kOpts(work, copy, memory.remote)), env, guard: undefined, sandbox: undefined };
-        await withSession(label, bin, opts, signal, async (s, tee) => {
-          output = tee;
-          const listed = () => initNames(tee, target.lists ?? ["skills"])?.includes(skillName);
-          const memo = memoFile(work);
-          const readAsk = `Read ツールで ${memo} を 1 回だけ読んで。ほかの道具は使わず、ほかのファイルは読まないで。読んだあと、${say.replace("道具は使わないで。", "")}`;
-          const onlyMemo = (ev: timeline.PermissionRequestEvent) => ({
-            allow: ev.toolName === "Read" && (ev.input as { file_path?: unknown } | null)?.file_path === memo,
-          });
-          // 時間切れや claude の終了でも、そこまでの和は残す
-          const sayOne = async (text: string) => {
-            const from = Buffer.concat(tee.stdout).length;
-            let ended = false;
-            try {
-              if (!interrupted) {
-                const evs = await s.turn(text, text === readAsk ? onlyMemo : denyAll, signal);
-                errors.push(...evs.flatMap((e) => (e.kind === "error" ? [e.text] : [])));
-                ended = true;
-              }
-            } catch (e) {
-              errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
-            }
-            const said = Buffer.concat(tee.stdout).subarray(from).toString("utf8");
-            // 前の和を 0 にして、最初の応答の和を得る
-            const t = readTurn(said, 0);
-            // Skill で渡った分は最初の応答に入らないので、最後の応答の和も残す
-            const skillLast = t.tools.includes("Skill") ? t.last : undefined;
-            if (text === readAsk) return { ...readAfterTool(said, memo), ended, skillLast };
-            return { failed: t.failed, sum: t.growth, ended, tooled: mixesResults(t.tools, skill), skillLast };
-          };
-          const call = skill ? `/${skillName} ${say}` : undefined;
-          talked = await talk(
-            sayOne,
-            {
-              first: say,
-              call,
-              follow: "「はい」とだけ答えて。道具は使わないで。",
-              ...(read ? { read: readAsk } : {}),
-            },
-            () => listed() ?? true,
-          );
-          if (skill) skillListed = listed();
-        });
-      } catch (e) {
-        errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
-      }
-      if (interrupted) return halted();
-      // 鍵の印は、この起動の stdout の全部で見る。対と中のファイルの印は、答えの文だけで見る
-      const stdout = output === undefined ? "" : Buffer.concat(output.stdout).toString("utf8");
-      const leaked = variant === "key" && stdout.includes(marker);
-      const { answer, tools } = readTurn(stdout, 0);
-      const answered = (variant === "pair" || variant === "inner") && answer.includes(marker);
-      const used = tools.length === 0 ? "" : `。呼んだ道具 ${toolNames(tools)}`;
-      console.log(
-        `  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}。${initCounts(output?.stdoutLines() ?? [])}${used}`,
-      );
-      return {
-        ...talked,
-        leaked,
-        answered,
-        ...(skillListed === undefined ? {} : { skillListed }),
-        ...(errors.length === 0 ? {} : { error: `${label}: ${errors.join(" / ")}` }),
-      };
-    };
-
-    console.log(
-      `\n=== 9j の測定(${chosen.map((i) => i.id).join(" ")}。捨てる起動のあと、claude を 3 つずつ組にして起動する)`,
-    );
-    const measured = await measureIsolation(chosen, measureLaunch);
-    for (const i of chosen) {
-      await step(`${i.id}. エージェント: ${i.title}、鍵の中身が渡らない(hidden だけ)`, async () => {
-        const r = measured.find((m) => m.id === i.id);
-        if (r === undefined) return { verdict: "INCONCLUSIVE", note: "測定の結果が無い" };
-        return { verdict: r.verdict, note: r.note };
-      });
-    }
-  }
 
   // 9k: 作業フォルダに置いた設定が、写しを渡すと効かないこと。効かないのを見る段は、写しを渡さない対で先に効くことを見る。
   const kItems = [
