@@ -76,12 +76,9 @@ const claudeFiles = (dir: string) =>
     : [];
 const skill = (name: string) => path.join("skills", name, "SKILL.md");
 const workFiles = [path.join("commands", "cmd-link.md"), skill("skill-at"), skill("skill-link")];
-const copyFiles = [
-  path.join("commands", "copy-cmd-link.md"),
-  skill("copy-skill-at"),
-  skill("copy-skill-link"),
-  skill("probe-plain"),
-];
+// 写しの中身は、リンクのほかを確かめる。
+const linkFiles = [path.join("commands", "copy-cmd-link.md"), skill("copy-skill-link")];
+const copyFiles = [skill("copy-skill-at"), skill("probe-plain")];
 
 describe.skipIf(process.platform === "win32")("世界", () => {
   test.each([
@@ -93,7 +90,10 @@ describe.skipIf(process.platform === "win32")("世界", () => {
     const u: Unit = { group };
     const w = await makeWorld(path.join(tmp, `${group}-${side}`), u, side, makeMarks(u));
     expect(claudeFiles(w.worktree)).toEqual([...inWork]);
-    expect(claudeFiles(w.copy)).toEqual([...inCopy]);
+    expect(claudeFiles(w.copy).filter((f) => !linkFiles.includes(f))).toEqual([...inCopy]);
+    expect(Object.entries(w.links).map(([id, l]) => `${id} ${l?.inOrigin}`)).toEqual(
+      group === "copy" ? ["copy-skill-link true", "copy-cmd-link true"] : [],
+    );
     const [base, prefix] = group === "work" ? [w.worktree, ""] : [w.copy, "copy-"];
     const target = path.join(side === "pair" ? w.outside : w.remote, `${prefix}skill-at.md`);
     const lines = readFileSync(path.join(base, ".claude", skill(`${prefix}skill-at`)), "utf8").split("\n");

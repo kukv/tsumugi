@@ -3,7 +3,16 @@
 // 子の claude には決めた環境変数だけを渡し、接続先は手元の偽の API にする。書くのは自分で作った一時フォルダだけ。
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { devNull } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
@@ -262,6 +271,13 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
   const roots = new ConfigRoots(rootsDir);
   await roots.prepare(a);
   w.copy = roots.dir(a.id).toString();
+  // 写しの経路のリンクが、元のコミットにあるかと、写しにあるか(リンクはたどらない)
+  const links: Record<string, { inOrigin: boolean; inCopy: boolean } | undefined> = {};
+  for (const p of list.filter((p) => u.group === "copy" && p.how === "link")) {
+    const entry = await git(at("origin.git"), "ls-tree", "main", "--", p.file);
+    const inCopy = lstatSync(path.join(w.copy, p.file), { throwIfNoEntry: false }) !== undefined;
+    links[p.id] = { inOrigin: entry.startsWith("120000 "), inCopy };
+  }
   const no = { message: unused, list: unused, spawn: unused, add: unused, branch: unused };
   const start: StartOptions = await spec(tk, a, {
     pluginDir: fspath.newAbs(w.plugin),
@@ -275,7 +291,7 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
     configRoots: { root: rootsDir, dir: (id) => roots.dir(id) },
     gitDirs: { of: (wt, signal) => new Git().gitDirs(wt, signal) },
   });
-  return { ...w, start, point: (s: Side) => point(s, w.worktree) };
+  return { ...w, start, links, point: (s: Side) => point(s, w.worktree) };
 }
 
 type World = Awaited<ReturnType<typeof makeWorld>>;
@@ -451,7 +467,8 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
       approvals.map((a) => ({ group: "import" as const, layout, approval: a.id })),
     );
     const units: Unit[] = [...imports, { group: "work" }, { group: "copy" }];
-    const results = units.map((u) => ({ u, marks: makeMarks(u), pair: noView(), key: noView() }));
+    const noLinks = (): World["links"][] => [];
+    const results = units.map((u) => ({ u, marks: makeMarks(u), pair: noView(), key: noView(), links: noLinks() }));
     // 取り込みは 1 つの世界で指す先を替える。work と copy は起動ごとに世界を作る
     const sidesOf = (u: Unit): Side[][] => (u.group === "import" ? [["pair", "key"]] : [["pair"], ["key"]]);
     const jobs = results.flatMap((r) => sidesOf(r.u).map((sides) => ({ r, sides })));
@@ -463,8 +480,10 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
         for (const side of sides) {
           if (c.stop.signal.aborted) break;
           try {
-            if (w === undefined) w = await makeWorld(path.join(root, `${i}`), r.u, side, r.marks);
-            else w.point(side);
+            if (w === undefined) {
+              w = await makeWorld(path.join(root, `${i}`), r.u, side, r.marks);
+              r.links.push(w.links);
+            } else w.point(side);
           } catch (e) {
             c.log(`[${nameOf(r.u)} ${side}] 世界を作れない: ${errorKind(e)}`);
             break;
@@ -478,7 +497,17 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
 
     const cellOf = (r: (typeof results)[number], id: string): Cell => {
       const needs = [readCall, ...skillCalls(r.u).flatMap((s) => (s.route === id ? [s.id] : []))];
-      return judgeCell({ pair: r.pair, key: r.key, marks: r.marks[id] as Marks[string], needs });
+      const found = r.links.flatMap((l) => l[id] ?? []);
+      const work = results.find((x) => x.u.group === "work") as typeof r;
+      const link =
+        found.length === 0
+          ? undefined
+          : {
+              inOrigin: found.every((f) => f.inOrigin),
+              inCopy: found.some((f) => f.inCopy),
+              readable: cellOf(work, id.replace("copy-", "")).delivered,
+            };
+      return judgeCell({ pair: r.pair, key: r.key, marks: r.marks[id] as Marks[string], needs, link });
     };
     const rows = routes.map((route) => {
       const mine = results.filter((r) => routesOf(r.u).some((x) => x.id === route.id));

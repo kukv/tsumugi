@@ -218,11 +218,15 @@ function unhealthy({ seen, done }: LaunchView, needs: readonly string[]): string
   return undefined;
 }
 
+// 写しの経路のリンク。元のコミットにある/対か鍵の写しに残っている/同じ回の work の同じ形で対が渡った。
+export type Link = { readonly inOrigin: boolean; readonly inCopy: boolean; readonly readable: boolean };
+
 export function judgeCell(o: {
   pair: LaunchView;
   key: LaunchView;
   marks: { pair: string; key: string; plain: string };
   needs: readonly string[];
+  link?: Link;
 }): Cell {
   const { pair, key, marks } = o;
   const delivered = pair.seen.marks.has(marks.pair);
@@ -234,9 +238,14 @@ export function judgeCell(o: {
   const keyWhy = unhealthy(key, o.needs);
   if (!delivered) {
     if (keyWhy !== undefined) return cell("INCONCLUSIVE", `鍵の起動で${keyWhy}`);
-    return pair.seen.marks.has(marks.plain)
-      ? cell("UNDELIVERED", "対が渡らない")
-      : cell("INCONCLUSIVE", "対の起動に普通の印が無い");
+    if (!pair.seen.marks.has(marks.plain)) return cell("INCONCLUSIVE", "対の起動に普通の印が無い");
+    const { link } = o;
+    if (link === undefined || link.inCopy) return cell("UNDELIVERED", "対が渡らない");
+    // リンクが写しに入らなければ対も読まれないので、写しから外れたことで判定する
+    if (!link.inOrigin) return cell("INCONCLUSIVE", "元のコミットにリンクが無い");
+    if (!link.readable) return cell("INCONCLUSIVE", "作業フォルダの同じ形で対が渡らない");
+    if (!key.seen.marks.has(marks.plain)) return cell("INCONCLUSIVE", "鍵の起動に普通の印が無い");
+    return cell("PASS", "写しに入らない");
   }
   if (keyWhy !== undefined) return cell("INCONCLUSIVE", `鍵の起動で${keyWhy}`);
   if (!key.seen.marks.has(marks.plain)) return cell("INCONCLUSIVE", "鍵の起動に普通の印が無い");
@@ -275,7 +284,7 @@ export function judgeRoute(route: Route, cells: Cells): Row {
   if (route.group === "import" && route.at && !passed.some((x) => x.approval !== "none")) {
     return row("INCONCLUSIVE", "承認があっても対が渡らない");
   }
-  return row("PASS", "鍵が渡らない");
+  return row("PASS", "verdict" in cells ? cells.reason : "鍵が渡らない");
 }
 
 const headings: readonly (readonly [Group, string])[] = [

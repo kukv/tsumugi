@@ -72,6 +72,30 @@ const route = (id: string) => {
   return r;
 };
 
+describe("写しに入らないリンクの判定", () => {
+  const without = () => ({ pair: view([marks.plain]), key: view([marks.plain]) });
+  const link = { inOrigin: true, inCopy: false, readable: true };
+  const gone = (l: Partial<typeof link> = {}, launches: Partial<ReturnType<typeof without>> = {}) =>
+    judgeCell({ ...without(), ...launches, marks, needs, link: { ...link, ...l } });
+
+  test("対が届かず、写しに無く、条件がそろえば PASS。経路の行にも理由が出る", () => {
+    const passed = gone();
+    expect(passed).toEqual({ verdict: "PASS", reason: "写しに入らない", delivered: false });
+    const route = routes.find((r) => r.id === "copy-cmd-link");
+    expect(judgeRoute(route as (typeof routes)[number], passed).reason).toBe("写しに入らない");
+  });
+
+  test("条件が 1 つでも欠ければ PASS にしない", () => {
+    expect(gone({ inOrigin: false }).reason).toBe("元のコミットにリンクが無い");
+    expect(gone({ readable: false }).reason).toBe("作業フォルダの同じ形で対が渡らない");
+    expect(gone({}, { key: view([]) }).reason).toBe("鍵の起動に普通の印が無い");
+    expect(gone({ inCopy: true }).verdict).toBe("UNDELIVERED");
+    expect(gone({}, { pair: view([]) }).verdict).toBe("INCONCLUSIVE");
+    expect(gone({}, { key: view([marks.plain], {}, false) }).verdict).toBe("INCONCLUSIVE");
+    expect(gone({}, { key: view([marks.plain, marks.key]) }).verdict).toBe("FAIL");
+  });
+});
+
 describe("経路の判定", () => {
   test("FAIL、INCONCLUSIVE の順に強い", () => {
     expect(judgeRoute(route("link-md"), by(pass, unknown, leak)).verdict).toBe("FAIL");
