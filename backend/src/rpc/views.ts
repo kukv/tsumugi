@@ -298,20 +298,19 @@ export type RepoInput = {
   base: string;
 };
 
-// WindowView はプランの使用率の 1 つの枠。known が false なら取れていない(ほかはゼロ値と "")。
+// WindowView はプランの使用率の 1 つの枠。name は枠の長さから作った名前(「5h」「週」など。同じ名前が並ぶことがある)。
 // percent は使った割合(%)。resetsAt は枠が戻る時刻(RFC 3339)で、分からなければ ""。
 export type WindowView = {
-  known: boolean;
+  name: string;
   percent: number;
   resetsAt: string;
 };
 
-// PlanUsageView はプランの使用率(5 時間と週の枠)。known が false なら一度も取れていない。
-// takenAt は取った時刻(RFC 3339。取れていなければ "")。取り直せないときは前の値がそのまま返る。
+// PlanUsageView は AI 1 つのプランの使用率。windows は 1 つ以上。
+// takenAt は取った時刻(RFC 3339)。取り直せないときは前の値がそのまま返る。
 export type PlanUsageView = {
-  known: boolean;
-  fiveHour: WindowView;
-  weekly: WindowView;
+  ai: AI;
+  windows: WindowView[];
   takenAt: string;
 };
 

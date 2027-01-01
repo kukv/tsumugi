@@ -190,14 +190,14 @@ test("ワークスペースが無いか、まだ読めていないときは、�
 });
 
 test("プランの使用率を出す", async () => {
-  const window = { known: true, percent: 42, resetsAt: "" };
+  const window = { name: "5h", percent: 42, resetsAt: "" };
   renderSidebar(
     {},
     fakeApi({
-      planUsage: async () => ({ known: true, fiveHour: window, weekly: window, takenAt: new Date().toISOString() }),
+      planUsage: async () => [{ ai: "claude", windows: [window], takenAt: new Date().toISOString() }],
     }),
   );
-  expect(await screen.findByRole("list", { name: "プランの使用率" })).toBeTruthy();
+  expect(await screen.findByRole("list", { name: "Claude のプランの使用率" })).toBeTruthy();
 });
 
 test("アーカイブ済みのタスクは件数だけ出してたたみ、開くと戻すか削除できる", async () => {
