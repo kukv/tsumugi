@@ -34,7 +34,9 @@ const notSavedOnConnect = "相手を保存できなかったので、切断し�
 const rejectedHere = () => new ConflictError("この相手の許可を断ったので、つなぎません");
 const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
 const moved =
-  "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは、新しい接続コードでつなぎ直してください";
+  "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは「アドレスを変更」で直してください";
+const notChangeable = () => new ConflictError("この相手のアドレスは変更できません");
+const addressNotSaved = "アドレスを保存できませんでした。もう一度試してください";
 
 export type Deps = {
   readonly transport: Transport;
@@ -60,6 +62,7 @@ export type Status = {
     readonly fingerprint: remote.Fingerprint;
     readonly name: string;
     readonly number: string; // 相手の確認番号
+    readonly address: remote.Address | undefined; // つなぎに行くアドレス。この PC がコードを入れた相手だけにある
     readonly connected: boolean;
     readonly problem: string | undefined; // つながらない理由
     readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか。切れていれば false
@@ -239,6 +242,7 @@ export class Service implements RemoteSwitch {
         fingerprint,
         name,
         number: remote.confirmationNumber(fingerprint),
+        address: this.known(fingerprint)?.address,
         connected: this.connected.has(fingerprint),
         problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
         canListTasks: this.connected.get(fingerprint)?.exchange.canListTasks ?? false,
@@ -305,6 +309,44 @@ export class Service implements RemoteSwitch {
     if (this.blocked !== undefined) throw new ConflictError(this.blocked);
     const removed = await this.distrust(fingerprint, gone, (link) => link.revoke(gone()));
     if (!removed) throw new ConflictError(notRemoved);
+  }
+
+  // 覚えた相手のアドレスだけを直し、新しいアドレスへすぐつなぎに行く。つながっている接続は切らない。
+  // 保存の失敗は ConflictError に包む。素通しすると internal になり、もう一度試せばよいことが画面に出ない。
+  async changeAddress(fingerprint: remote.Fingerprint, address: remote.Address): Promise<void> {
+    const generation = await this.ready();
+    if (this.known(fingerprint)?.address === undefined) throw notChangeable();
+    const before = this.distrusts.get(fingerprint);
+    // Repository も ConflictError を投げうるので、自分の断りは種類ではなく、この印で見分ける
+    let turnedDown = false;
+    try {
+      await this.keeper.save(fingerprint, (old) => {
+        // 保存の順を待つ間に、取り消されていることがある
+        if (old?.address === undefined || this.distrusted(fingerprint)) {
+          turnedDown = true;
+          throw notChangeable();
+        }
+        return remote.changeAddress(old, address);
+      });
+    } catch (e) {
+      this.check(generation);
+      if (turnedDown) throw e;
+      console.warn("リモート接続の相手のアドレスを保存できません", { err: errorText(e) });
+      throw new ConflictError(addressNotSaved);
+    }
+    this.check(generation);
+    // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える
+    const cut = this.cutSince(fingerprint, before);
+    if (cut !== undefined) throw cut;
+    this.problems.delete(fingerprint);
+    const rejoin = this.rejoins.get(fingerprint);
+    if (rejoin !== undefined) {
+      // 外してから止める。逆にすると、止めたつなぎかけの onEnd が呼ぶ maintain が、捨てる側にタイマーを付ける
+      this.rejoins.delete(fingerprint);
+      this.cancelRejoin(rejoin);
+    }
+    this.maintain();
+    this.changed();
   }
 
   private requested(id: string): Pending {

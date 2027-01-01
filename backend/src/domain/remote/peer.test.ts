@@ -23,3 +23,9 @@ test("コードを入れた役を足しても、待ち受ける役は残り、�
   expect(both).toEqual({ fingerprint, name: "新しい名前", issued: true, address: first });
   expect(remote.withAddress(both, fingerprint, "新しい名前", second).address).toBe(second);
 });
+
+test.each([true, false])("アドレスだけを直しても、待ち受ける役と名前は変わらない(issued が %s)", (issued) => {
+  const joined = remote.withAddress(undefined, fingerprint, "名前", first);
+  const old = issued ? remote.withIssued(joined, fingerprint, "名前") : joined;
+  expect(remote.changeAddress(old, second)).toEqual({ fingerprint, name: "名前", issued, address: second });
+});
