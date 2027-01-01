@@ -75,6 +75,11 @@ export class Runner {
     return this.journal.mu.run(async () => this.proc);
   }
 
+  // runningAI は動いているプロセスの AI を返す。動いていなければ undefined。op を持って呼ぶ。
+  async runningAI(): Promise<model.AI | undefined> {
+    return (await this.running()) === undefined ? undefined : this.choice.ai;
+  }
+
   // isPending は requestID の許可確認を待っているかを返す。mu を持って呼ぶ(記録と同じ時点で見るため)。
   isPending(requestID: string): boolean {
     return this.pending.has(requestID);

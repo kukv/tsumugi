@@ -5,6 +5,7 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
+import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
@@ -619,6 +620,7 @@ describe("wsTools から Manager へ", () => {
       }),
       now: () => now,
       newMessageID: () => "m1",
+      settings: { load: async () => new settings.Settings({ locations: undefined }) },
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",

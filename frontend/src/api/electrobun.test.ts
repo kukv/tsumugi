@@ -34,6 +34,14 @@ type Case<K extends keyof Api> = {
 const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
+const ai = {
+  claude: { enabled: true, model: "", effort: "" },
+  openai: { enabled: false, model: "", effort: "" },
+  lead: choice,
+  agent: choice,
+  preferred: "claude" as const,
+  threshold: 80,
+};
 const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
 const taskView = {
   id: "t1",
@@ -82,7 +90,11 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     value: undefined,
   },
   models: { args: ["claude"], params: { ai: "claude" }, value: [{ id: "id", name: "name", efforts: ["low"] }] },
-  appliedModel: { args: ["agent"], params: { agentId: "agent" }, value: { model: "model", effort: "effort" } },
+  appliedModel: {
+    args: ["agent", choice],
+    params: { agentId: "agent", choice },
+    value: { model: "model", effort: "effort" },
+  },
   setModel: { args: ["agent", choice], params: { agentId: "agent", choice }, value: undefined },
   setSpawnModel: { args: ["task", choice], params: { taskId: "task", choice }, value: undefined },
   addAttachment: {
@@ -171,9 +183,10 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   settings: {
     args: [],
     params: undefined,
-    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true, remote: true },
+    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true, ai, remote: true },
   },
   saveLocations: { args: [locations], params: { input: locations }, value: undefined },
+  saveAISettings: { args: [ai], params: { input: ai }, value: undefined },
   setRemote: { args: [true], params: { on: true }, value: undefined },
   remoteStatus: {
     args: [],

@@ -1,11 +1,13 @@
 // 設定のユースケース。
 import { errorText } from "../../domain/errors";
+import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
 import { Serial } from "../internal/serial";
+import type { AIStopper } from "./aistopper";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
 import type { RemoteSwitch } from "./remoteswitch";
-import type { RemoteRepository, Repository } from "./repository";
+import type { ModelLister, RemoteRepository, Repository } from "./repository";
 
 // Service が使うもの。
 export type Deps = {
@@ -14,11 +16,15 @@ export type Deps = {
   readonly remoteSwitch: RemoteSwitch;
   readonly d: Dirs;
   readonly importer: Importer;
+  readonly models: ModelLister;
+  readonly stopper: AIStopper;
 };
 
 // Service は設定のユースケース。
 export class Service {
   private readonly deps: Deps;
+  // 設定を読んでから書くまでを並べる(置き場所と AI の設定が、互いを古い値で上書きしないように)
+  private readonly saving = new Serial();
   // リモート接続のオンとオフを、呼んだ順に保存する
   private readonly switching = new Serial();
   // setRemote でオフにした回数
@@ -67,9 +73,28 @@ export class Service {
   // ワークスペースの置き場所を作ってから、置き場所だけを変えて保存し、まだなら既存のワークスペースを取り込む。
   // 取り込みに失敗したら、置き場所は保存したまま投げる(次の保存か起動でもう一度取り込む)。
   async saveLocations(l: settings.Locations, signal?: AbortSignal): Promise<void> {
-    const st = await this.deps.r.load(signal);
     await this.deps.d.ensureDir(l.workspaceRoot, signal);
-    await this.deps.r.save(new settings.Settings({ ...st, locations: l }), signal);
+    await this.saving.run(async () => {
+      const st = await this.deps.r.load(signal);
+      await this.deps.r.save(new settings.Settings({ ...st, locations: l }), signal);
+    });
     await this.deps.importer.importOnce(signal);
+  }
+
+  // AI の設定だけを変えて保存し、オフにした AI の動いている会話を止める(止まることは画面が確かめる)。
+  // モデルが対応しないエフォートは既定に戻す。まだ動かせない AI をオンにしたら ConflictError。
+  // 止めるのに失敗したら、保存したまま投げる。
+  saveAI(ai: settings.AISettings, signal?: AbortSignal): Promise<void> {
+    return this.saving.run(async () => {
+      ai.enabled().forEach(model.requireUsable);
+      const st = await this.deps.r.load(signal);
+      const { models, stopper } = this.deps;
+      const fitted = ai.fit({
+        claude: await models.last("claude", signal),
+        openai: await models.last("openai", signal),
+      });
+      await this.deps.r.save(new settings.Settings({ ...st, ai: fitted }), signal);
+      await Promise.all(st.ai.turnedOff(fitted).map((x) => stopper.stopAI(x)));
+    });
   }
 }

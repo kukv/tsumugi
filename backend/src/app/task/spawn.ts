@@ -31,6 +31,7 @@ export async function spawn(
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const t = await d.tasks.find(id, signal);
+  (await d.settings.load(signal)).ai.requireSpawnable(t.spawnChoice);
   const c = task.findCheckout(t, ref);
   const name = task.requireSpawnable(t, proposed);
   await requireDecidable(d, t, name, task.repoDirs(t), signal);
@@ -51,6 +52,7 @@ export async function requireSpawnable(
   signal?: AbortSignal,
 ): Promise<void> {
   const t = await d.tasks.find(id, signal);
+  (await d.settings.load(signal)).ai.requireSpawnable(t.spawnChoice);
   const name = task.requireSpawnable(t, proposed);
   if (t.branch !== undefined) return;
   const dirs = [...task.repoDirs(t)];

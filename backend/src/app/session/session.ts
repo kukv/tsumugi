@@ -85,12 +85,28 @@ export class Session {
     if (await this.isRetired()) throw new ConflictError(errRetired);
   }
 
+  // requireSendable は requireReachable に加えて、会話の AI がオフなら ConflictError を投げる。op を持って呼ぶ。
+  private async requireSendable(signal?: AbortSignal): Promise<void> {
+    await this.requireReachable(signal);
+    await this.requireEnabled(signal);
+  }
+
+  private async requireEnabled(signal?: AbortSignal): Promise<void> {
+    const { a } = await this.journal.find(signal);
+    (await this.deps.settings.load(signal)).ai.requireEnabled(a.choice.ai);
+  }
+
+  // exclusively は、起動と送信に重ならないように fn を流す。fn の中で、op を取る操作を待たない。
+  exclusively<T>(fn: () => Promise<T>): Promise<T> {
+    return this.op.run(fn);
+  }
+
   // send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
   // 起動できなければ保存しない(画面の入力欄に文が残るので、送り直すと会話に 2 つ並ぶ)。
   // 溜まっているメッセージがあれば、先に流してから送る。
   send(text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void> {
     return this.op.run(async () => {
-      await this.requireReachable(signal);
+      await this.requireSendable(signal);
       const p = await this.courier.startAndFlush(signal);
       const ev: timeline.MessageEvent = {
         kind: "message",
@@ -110,6 +126,7 @@ export class Session {
   rewrite(input: rewriteImpl.RewriteInput, signal?: AbortSignal): Promise<rewriteImpl.Rewritten> {
     return this.op.run(async () => {
       if (await this.isRetired()) throw new ConflictError(errRewriteRetired);
+      await this.requireEnabled(signal);
       const { deps, journal, runner, courier } = this;
       return rewriteImpl.rewrite({ deps, journal, runner, courier }, input, signal);
     });
@@ -124,7 +141,7 @@ export class Session {
     const sent = timeline.isReceived(ev) ? { ...ev, messageID: this.deps.newMessageID() } : ev;
     return this.op.run(async () => {
       // タスクにいないエージェントと、動かさないエージェントの記録を作らないよう、宛先を確かめる
-      await this.requireReachable(signal);
+      await this.requireSendable(signal);
       await this.journal.record(sent, signal);
       await this.deps.outbox.push(id, sent, signal);
       try {
@@ -148,21 +165,14 @@ export class Session {
     });
   }
 
-  // appliedModel は、いまの自分の選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
-  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じてエージェントが消えたときは undefined。
-  async appliedModel(signal?: AbortSignal): Promise<model.Applied | undefined> {
+  // appliedModel は、choice で動くときに実際に使うモデルとエフォートを返す。動いていれば取り直してから、
+  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないときは undefined。
+  async appliedModel(choice: model.Choice, signal?: AbortSignal): Promise<model.Applied | undefined> {
     const { id } = this.journal;
-    let a: agent.Member;
-    try {
-      ({ a } = await this.journal.find(signal));
-    } catch (err) {
-      if (err instanceof NotFoundError) return undefined;
-      throw err;
-    }
     const p = await this.runner.running();
     if (p !== undefined) await this.runner.watchApplied(p);
     try {
-      return model.appliedOf(await this.deps.applied.list(signal), id, a.choice);
+      return model.appliedOf(await this.deps.applied.list(signal), id, choice);
     } catch (err) {
       console.warn("実際のモデルとエフォートの記録を読めません", { agent: id.toString(), err: errorText(err) });
       return undefined;
@@ -306,6 +316,13 @@ export class Session {
     return this.op.run(() => this.runner.stop());
   }
 
+  // stopAI は ai で動いていれば stop と同じことをする。
+  stopAI(ai: model.AI): Promise<void> {
+    return this.op.run(async () => {
+      if ((await this.runner.runningAI()) === ai) await this.runner.stop();
+    });
+  }
+
   // kill は動いているプロセスを、子孫ごとすぐに止める。同期で、止まるのを待たない。op も mu も取らない(Manager の killAll)。
   kill(): void {
     this.runner.current()?.kill();
@@ -368,7 +385,7 @@ export class Session {
   }
 
   // restartLost は、セッションの記録が消えていて終わったエージェントを、新しいセッションで始め直す。
-  // 閉じている途中、アプリの終了中なら起こさない(溜めた分は、次に起動したときに流れる)。
+  // 閉じている途中、アプリの終了中、AI がオフなら起こさない(溜めた分は、次に起動したときに流れる)。
   // Runner の exited から投げっぱなしにされる。op を取る(stop が待つのは pump の終わりだけなので詰まらない)。
   private restartLost(): Promise<void> {
     const { id } = this.journal;
@@ -377,7 +394,9 @@ export class Session {
       if (await this.isRetired()) return;
       try {
         await this.courier.requeueLost();
-        if (!this.host.isClosing()) await this.courier.startAndFlush();
+        if (this.host.isClosing()) return;
+        await this.requireEnabled();
+        await this.courier.startAndFlush();
         return;
       } catch (err) {
         // NotFoundError は、そのあいだにタスクが閉じられたとき

@@ -1,16 +1,45 @@
 // 設定の保存。
-import type { z } from "zod";
+import { z } from "zod";
 import type * as appsettings from "../../app/settings/repository";
 import type * as appworkspace from "../../app/workspace/service";
 import * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
 import * as schema from "./schema";
 import type { Store } from "./store";
 import { corrupt } from "./workspace";
 
+// 無ければ、読むときに AI ごとの初期値にする。
+const enabledFlag = z.boolean().nullish();
+
+const aiUseRow = schema.row({
+  enabled: enabledFlag,
+  model: schema.text,
+  effort: schema.text,
+});
+type AIUseRow = z.infer<typeof aiUseRow>;
+
+const choiceRow = schema.row({
+  ai: schema.text,
+  model: schema.text,
+  effort: schema.text,
+});
+type ChoiceRow = z.infer<typeof choiceRow>;
+
+const aiRow = schema.row({
+  claude: aiUseRow,
+  openai: aiUseRow,
+  lead: choiceRow,
+  agent: choiceRow,
+  preferred: schema.text,
+  threshold: z.number().nullish(),
+});
+type AIRow = z.infer<typeof aiRow>;
+
 export const settingsRow = schema.row({
   repoRoots: schema.list(schema.text),
   workspaceRoot: schema.text,
+  ai: aiRow.optional(), // どれも初期値なら書かない
 });
 type SettingsRow = z.infer<typeof settingsRow>;
 
@@ -22,6 +51,53 @@ function locations(row: SettingsRow): settings.Locations | undefined {
   const roots = row.repoRoots.map((raw) => fspath.newAbs(raw));
   const workspaceRoot = fspath.newAbs(row.workspaceRoot);
   return settings.newLocations(roots, workspaceRoot);
+}
+
+// aiToDomain は無い項目を初期値にする。
+function aiToDomain(r: AIRow | undefined): settings.AISettings {
+  const def = settings.defaultAISettings;
+  if (r === undefined) return def;
+  const use = (ai: model.AI): settings.AIUse => ({
+    enabled: r[ai].enabled ?? def[ai].enabled,
+    model: model.parseID(r[ai].model),
+    effort: model.parseEffort(r[ai].effort),
+  });
+  const choice = (c: ChoiceRow): model.Choice =>
+    new model.Choice({
+      ai: c.ai === "" ? "claude" : model.parseAI(c.ai),
+      model: model.parseID(c.model),
+      effort: model.parseEffort(c.effort),
+    });
+  return settings.newAISettings({
+    claude: use("claude"),
+    openai: use("openai"),
+    lead: choice(r.lead),
+    agent: choice(r.agent),
+    preferred: r.preferred === "" ? def.preferred : model.parseAI(r.preferred),
+    threshold: r.threshold ?? def.threshold,
+  });
+}
+
+function newAIRow(s: settings.AISettings): AIRow {
+  const use = (u: settings.AIUse): AIUseRow => ({
+    enabled: u.enabled,
+    model: u.model?.toString() ?? "",
+    effort: u.effort,
+  });
+  const choice = (c: model.Choice): ChoiceRow => ({ ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort });
+  return {
+    claude: use(s.claude),
+    openai: use(s.openai),
+    lead: choice(s.lead),
+    agent: choice(s.agent),
+    preferred: s.preferred,
+    threshold: s.threshold,
+  };
+}
+
+// 書いた形が初期値と同じかを返す。
+function isDefault(row: AIRow): boolean {
+  return JSON.stringify(row) === JSON.stringify(newAIRow(settings.defaultAISettings));
 }
 
 // SettingsRepository は app/settings の Repository の実装。
@@ -36,7 +112,7 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
   load(): Promise<settings.Settings> {
     return this.store.view((st) => {
       try {
-        return new settings.Settings({ locations: locations(st.settings) });
+        return new settings.Settings({ locations: locations(st.settings), ai: aiToDomain(st.settings.ai) });
       } catch (e) {
         throw corrupt("設定", e);
       }
@@ -44,9 +120,11 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
   }
 
   save(s: settings.Settings): Promise<void> {
+    const ai = newAIRow(s.ai);
     const row: SettingsRow = {
       repoRoots: s.locations?.repoRoots.map((r) => r.toString()) ?? [],
       workspaceRoot: s.locations?.workspaceRoot.toString() ?? "",
+      ai: isDefault(ai) ? undefined : ai,
     };
     return this.store.update((st) => {
       st.settings = row;

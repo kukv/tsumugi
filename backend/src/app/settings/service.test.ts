@@ -1,12 +1,14 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
 import type { RemoteSwitch } from "./remoteswitch";
 import type { RemoteRepository, Repository } from "./repository";
-import { Service } from "./service";
+import { type Deps, Service } from "./service";
 
 // repository は Repository のインメモリ実装。保存がなければ未設定を返す。
 class FakeRepository implements Repository {
@@ -121,6 +123,20 @@ class FakeDirs implements Dirs {
   }
 }
 
+const sonnet = new model.Model({ id: model.newID("sonnet"), name: "Sonnet", efforts: ["low"] });
+
+// AI の設定を保存するときに使うもの。stopped は止めた AI。
+function ai(stopped: model.AI[] = []): Pick<Deps, "models" | "stopper"> {
+  return {
+    models: { last: async () => [sonnet] },
+    stopper: {
+      stopAI: async (x) => {
+        stopped.push(x);
+      },
+    },
+  };
+}
+
 function locations(): settings.Locations {
   return settings.newLocations([fspathtest.abs("/src")], fspathtest.abs("/w"));
 }
@@ -149,7 +165,14 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const r = new FakeRepository();
     const d = new FakeDirs(r);
     const importer = new FakeImporter(r);
-    await new Service({ r, remote: new FakeRemote(), remoteSwitch: new FakeSwitch(), d, importer }).saveLocations(l);
+    await new Service({
+      r,
+      remote: new FakeRemote(),
+      remoteSwitch: new FakeSwitch(),
+      d,
+      importer,
+      ...ai(),
+    }).saveLocations(l);
     expect(d.ensured).toEqual([l.workspaceRoot]);
     expect(d.savedAlready).toBe(false);
     expect(r.saved.ready()).toBe(true);
@@ -167,6 +190,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
         remoteSwitch: new FakeSwitch(),
         d: new FakeDirs(r, fail),
         importer,
+        ...ai(),
       }).saveLocations(l),
     ).rejects.toBe(fail);
     expect(r.ok).toBe(false);
@@ -183,6 +207,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
         remoteSwitch: new FakeSwitch(),
         d: new FakeDirs(r),
         importer: new FakeImporter(r, fail),
+        ...ai(),
       }).saveLocations(l),
     ).rejects.toBe(fail);
     expect(r.saved.locations).toEqual(l);
@@ -191,7 +216,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
 
 function withRemote(remote: RemoteRepository, remoteSwitch: RemoteSwitch = new FakeSwitch()): Service {
   const r = new FakeRepository();
-  return new Service({ r, remote, remoteSwitch, d: new FakeDirs(r), importer: new FakeImporter(r) });
+  return new Service({ r, remote, remoteSwitch, d: new FakeDirs(r), importer: new FakeImporter(r), ...ai() });
 }
 
 describe("remoteEnabled", () => {
@@ -284,5 +309,49 @@ describe("setRemote", () => {
     expect(log).toEqual(["stop", "save true", "save false", "save true", "start"]);
     expect(sw.running).toBe(true);
     expect(await service.remoteEnabled()).toBe(true);
+  });
+});
+
+describe("saveAI", () => {
+  const def = settings.defaultAISettings;
+  const both = settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } });
+  const setup = () => {
+    const r = new FakeRepository();
+    const stopped: model.AI[] = [];
+    const service = new Service({
+      r,
+      remote: new FakeRemote(),
+      remoteSwitch: new FakeSwitch(),
+      d: new FakeDirs(r),
+      importer: new FakeImporter(r),
+      ...ai(stopped),
+    });
+    return { r, stopped, service };
+  };
+
+  test("AI の設定だけを変え、モデルが対応しないエフォートは既定に戻す", async () => {
+    const { r, stopped, service } = setup();
+    await service.saveLocations(locations());
+    const choice = (effort: model.Effort) => new model.Choice({ ai: "claude", model: sonnet.id, effort });
+    await service.saveAI(settings.newAISettings({ ...def, lead: choice("max"), agent: choice("low") }));
+    expect(r.saved.locations).toEqual(locations());
+    expect(r.saved.ai).toEqual(settings.newAISettings({ ...def, lead: choice(""), agent: choice("low") }));
+    expect(stopped).toEqual([]);
+  });
+
+  test("まだ動かせない AI はオンにできず、保存もしない", async () => {
+    const { r, service } = setup();
+    const err = await service.saveAI(both).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: OpenAI はまだ使えません");
+    expect(r.ok).toBe(false);
+  });
+
+  test("オフにした AI の会話だけを止める", async () => {
+    const { r, stopped, service } = setup();
+    await r.save(new settings.Settings({ locations: undefined, ai: both }));
+    await service.saveAI(def);
+    expect(stopped).toEqual(["openai"]);
+    expect(r.saved.ai).toEqual(def);
   });
 });

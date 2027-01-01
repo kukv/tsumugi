@@ -28,6 +28,8 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
+  AISettingsView,
+  AIUseView,
   AnswerInput,
   AppliedModelView,
   AttachmentDataView,
@@ -58,6 +60,7 @@ import type {
 } from "../rpc/views";
 import {
   activityViews,
+  aiSettingsView,
   answerMap,
   attachmentView,
   blockerViews,
@@ -269,14 +272,16 @@ export class Service {
     return modelViews(await this.d.sessions.models(model.parseAI(ai)));
   }
 
-  // appliedModel は、エージェント(かリード)がいまの選択で実際に使うモデルとエフォートを返す。分からなければ空。
-  async appliedModel(agentId: string): Promise<AppliedModelView> {
-    const got = await this.d.sessions.appliedModel(agent.parseID(agentId));
+  // appliedModel は、choice で動くときに実際に使うモデルとエフォートを返す。分からなければ空。
+  // choice は今の選択でなくてよい(タスクの、これから作るエージェント用の選択でも聞ける)。agentId の会話で使った値を優先する。
+  async appliedModel(agentId: string, choice: ChoiceView): Promise<AppliedModelView> {
+    const got = await this.d.sessions.appliedModel(agent.parseID(agentId), parseChoice(choice));
     return got !== undefined ? { model: got.name, effort: got.effort } : { model: "", effort: "" };
   }
 
   // setModel は、エージェント(かリード)だけの AI とモデルとエフォートを変える(モデルとエフォートの空は既定)。
   // モデルが対応しないエフォートは既定に戻る。その会話が次にメッセージを受け取ったときから効く。
+  // 始まった会話(AgentView の started)の AI を変えるのと、オフの AI を選ぶのは ConflictError。
   async setModel(agentId: string, choice: ChoiceView): Promise<void> {
     await this.d.tasks.chooseModel(agent.parseID(agentId), parseChoice(choice));
   }
@@ -417,6 +422,7 @@ export class Service {
       repoRoots: st.locations?.repoRoots.map((r) => r.toString()) ?? [],
       workspaceRoot: st.locations?.workspaceRoot.toString() ?? "",
       ready: st.ready(),
+      ai: aiSettingsView(st.ai),
       remote: this.d.settings.remoteOn(),
     };
   }
@@ -430,6 +436,21 @@ export class Service {
     const wsRoot = input.workspaceRoot === "" ? undefined : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
+  }
+
+  // saveAISettings は AI の設定を保存する。オフにした AI の動いている会話は止める(止まることは画面が確かめる)。
+  // 両方オフと、範囲の外の閾値は ValidationError、まだ動かせない AI のオンは ConflictError。
+  async saveAISettings(input: AISettingsView): Promise<void> {
+    await this.d.settings.saveAI(
+      settings.newAISettings({
+        claude: parseAIUse(input.claude),
+        openai: parseAIUse(input.openai),
+        lead: parseChoice(input.lead),
+        agent: parseChoice(input.agent),
+        preferred: model.parseAI(input.preferred),
+        threshold: input.threshold,
+      }),
+    );
   }
 
   async setRemote(on: boolean): Promise<void> {
@@ -548,6 +569,10 @@ function parseChoice(c: ChoiceView): model.Choice {
     model: model.parseID(c.model),
     effort: model.parseEffort(c.effort),
   });
+}
+
+function parseAIUse(u: AIUseView): settings.AIUse {
+  return { enabled: u.enabled, model: model.parseID(u.model), effort: model.parseEffort(u.effort) };
 }
 
 // repoChoices は画面で選んだリポを値オブジェクトにする。base が空なら undefined(デフォルトブランチを使う)にする。

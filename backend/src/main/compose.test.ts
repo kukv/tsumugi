@@ -218,6 +218,18 @@ describe("compose", () => {
     });
   });
 
+  test("Claude がオフなら、版の確かめも一覧の取り直しもせず、警告を出さない", async () => {
+    const ai = { claude: { enabled: false }, openai: { enabled: true } };
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, settings: { ai } }), { mode: 0o600 });
+    const s = fakeSystem();
+    const probe = spyOn(s.cli, "catalog");
+    composed = await compose(fakeHost().host, s.sys);
+    expect(await composed.handlers.warnings(undefined)).toEqual({ ok: true, value: [] });
+    await composed.refreshed;
+    expect(s.calls).not.toContain("checkVersion");
+    expect(probe).not.toHaveBeenCalled();
+  });
+
   test("warnings は版の確かめを待って、その警告を返す", async () => {
     let fail: (e: Error) => void = () => {};
     const { c } = await build({

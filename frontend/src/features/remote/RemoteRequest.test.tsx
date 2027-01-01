@@ -598,6 +598,7 @@ describe("ほかのものが開いているとき", () => {
   // 開いて手を付け、消えたあとに残っていることを確かめる関数を返す
   type Open = (app: App) => Promise<() => void>;
 
+  const pickerName = /^(モデル|リード): /;
   const under: [string, Open][] = [
     [
       "新しいタスクのダイアログ",
@@ -656,6 +657,19 @@ describe("ほかのものが開いているとき", () => {
         };
       },
     ],
+    [
+      "モデルのメニュー",
+      async ({ user }) => {
+        await user.click(screen.getByRole("button", { name: pickerName }));
+        const menu = await screen.findByRole("menu");
+        const item = within(menu).getAllByRole("menuitem")[0]!;
+        act(() => item.focus());
+        return () => {
+          expect(menu.isConnected).toBe(true);
+          expect(focused()).toBe(item);
+        };
+      },
+    ],
   ];
 
   const answers: [string, (app: App) => Promise<void>][] = [
@@ -700,18 +714,22 @@ describe("ほかのものが開いているとき", () => {
   });
 
   // 出た瞬間に、打ちかけの操作で別のものが開いた場合。後ろは押せないので fireEvent で開く
-  const late: [string, string][] = [
-    ["ダイアログ", "新しいタスク"],
-    ["メニュー", "タスクのメニュー"],
+  const late: [string, string | RegExp, string][] = [
+    ["ダイアログ", "新しいタスク", "dialog"],
+    ["メニュー", "タスクのメニュー", "dialog"],
+    ["モデルのメニュー", pickerName, "menu"],
   ];
-  // あとから開いたもの。読み上げから隠れていると名前では引けないので、role だけで引く
-  const opened = () => screen.getByRole("dialog", { hidden: true });
 
-  test.each(late)("出ている間に%sが開いても、ポップアップが手前で押せる", async (_, opener) => {
+  test.each(late)("出ている間に%sが開いても、ポップアップが手前で押せる", async (_, opener, role) => {
+    // あとから開いたもの。読み上げから隠れていると名前では引けないので、role だけで引く
+    const opened = () => screen.getByRole(role, { hidden: true });
     const app = await start();
     await app.show();
     await arm();
-    fireEvent.click(screen.getByRole("button", { name: opener, hidden: true }));
+    const button = screen.getByRole("button", { name: opener, hidden: true });
+    // モデルのメニューは click でなく、押し始めかキーで開く
+    if (role === "menu") fireEvent.keyDown(button, { key: "Enter" });
+    else fireEvent.click(button);
     await advance(10);
 
     // 出し直すので、読み上げから隠れず(popup は隠れたものを引かない)、後ろに置かれ、1 秒を数え直す

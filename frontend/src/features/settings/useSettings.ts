@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AISettingsView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import type { Locations } from "./LocationsFields";
@@ -24,6 +25,22 @@ export function useSaveLocations({ refreshOnError }: { refreshOnError: boolean }
         ),
       );
     },
+  });
+}
+
+// AI の設定を保存する。オフにした AI は使用率に出なくなり、会話も止まるので、そこも取り直す。
+// 会話を止めるのに失敗しても保存は済んでいるので、失敗しても取り直す
+export function useSaveAISettings() {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AISettingsView) => api.saveAISettings(input),
+    onSettled: () =>
+      Promise.all(
+        [queryKeys.settings, queryKeys.tree, queryKeys.planUsage].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
   });
 }
 

@@ -26,6 +26,7 @@ export type PullRequestCI = "none" | "pending" | "success" | "failure";
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Agent.displayName が決める)。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
+// started は会話が始まっているか。始まった会話の AI は変えられない。
 // closed は作業が終わって閉じたか。閉じたエージェントには、開き直すまで送れない(リードはいつも false)。
 // リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 // choice はこの会話だけに効く選択。
@@ -40,6 +41,7 @@ export type AgentView = {
   worktree: string;
   status: AgentStatus;
   closed: boolean;
+  started: boolean;
   choice: ChoiceView;
 };
 
@@ -254,12 +256,33 @@ export type PullRequestView = {
 // SettingsView は設定。
 // repoRoots と workspaceRoot は置き場所(未設定なら空)、ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
 // ready が false の間、画面は初回の設定画面だけを出す。
+// ai は使う AI と、選ぶ初期値。
 // remote は別の PC の tsumugi とつなぐ機能(開発中)がオンか。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;
   ready: boolean;
+  ai: AISettingsView;
   remote: boolean;
+};
+
+// AISettingsView は AI の設定。保存するときの入力にも使う。
+// claude と openai は、その AI を使うかと、AI だけが決まっているときのエージェント用のモデルとエフォート。
+// lead と agent は、新しいタスクの、リードと、これから作るエージェントの初期値(いつもオンの AI を指す。オフの AI で保存すると、もう一方の既定になる)。
+// preferred と threshold(%。1〜100 の整数)は、AI を自動で選ぶときの、優先する AI と、もう一方に切り替える使用率。
+export type AISettingsView = {
+  claude: AIUseView;
+  openai: AIUseView;
+  lead: ChoiceView;
+  agent: ChoiceView;
+  preferred: AI;
+  threshold: number;
+};
+
+export type AIUseView = {
+  enabled: boolean;
+  model: string;
+  effort: string;
 };
 
 // LocationsInput は置き場所を保存するときの入力。どれも絶対パス。

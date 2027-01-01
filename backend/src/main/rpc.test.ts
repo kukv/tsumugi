@@ -35,6 +35,14 @@ const taskInput = {
 const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
+const aiInput = {
+  claude: { enabled: true, model: "", effort: "" },
+  openai: { enabled: false, model: "", effort: "" },
+  lead: choice,
+  agent: choice,
+  preferred: "claude" as const,
+  threshold: 80,
+};
 const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
 
 // 要求ごとの params と、Service のメソッドに渡る引数。引数の値はどれも違うので、取り違えると落ちる。
@@ -49,7 +57,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   commands: { params: { agentId: "agent" }, args: ["agent"] },
   rewrite: { params: { agentId: "agent", messageId: "message", text: "text" }, args: ["agent", "message", "text"] },
   models: { params: { ai: "claude" }, args: ["claude"] },
-  appliedModel: { params: { agentId: "agent" }, args: ["agent"] },
+  appliedModel: { params: { agentId: "agent", choice }, args: ["agent", choice] },
   setModel: { params: { agentId: "agent", choice }, args: ["agent", choice] },
   setSpawnModel: { params: { taskId: "task", choice }, args: ["task", choice] },
   addAttachment: { params: { agentId: "agent", name: "name", data: "data" }, args: ["agent", "name", "data"] },
@@ -83,6 +91,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   renameWorkspace: { params: { name: "name", title: "title" }, args: ["name", "title"] },
   settings: { params: undefined, args: [] },
   saveLocations: { params: { input: locations }, args: [locations] },
+  saveAISettings: { params: { input: aiInput }, args: [aiInput] },
   setRemote: { params: { on: true }, args: [true] },
   remoteStatus: { params: undefined, args: [] },
   issueRemoteCode: { params: undefined, args: [] },

@@ -5,6 +5,7 @@ export type AgentStatus = rpc.AgentStatus;
 export type AgentView = rpc.AgentView;
 export type AttachmentView = rpc.AttachmentView;
 export type AttachmentDataView = rpc.AttachmentDataView;
+export type AISettingsView = rpc.AISettingsView;
 export type ModelView = rpc.ModelView;
 export type AI = rpc.AI;
 export type ChoiceView = rpc.ChoiceView;
@@ -101,11 +102,12 @@ export interface Api {
   rewrite(agentId: string, messageId: string, text: string): Promise<void>;
   // ai で選べるモデル。先頭は「既定」(id が "")
   models(ai: AI): Promise<ModelView[]>;
-  // エージェントがいまの選択で実際に使うモデルとエフォート。分からなければ ""
-  appliedModel(agentId: string): Promise<AppliedModelView>;
-  // エージェント(かリード)だけのモデルとエフォートを変える("" は既定)。次にメッセージを受け取ったときから効く
+  // choice で動くときに実際に使うモデルとエフォート。エージェントの会話で使った値を優先する。分からなければ ""
+  appliedModel(agentId: string, choice: ChoiceView): Promise<AppliedModelView>;
+  // エージェント(かリード)だけの AI とモデルとエフォートを変える("" は既定)。次にメッセージを受け取ったときから効く。
+  // 始まった会話の AI は変えられない
   setModel(agentId: string, choice: ChoiceView): Promise<void>;
-  // これから作るエージェント用のモデルとエフォートを変える。今いるエージェントには効かない
+  // これから作るエージェント用の AI とモデルとエフォートを変える。今いるエージェントには効かない
   setSpawnModel(taskId: string, choice: ChoiceView): Promise<void>;
   // 送る前の添付のコピーを置く。data は base64
   addAttachment(agentId: string, name: string, data: string): Promise<AttachmentView>;
@@ -155,6 +157,8 @@ export interface Api {
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;
+  // AI の設定を保存する。オフにした AI の動いている会話は止まる
+  saveAISettings(input: AISettingsView): Promise<void>;
   // 別の PC の tsumugi とつなぐ機能のオンオフを保存する
   setRemote(on: boolean): Promise<void>;
   // いま有効な接続コード、この PC のアドレス、覚えた相手、許可を待つ相手と確認番号

@@ -35,7 +35,10 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["pull-request", "a2", "w"], queryFn: () => api.pullRequest("a2", "w") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
   useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
-  useQuery({ queryKey: ["applied-model", "a1", "", ""], queryFn: () => api.appliedModel("a1") });
+  useQuery({
+    queryKey: ["applied-model", "a1", "", ""],
+    queryFn: () => api.appliedModel("a1", { ai: "claude", model: "", effort: "" }),
+  });
   useQuery({ queryKey: ["context-usage", "a1"], queryFn: () => api.contextUsage("a1") });
   useQuery({ queryKey: ["context-usage", "a2"], queryFn: () => api.contextUsage("a2") });
   useQuery({ queryKey: ["activities", "a1"], queryFn: () => api.activities("a1") });

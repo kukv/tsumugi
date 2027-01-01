@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { userEvent, within } from "storybook/test";
 import type { AgentView, TaskView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleAgent, sampleTask } from "../../testing/samples";
+import { sampleAgent, sampleBothAISettings, sampleLead, sampleTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Composer } from "./Composer";
 import { createDrafts } from "./drafts";
@@ -97,6 +97,7 @@ export const 添付あり: Story = {
   },
 };
 
+// 閉じた状態
 export const モデルとエフォートを選んだとき: Story = {
   args: { agent: { ...working, choice: { ai: "claude", model: "opus", effort: "high" } }, initial: "続けて" },
   decorators: [withApi()],
@@ -111,4 +112,26 @@ export const 既定の中身が分かるとき: Story = {
 export const エフォートの無いモデル: Story = {
   args: { agent: { ...sampleAgent, status: "idle", choice: { ai: "claude", model: "haiku", effort: "" } } },
   decorators: [withApi()],
+};
+
+// 自分用と、これから作るエージェント用のボタンが並ぶ
+export const リードの会話: Story = {
+  args: {
+    agent: { ...sampleLead, choice: { ai: "claude", model: "opus", effort: "high" } },
+    task: { ...sampleTask, spawnChoice: { ai: "claude", model: "haiku", effort: "" } },
+  },
+  decorators: [withApi()],
+};
+
+// 送信は押せず、理由が欄の下に出る
+export const AIがオフの会話: Story = {
+  args: { initial: "続けて" },
+  decorators: [
+    withApi({
+      settings: async () => ({
+        ...sampleBothAISettings,
+        ai: { ...sampleBothAISettings.ai, claude: { enabled: false, model: "", effort: "" } },
+      }),
+    }),
+  ],
 };

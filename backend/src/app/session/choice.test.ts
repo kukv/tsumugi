@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as attachment from "../../domain/attachment/attachment";
+import { ConflictError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
+import * as settings from "../../domain/settings/settings";
 import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
@@ -11,6 +13,11 @@ const choice = (id: string, effort: model.Effort) =>
 async function choose(e: Env, c: model.Choice): Promise<void> {
   const t = await e.store.findByAgent(e.id);
   await e.store.update(t.id, (cur) => cur.choose(e.id, c));
+}
+
+// 今の選択での、実際の値。
+async function applied(e: Env): Promise<model.Applied | undefined> {
+  return e.m.appliedModel(e.id, (await e.store.findByAgent(e.id)).agent(e.id).choice);
 }
 
 // 1 ターンを終えて、手の空いたエージェントにする。
@@ -95,22 +102,22 @@ describe("実際に使われるモデルとエフォート", () => {
 
   test("動いていれば聞いて覚え、止めたあとも最後の値を返す", async () => {
     const e = await idleEnv();
-    expect(await e.m.appliedModel(e.id)).toBeUndefined();
+    expect(await applied(e)).toBeUndefined();
     e.cli.last().setApplied(opus);
-    expect(await e.m.appliedModel(e.id)).toEqual(opus);
+    expect(await applied(e)).toEqual(opus);
     await e.m.stop(e.id);
-    expect(await e.m.appliedModel(e.id)).toEqual(opus);
+    expect(await applied(e)).toEqual(opus);
   });
 
   test("選び直すと、その選択で動くまでは前の選択の値を返さない", async () => {
     const e = await idleEnv();
     e.cli.last().setApplied(opus);
-    await e.m.appliedModel(e.id);
+    await applied(e);
     await choose(e, choice("haiku", ""));
-    expect(await e.m.appliedModel(e.id)).toBeUndefined();
+    expect(await applied(e)).toBeUndefined();
     e.cli.last().setApplied(haiku);
     await send(e, "2 通目");
-    expect(await e.m.appliedModel(e.id)).toEqual(haiku);
+    expect(await applied(e)).toEqual(haiku);
   });
 
   test("記録を読み書きできなくても、投げずに分からないことにする", async () => {
@@ -119,7 +126,7 @@ describe("実際に使われるモデルとエフォート", () => {
     e.applied.fail(new Error("壊れています"));
     const logs = [spyOn(console, "warn"), spyOn(console, "error")].map((s) => s.mockImplementation(() => {}));
     try {
-      expect(await e.m.appliedModel(e.id)).toBeUndefined();
+      expect(await applied(e)).toBeUndefined();
       for (const l of logs) expect(l).toHaveBeenCalledTimes(1);
     } finally {
       for (const l of logs) l.mockRestore();
@@ -153,4 +160,52 @@ test("添付は記録に残し、そのまま渡せる画像だけを文と一�
   expect(ev?.attachments).toEqual([small, big]);
   expect(e.cli.last().sent()).toEqual([ev === undefined ? "" : timeline.prompt(ev)]);
   expect(e.cli.last().sentImages()).toEqual([[small]]);
+});
+
+describe("AI のオフ", () => {
+  const def = settings.defaultAISettings;
+  const claudeOff = settings.newAISettings({
+    ...def,
+    claude: { ...def.claude, enabled: false },
+    openai: { ...def.openai, enabled: true },
+  });
+  const off = "いまの状態ではできません: Claude はオフです。設定でオンにすると使えます";
+
+  test("送信も、書き直しも、配達も、記録する前に断る。オンに戻せば続けられる", async () => {
+    const e = await idleEnv();
+    await e.m.stop(e.id);
+    const before = await events(e);
+    e.setAI(claudeOff);
+    const ev: timeline.MessageEvent = { kind: "message", at: new Date(0), role: "user", from: "lead", text: "頼む" };
+    for (const act of [
+      () => send(e, "2 通目"),
+      () => e.m.rewrite(e.id, { messageID: "m1", text: "直した文", review: true }),
+      () => e.m.deliver(e.id, ev),
+    ]) {
+      const err = await act().catch((x: unknown) => x);
+      expect(err).toBeInstanceOf(ConflictError);
+      expect((err as Error).message).toBe(off);
+    }
+    expect(await events(e)).toEqual(before);
+    expect(e.cli.starts().length).toBe(1);
+    e.setAI(def);
+    await send(e, "2 通目");
+    expect(e.cli.starts()[1]?.resume?.toString()).toBe("s1");
+  });
+
+  test("stopAI は、その AI で動いている会話だけを止める", async () => {
+    const e = await idleEnv();
+    await e.m.stopAI("openai");
+    expect(e.m.status(e.id)).toBe("idle");
+    await e.m.stopAI("claude");
+    expect(e.m.status(e.id)).toBe("stopped");
+  });
+
+  test("使用率のために claude を起こさない", async () => {
+    const e = newEnv("s1");
+    const probe = spyOn(e.cli, "planUsage");
+    e.setAI(claudeOff);
+    expect(await e.m.planUsage()).toEqual(new Map());
+    expect(probe).not.toHaveBeenCalled();
+  });
 });

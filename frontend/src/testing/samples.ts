@@ -34,6 +34,7 @@ export const sampleAgent: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
   status: "waiting",
   closed: false,
+  started: true,
   choice: defaultChoice,
 };
 
@@ -77,6 +78,7 @@ export const sampleLeadTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
       status: "working",
       closed: false,
+      started: true,
       choice: defaultChoice,
     },
   ],
@@ -102,6 +104,7 @@ const renovateTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/aurora",
       status: "working",
       closed: false,
+      started: true,
       choice: defaultChoice,
     },
   ],
@@ -134,6 +137,7 @@ const loginTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/harbor",
       status: "stopped",
       closed: false,
+      started: true,
       choice: defaultChoice,
     },
   ],
@@ -160,6 +164,7 @@ export const sampleLead: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
   status: "working",
   closed: false,
+  started: true,
   choice: defaultChoice,
 };
 
@@ -174,6 +179,7 @@ export const sampleTeamAgent: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/aurora",
   status: "waiting",
   closed: false,
+  started: true,
   choice: defaultChoice,
 };
 
@@ -208,6 +214,7 @@ export const sampleTeamTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/warden-tf",
       status: "idle",
       closed: false,
+      started: true,
       choice: defaultChoice,
     },
   ],
@@ -831,7 +838,21 @@ export const sampleSettings: SettingsView = {
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],
   workspaceRoot: "/Users/me/dev/workspaces",
   ready: true,
+  ai: {
+    claude: { enabled: true, model: "", effort: "" },
+    openai: { enabled: false, model: "", effort: "" },
+    lead: defaultChoice,
+    agent: defaultChoice,
+    preferred: "claude",
+    threshold: 80,
+  },
   remote: false,
+};
+
+// Claude も Codex もオンの設定
+export const sampleBothAISettings: SettingsView = {
+  ...sampleSettings,
+  ai: { ...sampleSettings.ai, openai: { enabled: true, model: "", effort: "" } },
 };
 
 // 置き場所がまだ決まっていない(初回の設定画面を出す)
@@ -864,6 +885,13 @@ export const sampleModels: ModelView[] = [
   { id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "max"] },
   { id: "haiku", name: "Haiku", efforts: [] },
+];
+
+// OpenAI のモデル
+export const sampleOpenAIModels: ModelView[] = [
+  { id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", efforts: ["low", "medium", "high", "xhigh"] },
+  { id: "gpt-5.5", name: "GPT-5.5", efforts: ["low", "medium", "high"] },
 ];
 
 // 1×1 の PNG(base64)
