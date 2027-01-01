@@ -13,7 +13,7 @@ import { zstdDecompressSync } from "node:zlib";
 import { type GroupProcess, mergeEnv, run, spawnGroup, withTimeout } from "../src/infra/proc/proc";
 
 type Json = Record<string, unknown>;
-type Tool = { readonly type: string; readonly name: string };
+type Tool = { readonly type: string; readonly name: string; readonly namespace: string | undefined };
 type Call = { readonly kind: "shell" | "patch" | "ws"; readonly value: string };
 
 // denyMark を含む呼び出しを、フックの受け手が拒否する。
@@ -55,6 +55,7 @@ function listen(server: Server, at: number | string): Promise<void> {
 }
 
 // toolItem は、要求に載っている道具に合う形で呼び出しを組む。合う道具が無ければ undefined。
+// 道具が入れ子(namespace)の中にあれば、呼び出しにもその名前を付ける。
 function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefined {
   const has = (name: string) => tools.find((t) => t.name === name);
   const fn = (name: string, args: Json) => ({
@@ -62,6 +63,7 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
     id: `fc_${id}`,
     call_id: id,
     name,
+    namespace: has(name)?.namespace,
     arguments: JSON.stringify(args),
   });
   const custom = (name: string, input: string) => ({
@@ -69,6 +71,7 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
     id: `ct_${id}`,
     call_id: id,
     name,
+    namespace: has(name)?.namespace,
     input,
   });
   const direct = (): Json | undefined => {
@@ -86,31 +89,33 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
   const found = direct();
   if (found !== undefined) return found;
   // 道具を JavaScript から呼ぶ形(code mode)のモデル。中で呼べる道具の一覧も結果に残す
-  if (tools.length > 0 && has("exec")?.type !== "custom") return undefined;
+  if (has("exec")?.type !== "custom") return undefined;
   const js = {
     shell: `tools.exec_command({ cmd: ${JSON.stringify(call.value)} })`,
     patch: `tools.apply_patch(${JSON.stringify(call.value)})`,
     ws: `tools.ws_msg({ to: ${JSON.stringify(call.value)} })`,
   }[call.kind];
-  return custom("exec", `text(Object.keys(tools).join(","));\ntext(JSON.stringify(await ${js}));`);
+  const names = `text(ALL_TOOLS.map((t) => t.name).join(","));`;
+  return custom("exec", `${names}\ntry { text(JSON.stringify(await ${js})); } catch (e) { text(String(e)); }`);
 }
 
 // toolsOf は要求に載っている道具を集める。モデルによって、tools の欄か、input の中の項目の tools に載る。
+// namespace の道具は、中の道具に開く。
 function toolsOf(body: Json): Tool[] {
   const input = Array.isArray(body["input"]) ? body["input"] : [];
-  return [body, ...input.map(record)]
-    .flatMap((x) => (Array.isArray(x["tools"]) ? (x["tools"] as unknown[]) : []))
-    .map((t) => {
-      const r = record(t);
-      return { type: String(r["type"]), name: String(r["name"] ?? r["type"]) };
+  const list = (v: unknown, namespace: string | undefined): Tool[] =>
+    (Array.isArray(v) ? v.map(record) : []).flatMap((t) => {
+      const name = String(t["name"] ?? t["type"]);
+      return t["type"] === "namespace" ? list(t["tools"], name) : [{ type: String(t["type"]), name, namespace }];
     });
+  return [body, ...input.map(record)].flatMap((x) => list(x["tools"], undefined));
 }
 
 // fakeApi は Responses API の代わり。発言の「CASE:<名前>」に決めた道具を 1 度だけ呼び、結果が届いたら終える。
 function fakeApi(cases: ReadonlyMap<string, Call>) {
   let requests = 0;
   const missing = new Set<string>();
-  const ran = new Set<string>(); // 道具の結果が届いた名前
+  const outputs = new Map<string, string>(); // 名前ごとの、届いた道具の結果
   const server = createServer((req, res) => {
     void (async () => {
       const text = await bodyOf(req);
@@ -134,9 +139,10 @@ function fakeApi(cases: ReadonlyMap<string, Call>) {
         if (item === undefined) missing.add(`${name}: ${tools.map((t) => t.name).join(",")}`);
       }
       if (answered) {
-        ran.add(name);
-        const outs = (Array.isArray(body["input"]) ? body["input"] : []).filter((x) => record(x)["call_id"] === id);
-        note(`道具の結果 ${name}`, outs);
+        const items = (Array.isArray(body["input"]) ? body["input"] : []).map(record);
+        const own = items.filter((x) => x["call_id"] === id);
+        outputs.set(name, JSON.stringify(own.filter((x) => x["output"] !== undefined).map((x) => x["output"])));
+        note(`道具の結果 ${name}`, own);
       }
       item ??= {
         type: "message",
@@ -166,7 +172,7 @@ function fakeApi(cases: ReadonlyMap<string, Call>) {
       res.destroy();
     });
   });
-  return { server, missing, ran };
+  return { server, missing, outputs };
 }
 
 // App は codex app-server 1 つと JSON-RPC で話す。
@@ -484,24 +490,30 @@ async function main(): Promise<void> {
         return r;
       };
       const made = (name: string) => existsSync(path.join(wt, name));
+      // 道具が呼ばれなかっただけのものを拒否と数えないよう、フックの断りの文が結果にあることも見る
+      const judgeDenied = (name: string, turnName: string, done: boolean) => {
+        const out = api.outputs.get(turnName) ?? "結果なし";
+        const ok = !done && out.includes("PreToolUse hook");
+        judge(name, ok, ok ? "" : out.slice(0, 300));
+      };
 
       await turn("shell-allow");
-      judge("シェルが動く", made("shell-allow.txt"));
+      judge("シェルが動く", made("shell-allow.txt"), made("shell-allow.txt") ? "" : api.outputs.get("shell-allow"));
       judge("フックがシェルに掛かる", hooked.length > 0, hooked.join(","));
       await turn("shell-deny");
-      judge("フックでシェルを拒否できる", api.ran.has("shell-deny") && !made("shell-deny.txt"));
+      judgeDenied("フックでシェルを拒否できる", "shell-deny", made("shell-deny.txt"));
       let seen = hooked.length;
       await turn("patch-allow");
       judge("パッチが動く", made("patch-allow.txt"));
       judge("フックがパッチに掛かる", hooked.length > seen, hooked.slice(seen).join(","));
       await turn("patch-deny");
-      judge("フックでパッチを拒否できる", api.ran.has("patch-deny") && !made(`${denyMark}.txt`));
+      judgeDenied("フックでパッチを拒否できる", "patch-deny", made(`${denyMark}.txt`));
       seen = hooked.length;
       await turn("ws-allow");
       judge("アプリの道具が呼ばれる", app.calls.includes("lead"));
       judge("フックがアプリの道具に掛かる", hooked.length > seen, hooked.slice(seen).join(","));
       const last = await turn("ws-deny");
-      judge("フックでアプリの道具を拒否できる", api.ran.has("ws-deny") && !app.calls.includes(denyMark));
+      judgeDenied("フックでアプリの道具を拒否できる", "ws-deny", app.calls.includes(denyMark));
       await turn("roots-add", { runtimeWorkspaceRoots: [wt, at("extra")] });
       judge("動いている会話の書ける範囲を増やせる", existsSync(at("extra", "a.txt")));
       judge(
@@ -523,18 +535,21 @@ async function main(): Promise<void> {
         guard.closeAllConnections();
       });
       await turn("hook-broken");
-      judge("フックが問い合わせに失敗したら拒否する", api.ran.has("hook-broken") && !made("hook-broken.txt"));
+      judgeDenied("フックが問い合わせに失敗したら拒否する", "hook-broken", made("hook-broken.txt"));
 
       app.stop();
       rmSync(sock, { force: true });
       await listen(guard, sock);
       app = await open(trust);
+      // モデルを渡さないと、そのときの利用者の設定のモデルで開き直される
       const resumed = await app.request("thread/resume", {
         threadId: id,
+        model: modelName,
         permissions: "tsumugi",
         modelProvider: "probe",
       });
       note("thread/resume", resumed);
+      judge("再開しても同じモデルを使う", resumed["model"] === modelName);
       await turn("ws-resumed");
       judge("再開した会話でもアプリの道具が呼ばれる", app.calls.includes("resumed"));
       if (api.missing.size > 0) judge("道具の形が分かる", false, [...api.missing].join(" / "));
