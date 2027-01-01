@@ -2,7 +2,8 @@
 import type { Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
 import { mergeEnv } from "../../proc/proc";
-import { type SandboxEnv, sandboxSettings } from "./sandbox";
+import type { SandboxEnv } from "../sandbox";
+import { sandboxSettings } from "./sandbox";
 
 // SdkParts は起動の側(アダプター)が差し込む部品。sdkOptions は sandboxEnv のほかを受け取ってそのまま入れる。
 // sandboxEnv はサンドボックスの指定を組むのに使う(範囲が無ければ使わない)。
