@@ -244,13 +244,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-latest, windows-latest]
         include:
           - os: macos-latest
+            target: darwin-arm64
             bin: vendor/aarch64-apple-darwin/bin
-            package: codex-darwin-arm64
+            sha512: d7d206f1f3469b034fa9d90ff44bac7c324a08fd627b1afe5aaa6050c4810f97d2b2d2b6e69e06fa0e30e371b5325bb6f3a3c8fa71440d6c80d5b8d5493c4024
           - os: windows-latest
+            target: win32-x64
             bin: vendor/x86_64-pc-windows-msvc/bin
-            package: codex-win32-x64
+            sha512: 77696f2fcf4f1b622a50ea05eba11e18e50ff6cc215dc5c3ae370452a7f4a04c1aea35166c61a98baa67656ba0af852caac1cd70f80c940e499c720d447ea0d1
+    name: codex-guard (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -277,17 +281,21 @@ jobs:
         run: bun install --frozen-lockfile
 
       # アプリは codex.exe だけを起こす(npm の codex.cmd は起こさない)ので、中の実行ファイルの場所を PATH に足す。
-      # 版は、守りの作りを確かめた版(設計書 4 節の下限)に固定する
+      # 版は、守りの作りを確かめた版に固定し、中身を npm の dist.integrity(16 進に直したもの)と照らす
       - name: Install Codex
         shell: bash
         env:
-          PACKAGE: ${{ matrix.package }}
+          TARGET: ${{ matrix.target }}
           BIN: ${{ matrix.bin }}
+          SHA512: ${{ matrix.sha512 }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.180.0
-          dir="$RUNNER_TEMP/codex/node_modules/@openai/$PACKAGE/$BIN"
-          ls "$dir"
-          node -p 'require("node:path").resolve(process.argv[1])' "$dir" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/codex"
+          cd "$RUNNER_TEMP/codex"
+          curl -fsSL --retry 3 -o codex.tgz "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-$TARGET.tgz"
+          node -e 'const h = require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync("codex.tgz")).digest("hex"); if (h !== process.env.SHA512) { console.error("codex のハッシュが違います: " + h); process.exit(1); }'
+          tar -xzf codex.tgz
+          ls "package/$BIN"
+          node -p 'require("node:path").resolve("package", process.env.BIN)' >> "$GITHUB_PATH"
 
       - name: Guard smoke
         shell: bash
