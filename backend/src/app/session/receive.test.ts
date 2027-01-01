@@ -104,7 +104,7 @@ describe("別の PC から届いた文を渡す", () => {
       "クローズ済み",
       async (e) => {
         const t = await e.store.findByAgent(e.id);
-        await e.store.update(t.id, (cur) => task.closeAgent(cur, e.id));
+        await e.store.update(t.id, (cur) => task.closeAgent(cur, e.id, new Date(0)));
       },
     ],
     [

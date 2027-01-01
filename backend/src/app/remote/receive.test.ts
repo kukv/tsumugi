@@ -201,7 +201,7 @@ describe("相手からの送信", () => {
   test("閉じたエージェントは unavailable", async () => {
     const e = await setup();
     const t = await e.env.store.findByAgent(e.env.id);
-    await e.env.store.update(t.id, (cur) => task.closeAgent(cur, e.env.id));
+    await e.env.store.update(t.id, (cur) => task.closeAgent(cur, e.env.id, new Date(0)));
     expect(await e.send()).toBe("unavailable");
     expect(await e.messages()).toEqual([]);
   });
