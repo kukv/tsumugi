@@ -117,16 +117,15 @@
 **codex-cli 0.180.0 の macOS で確かめた**（`backend/scripts/codex-probe.ts`。偽の API を使い、利用者の枠は使っていない）
 - プロファイルを `extends` 付きで `-c` から渡すと、担当に書けてコミットでき、担当の外、ほかの worktree、本体のフック、`.codex` に書けない。鍵の置き場所は読めず、利用者の設定の禁止（`.env`）も残る。通信は許した先だけにつながる。
 - フックを `-c` から渡すと一覧に出る。そのままだと `untrusted` で、ハッシュ（`hooks.state` の `trusted_hash`）も渡すと `trusted` になる。信頼しないリポの `.codex` のフックは読まれない。
-- `gpt-5.5` では、フックがシェル（`Bash`）、`apply_patch`、`dynamicTools`（道具の名前のまま）に掛かり、拒否できる。フックから Unix ソケットでアプリに問い合わせられ、問い合わせに失敗したら拒否できる（`exit 2`）。
-- `gpt-5.5` では、`turn/start` の `runtimeWorkspaceRoots` で、動いている会話の書ける範囲を増やせる。
+- フックがシェル（`Bash`）、`apply_patch`、`dynamicTools`（道具の名前のまま）に掛かり、拒否できる。フックから Unix ソケットでアプリに問い合わせられ、問い合わせに失敗したら拒否できる（`exit 2`）。道具をじかに呼ぶ `gpt-5.5` でも、JavaScript（`exec`）から呼ぶ `gpt-6.2-sol` でも同じで、フックには中の道具の名前が届く。
+- `turn/start` の `runtimeWorkspaceRoots` で、動いている会話の書ける範囲を増やせる。
 - 実際に使われるモデルは `thread/start` の返事、コンテキストの使用量は `thread/tokenUsage/updated` で取れる。
+- モデルを渡して再開した会話には、`dynamicTools` が残る。
 - 発言の前からの会話は `thread/fork` の `beforeTurnId` で作れる。
 - `model/list` はログインしていなくても返る。`account/rateLimits/read` はログインが要る。
 - `skills/extraRoots/set` は受け付けられる。
 
 **まだのこと**
-- 道具を JavaScript（`exec`）から呼ぶモデル（`gpt-6.2-sol` など）でも、フックと `dynamicTools` が同じように働くか。
-- モデルを渡して再開した会話で、`dynamicTools` が残るか。
 - サンドボックスの中から push できるか。
 - Windows で、フックからアプリへの問い合わせの口を作れるか。
 
