@@ -284,7 +284,7 @@ try {
       // ソケットのパスに上限があるので、フォルダの名前は短くする
       await probe(path.join(root, String(i)), name, userPermissions[i] ?? "", marker);
     } catch (e) {
-      check(`${name}: 守りを掛けて会話を始め、終えられる`, false, String(e));
+      check(`${name}: 守りを掛けて会話を始められる`, false, String(e));
     }
   }
 } catch (e) {
