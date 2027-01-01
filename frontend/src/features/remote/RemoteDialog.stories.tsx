@@ -115,19 +115,27 @@ export const 送信を許可している相手: Story = { decorators: [remembere
 
 export const 送信の許可の確かめ: Story = { decorators: [remembered(connectedPeer)], play: askAllow };
 
+// バックエンドは保存に失敗しても止めるので、許可していない表示のまま、やり直せる
+let stopped = false;
 export const 送信の許可をやめる失敗: Story = {
   decorators: [
     withApi({
-      remoteStatus: async () => ({ ...sampleRemote, peers: [{ ...connectedPeer, acceptsSend: true }] }),
-      setRemoteSend: () =>
-        Promise.reject(
+      remoteStatus: async () => ({ ...sampleRemote, peers: [{ ...connectedPeer, acceptsSend: !stopped }] }),
+      setRemoteSend: () => {
+        stopped = true;
+        return Promise.reject(
           new ApiError(
             "conflict",
-            "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください",
+            "いまの状態ではできません: いまは送信を止めています。保存できなかったので、このまま tsumugi を開き直すと許可に戻ります。もう一度試してください",
           ),
-        ),
+        );
+      },
     }),
   ],
+  // 開き直したときも、許可している状態から始める
+  beforeEach: () => {
+    stopped = false;
+  },
   play: async () => {
     await userEvent.click(await screen.findByRole("button", { name: "許可をやめる" }));
   },

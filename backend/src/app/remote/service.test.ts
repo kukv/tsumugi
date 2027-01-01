@@ -4513,6 +4513,8 @@ describe("鍵の再作成", () => {
 describe("送信の許可", () => {
   const notAllowable = "いまの状態ではできません: この相手の送信の許可は変更できません";
   const notSaved = "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください";
+  const notStopped =
+    "いまの状態ではできません: いまは送信を止めています。保存できなかったので、このまま tsumugi を開き直すと許可に戻ります。もう一度試してください";
   const allow = (p: PC, other: PC, on: boolean) => p.service.setSend(fingerprintOf(other), on);
   const accepts = (p: PC) => p.service.status().peers.map((peer) => peer.acceptsSend);
   const recorded = (p: PC) => [...p.store.repository.peers.values()].map((peer) => peer.acceptsSend);
@@ -4558,7 +4560,7 @@ describe("送信の許可", () => {
     const { a, b } = await connected();
     await allow(a, b, true);
     a.store.repository.failPeer = true;
-    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    await expect(allow(a, b, false)).rejects.toThrow(notStopped);
     expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
     a.service.stop();
     a.service.start();
@@ -4582,7 +4584,7 @@ describe("送信の許可", () => {
   async function offFailed(own: PC, other: PC) {
     await allow(own, other, true);
     own.store.repository.failPeer = true;
-    await expect(allow(own, other, false)).rejects.toThrow(notSaved);
+    await expect(allow(own, other, false)).rejects.toThrow(notStopped);
     own.store.repository.failPeer = false;
   }
 
@@ -4692,7 +4694,7 @@ describe("送信の許可", () => {
     expect(accepts(a)).toEqual([true, false]);
     await allow(a, c, true);
     a.store.repository.failPeer = true;
-    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    await expect(allow(a, b, false)).rejects.toThrow(notStopped);
     expect(accepts(a)).toEqual([false, true]);
     a.store.repository.failPeer = false;
     await rejoin(a, c);

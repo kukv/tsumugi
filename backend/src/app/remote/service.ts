@@ -46,6 +46,8 @@ const notChangeable = () => new ConflictError("この相手のアドレスは変
 const addressNotSaved = "アドレスを保存できませんでした。もう一度試してください";
 const notAllowable = () => new ConflictError("この相手の送信の許可は変更できません");
 const sendNotSaved = "送信の許可を保存できませんでした。もう一度試してください";
+const sendOffNotSaved =
+  "いまは送信を止めています。保存できなかったので、このまま tsumugi を開き直すと許可に戻ります。もう一度試してください";
 
 export type Deps = {
   readonly transport: Transport;
@@ -496,7 +498,7 @@ export class Service implements RemoteSwitch {
       if (turnedDown) throw e;
       console.warn("リモート接続の相手の送信の許可を保存できません", { err: errorText(e) });
       // 取り消されていれば、もう一度試しても直せないので、その理由を出す
-      throw this.cutSince(fingerprint, before) ?? new ConflictError(sendNotSaved);
+      throw this.cutSince(fingerprint, before) ?? new ConflictError(allow ? sendNotSaved : sendOffNotSaved);
     }
     // 後ろに並んだ保存の merge より先に消すので、keeper.save を await したあと、ほかを挟まない
     // (Keeper.save が並びの Promise をそのまま返すことにも頼る)

@@ -137,7 +137,7 @@ function PeerRow({
 }) {
   const nameId = useId();
   // ここから呼ぶのは「許可をやめる」だけ(許可は確かめの中から)
-  const { change: stop, changing } = useSetRemoteSend(peer.id);
+  const { change: stop, changing, stopping } = useSetRemoteSend(peer.id);
   // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、自分で当てる
   const press = (open: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.focus();
@@ -158,7 +158,8 @@ function PeerRow({
         <span className="text-xs text-ink-sub">
           この PC への送信: {peer.acceptsSend ? "許可しています" : "許可していません"}
         </span>
-        {peer.acceptsSend ? (
+        {/* やめ終わるまでと失敗したあとは、許可していない表示でも、やり直せるようにする */}
+        {peer.acceptsSend || stopping || stop.isError ? (
           <Button
             variant="secondary"
             size="sm"
@@ -169,16 +170,7 @@ function PeerRow({
             許可をやめる
           </Button>
         ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-describedby={nameId}
-            onClick={press(() => {
-              // 前の失敗は消す。返事を待っている間は、その失敗を受け取れるように残す
-              if (!changing) stop.reset();
-              onAllowSend();
-            })}
-          >
+          <Button variant="secondary" size="sm" aria-describedby={nameId} onClick={press(onAllowSend)}>
             許可する
           </Button>
         )}
