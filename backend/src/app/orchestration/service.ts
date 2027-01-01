@@ -11,6 +11,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
+import type { Incoming, Received } from "../session/session";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
@@ -65,6 +66,8 @@ export interface Sessions {
   deliver(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
+  // receive は別の PC から届いた文を記録して渡す。記録していなければ投げる。
+  receive(id: agent.ID, m: Incoming, signal?: AbortSignal): Promise<Received>;
   // rewrite は利用者の発言を書き直してやり直す。書き直せなければ ConflictError。
   rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten>;
   status(id: agent.ID): agent.Status;
@@ -270,6 +273,17 @@ export class Service implements WsHandlers {
     const a = t.agent(id);
     await this.deps.sessions.send(id, text, attachments, signal);
     await this.copyToLead(t, a, attachment.withNames(text, attachments), signal);
+  }
+
+  // sendFromPeer はつないだ別の PC から届いた文を id に送り、受け付けたら sendFromUser と同じくリードに知らせる。
+  // 知らせは待たない(リードの起動が遅いと、送った側が返事を待ちきれず、受け付けたのに「分からない」になる)。
+  async sendFromPeer(id: agent.ID, m: Incoming, signal?: AbortSignal): Promise<Received> {
+    const t = await this.deps.tasks.findByAgent(id, signal);
+    const a = t.agent(id);
+    const got = await this.deps.sessions.receive(id, m, signal);
+    // copyToLead は届けられなくても投げない
+    if (got.kind === "accepted") void this.copyToLead(t, a, m.text, signal);
+    return got;
   }
 
   // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる(引き継いだ添付は名前だけ)。

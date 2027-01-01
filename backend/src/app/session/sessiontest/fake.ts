@@ -200,6 +200,11 @@ export class Adapter implements SessionAdapter {
     return [...this.opts];
   }
 
+  // processes は起動した Process を起動した順に返す。
+  processes(): Process[] {
+    return [...this.procs];
+  }
+
   // last は最後に起動した Process を返す。まだ無ければ投げる(テストの前提が崩れている)。
   last(): Process {
     const p = this.procs.at(-1);
@@ -654,6 +659,8 @@ export class Timeline implements TimelineRepository {
   private readonly watch: Watch;
   private readonly events = new Map<string, timeline.Event[]>();
   private err: unknown;
+  private errAfterWrite: unknown;
+  private listErr: unknown;
   private rejectedCount = 0;
   private appendGate: { readonly pred: (ev: timeline.Event) => boolean; readonly promise: Promise<void> } | undefined;
   private appendWaiting = 0;
@@ -683,6 +690,16 @@ export class Timeline implements TimelineRepository {
     this.err = err;
   }
 
+  // failAfterWrite は以後の append が、記録を残してから err を投げるようにする。undefined で元に戻す。
+  failAfterWrite(err: unknown): void {
+    this.errAfterWrite = err;
+  }
+
+  // failList は以後の list が err を投げるようにする。undefined で元に戻す。
+  failList(err: unknown): void {
+    this.listErr = err;
+  }
+
   // rejected は failAppend で失敗させた append の回数を返す。
   rejected(): number {
     return this.rejectedCount;
@@ -700,6 +717,7 @@ export class Timeline implements TimelineRepository {
     }
     this.events.set(id.toString(), [...(this.events.get(id.toString()) ?? []), ...evs]);
     this.watch.notify();
+    if (this.errAfterWrite !== undefined) throw this.errAfterWrite;
     const gate = this.appendGate;
     if (gate !== undefined && evs.some(gate.pred)) {
       this.appendWaiting++;
@@ -710,6 +728,7 @@ export class Timeline implements TimelineRepository {
   }
 
   async list(id: agent.ID): Promise<timeline.Event[]> {
+    if (this.listErr !== undefined) throw this.listErr;
     return [...(this.events.get(id.toString()) ?? [])];
   }
 
