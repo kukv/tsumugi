@@ -47,6 +47,13 @@ export type RemoteTasksChanged = {
   readonly peer: remote.Fingerprint;
 };
 
+// つないだ相手の、最後に読んだ会話が変わったことを表す。
+export type RemoteTimelineChanged = {
+  readonly type: "RemoteTimelineChanged";
+  readonly peer: remote.Fingerprint;
+  readonly agent: string; // 相手の PC のエージェントの ID
+};
+
 // 画面に知らせる出来事。type はイベントの型の名前。
 // 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
 export type Event =
@@ -56,7 +63,8 @@ export type Event =
   | TaskChanged
   | TaskListChanged
   | RemoteChanged
-  | RemoteTasksChanged;
+  | RemoteTasksChanged
+  | RemoteTimelineChanged;
 
 // Publisher はイベントの発行先。保存が成功した後にだけ呼ぶ。
 export interface Publisher {

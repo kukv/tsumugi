@@ -41,14 +41,14 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
 
 // エージェントは cwd が担当の worktree なので、開ける所は足さない。
 // repoDir はリポの本体、copies は全員の設定の写しの置き場所、copyGitDir は自分の写しの git の置き場。
-// secret は別の PC とつなぐ鍵の置き場所。役割を問わず、読ませず、書かせない。
+// secrets は別の PC とつなぐ鍵の置き場所。役割を問わず、どれも読ませず、書かせない。
 export function forAgent(o: {
   readonly worktree: fspath.Abs;
   readonly own: GitDirs;
   readonly repoDir: fspath.Abs;
   readonly copies: fspath.Abs;
   readonly copyGitDir: fspath.Abs;
-  readonly secret: fspath.Abs;
+  readonly secrets: readonly fspath.Abs[];
 }): Scope {
   return {
     allowWrite: [],
@@ -59,9 +59,9 @@ export function forAgent(o: {
       o.copies,
       o.copyGitDir,
       o.repoDir.join(".claude"),
-      o.secret,
+      ...o.secrets,
     ],
-    denyRead: [o.secret],
+    denyRead: [...o.secrets],
   };
 }
 
@@ -86,7 +86,7 @@ export function forLead(o: {
   readonly agents: readonly fspath.Abs[];
   readonly taskDir: fspath.Abs;
   readonly copies: fspath.Abs;
-  readonly secret: fspath.Abs;
+  readonly secrets: readonly fspath.Abs[];
 }): Scope {
   return {
     allowWrite: unique(o.own.flatMap((c) => writable(c.dirs))),
@@ -101,8 +101,8 @@ export function forLead(o: {
       o.taskDir.join(".claude"),
       o.taskDir.join(".mcp.json"),
       o.copies,
-      o.secret,
+      ...o.secrets,
     ]),
-    denyRead: [o.secret],
+    denyRead: [...o.secrets],
   };
 }

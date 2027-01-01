@@ -53,6 +53,9 @@ export class Publisher implements app.Publisher {
       case "RemoteTasksChanged":
         this.emit("remoteTasksChanged", { peerId: e.peer });
         return;
+      case "RemoteTimelineChanged":
+        this.emit("remoteTimelineChanged", { peerId: e.peer, agentId: e.agent });
+        return;
       default:
         // 戻り値が void なので、種類を足し忘れても型では落ちない。ここで網羅を確かめて型で気づき、実行時はログに残して捨てる
         e satisfies never;

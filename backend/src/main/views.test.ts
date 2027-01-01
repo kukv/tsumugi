@@ -13,7 +13,15 @@ import * as timeline from "../domain/timeline/timeline";
 import * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
-import type { AgentView, ChangesView, CommandView, PullRequestView, QuestionView, ToolView } from "../rpc/views";
+import type {
+  AgentView,
+  ChangesView,
+  CommandView,
+  ItemView,
+  PullRequestView,
+  QuestionView,
+  ToolView,
+} from "../rpc/views";
 import * as timelinetest from "../timelinetest/timelinetest";
 import { leadTask, soloTask } from "./helpers.test";
 import {
@@ -26,6 +34,7 @@ import {
   planUsageView,
   pullRequestView,
   remoteView,
+  remoteTimelineView,
   repoOptionViews,
   taskView,
   treeView,
@@ -523,7 +532,14 @@ describe("TestContextUsageView", () => {
 
 describe("remoteView", () => {
   test("アドレスの無い相手は null にする", () => {
-    const peer = { name: "n", number: "1", connected: false, problem: undefined, canListTasks: false };
+    const peer = {
+      name: "n",
+      number: "1",
+      connected: false,
+      problem: undefined,
+      canListTasks: false,
+      canReadTimeline: false,
+    };
     const view = remoteView({
       code: undefined,
       addresses: [],
@@ -537,5 +553,95 @@ describe("remoteView", () => {
       listenError: undefined,
     });
     expect(view.peers.map((p) => p.address)).toEqual(["192.0.2.1", null]);
+  });
+});
+
+describe("remoteTimelineView", () => {
+  const at = new Date("2026-12-21T09:00:00Z");
+  const blank: Omit<ItemView, "kind"> = {
+    at: "2026-12-21T09:00:00.000Z",
+    role: "",
+    text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    requestId: "",
+    toolName: "",
+    input: "",
+    permission: "",
+    tools: [],
+    questions: [],
+    failure: "",
+    messageId: "",
+    rewritable: false,
+    attachments: [],
+  };
+  const tool = { label: "l", input: "i", output: "o", isError: false, done: true, peer: "", text: "" };
+
+  test("届いた項目を画面の形にし、無い項目と ID は空にする", () => {
+    const got = remoteTimelineView({
+      omitted: 3,
+      items: [
+        { kind: "message", at, role: "user", text: "直して", attachments: ["a.png"] },
+        { kind: "message", at, role: "assistant", text: "はい", to: "aurora", failure: "無理", attachments: [] },
+        { kind: "message", at, role: "user", text: "中継", from: "aurora", attachments: [] },
+        { kind: "message", at, role: undefined, text: "古い", attachments: [] },
+        {
+          kind: "work",
+          at,
+          tools: [
+            { name: "Read", ...tool },
+            { name: "Bash", ...tool },
+          ],
+        },
+        { kind: "permission", at, toolName: "Bash", input: "ls -la", status: "pending" },
+        {
+          kind: "question",
+          at,
+          status: "allow",
+          questions: [{ text: "色は？", header: "色", multiSelect: false, options: [], answer: undefined }],
+        },
+        { kind: "error", at, text: "失敗" },
+        { kind: "compacted", at },
+        { kind: "cleared", at },
+        { kind: "unsupported", at },
+      ],
+    });
+
+    expect(got).toEqual({
+      omitted: 3,
+      items: [
+        {
+          ...blank,
+          kind: "message",
+          role: "user",
+          text: "直して",
+          outgoing: true,
+          attachments: [{ id: "", name: "a.png", size: 0, image: false }],
+        },
+        { ...blank, kind: "message", role: "assistant", text: "はい", to: "aurora", failure: "無理" },
+        { ...blank, kind: "message", role: "user", text: "中継", from: "aurora" },
+        { ...blank, kind: "message", text: "古い" },
+        {
+          ...blank,
+          kind: "work",
+          tools: [
+            { id: "0", name: "Read", ...tool },
+            { id: "1", name: "Bash", ...tool },
+          ],
+        },
+        { ...blank, kind: "permission", toolName: "Bash", input: "ls -la", permission: "pending" },
+        {
+          ...blank,
+          kind: "question",
+          permission: "allow",
+          questions: [{ text: "色は？", header: "色", multiSelect: false, options: [], answer: "" }],
+        },
+        { ...blank, kind: "error", text: "失敗" },
+        { ...blank, kind: "compacted" },
+        { ...blank, kind: "cleared" },
+        { ...blank, kind: "unsupported" },
+      ],
+    });
   });
 });

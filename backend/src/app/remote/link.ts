@@ -45,6 +45,7 @@ export type ExchangeMessage = Extract<remote.Message, { type: "request" | "respo
 
 export type LinkDeps = {
   readonly name: string; // この PC の名前
+  readonly operations: readonly remote.Operation[]; // この PC が許し、頼む操作
   readonly after: (ms: number, fn: () => void) => () => void;
   // 入れた側で、合言葉が通って許可を待ち始めた
   readonly onPaired: () => void;
@@ -278,7 +279,7 @@ export class Link {
   }
 
   private sendHello(name: string): void {
-    this.send({ type: "hello", protocols: remote.protocols, name, operations: remote.operations });
+    this.send({ type: "hello", protocols: remote.protocols, name, operations: this.d.operations });
   }
 
   private schedulePing(): void {

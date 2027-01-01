@@ -45,6 +45,7 @@ export type Deps = {
   readonly now: () => Date;
   readonly random: (bytes: number) => Uint8Array;
   readonly name: string; // この PC の名前
+  readonly operations: readonly remote.Operation[]; // この PC が許し、頼む操作
   readonly after: (ms: number, fn: () => void) => () => void; // 戻り値で取り消す
   readonly focused: () => boolean; // アプリの窓が前面か
   // 許可を待つ要求が来たことを、OS の通知で知らせる。id は要求の id
@@ -66,6 +67,7 @@ export type Status = {
     readonly connected: boolean;
     readonly problem: string | undefined; // つながらない理由
     readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか。切れていれば false
+    readonly canReadTimeline: boolean; // 相手の会話を頼めるか。切れていれば false
   }[]; // 覚えた順
   // この PC の許可を待つ要求
   readonly request: { readonly id: string; readonly name: string; readonly number: string } | undefined;
@@ -153,6 +155,8 @@ export class Service implements RemoteSwitch {
   private readonly connected = new Map<remote.Fingerprint, Connected>();
   private readonly problems = new Map<remote.Fingerprint, string>();
   private readonly rejoins = new Map<remote.Fingerprint, Rejoin>();
+  // 相手ごとの、最後に読んでいた会話のエージェント。接続が替わっても残し、取り直しを促す
+  private readonly reading = new Map<remote.Fingerprint, string>();
   // 手でコードを入れてつないでいる数。その間、同じ相手には自動でつなぎに行かない
   private readonly manual = new Map<remote.Fingerprint, number>();
   // 相手ごとの、最後に断るか取り消した印。印が替わっていれば、その前に始めた接続だと分かる。
@@ -206,6 +210,7 @@ export class Service implements RemoteSwitch {
     for (const rejoin of this.rejoins.values()) this.cancelRejoin(rejoin);
     this.rejoins.clear();
     this.problems.clear();
+    this.reading.clear();
     this.connected.clear();
     this.keeper.close();
     this.dropOffer();
@@ -246,6 +251,7 @@ export class Service implements RemoteSwitch {
         connected: this.connected.has(fingerprint),
         problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
         canListTasks: this.connected.get(fingerprint)?.exchange.canListTasks ?? false,
+        canReadTimeline: this.connected.get(fingerprint)?.exchange.canReadTimeline ?? false,
       })),
       request:
         request === undefined || request.expired(this.d.now())
@@ -267,7 +273,16 @@ export class Service implements RemoteSwitch {
     return peer.exchange.tasks();
   }
 
-  // この PC の出来事を受けて、一覧が変わったことを相手に知らせる。待たず、投げない。
+  // つながっている相手の会話を頼む。agentId は相手の PC のエージェントの ID。
+  async timeline(fingerprint: remote.Fingerprint, agentId: string): Promise<remote.SharedTimeline> {
+    remote.checkAgentID(agentId);
+    const peer = this.connected.get(fingerprint);
+    if (peer === undefined) throw notConnected();
+    if (peer.exchange.canReadTimeline) this.reading.set(fingerprint, agentId);
+    return peer.exchange.timeline(agentId);
+  }
+
+  // この PC の出来事を受けて、一覧と会話が変わったことを相手に知らせる。待たず、投げない。
   publish(e: Event): void {
     switch (e.type) {
       case "TaskChanged":
@@ -276,9 +291,12 @@ export class Service implements RemoteSwitch {
         for (const p of this.connected.values()) p.exchange.markTasks();
         return;
       case "AgentEventAppended":
+        for (const p of this.connected.values()) p.exchange.markTimeline(e.agent.toString());
+        return;
       case "AgentActivitiesChanged":
       case "RemoteChanged":
       case "RemoteTasksChanged":
+      case "RemoteTimelineChanged":
         return;
       default:
         e satisfies never;
@@ -444,6 +462,7 @@ export class Service implements RemoteSwitch {
     const rejoin = this.rejoins.get(fingerprint);
     if (rejoin !== undefined) this.cancelRejoin(rejoin);
     this.problems.delete(fingerprint);
+    this.reading.delete(fingerprint);
     for (const [link, peer] of this.links) if (peer === fingerprint) end(link);
     this.maintain();
     this.changed();
@@ -659,7 +678,7 @@ export class Service implements RemoteSwitch {
           };
     // つながった相手にするまでは無い
     let exchange: Exchange | undefined;
-    let operations: readonly remote.Operation[] = [];
+    let theirs: readonly remote.Operation[] = [];
     // 入れた側は、相手を覚えてからつながった相手にする。その間に届いた頼みは、覚えるまで答えない。
     // 相手は頼みを 1 つずつ送り、待ちきれないと次を送るので、持つのは最後の 1 つ
     let early: Extract<ExchangeMessage, { type: "request" }> | undefined;
@@ -670,8 +689,11 @@ export class Service implements RemoteSwitch {
           after: this.d.after,
           catalog: this.d.catalog,
           onChanged: () => this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint }),
+          onTimelineChanged: (agent) =>
+            this.d.publisher.publish({ type: "RemoteTimelineChanged", peer: fingerprint, agent }),
         },
-        operations,
+        this.d.operations,
+        theirs,
       );
       exchange = made;
       if (early !== undefined) made.receive(early);
@@ -679,6 +701,7 @@ export class Service implements RemoteSwitch {
     };
     const link: Link = new Link(conn, watched, {
       name: this.d.name,
+      operations: this.d.operations,
       after: this.d.after,
       onPaired: () => {
         this.waiting.add(link);
@@ -697,7 +720,7 @@ export class Service implements RemoteSwitch {
         this.announce(id);
       },
       onHello: (name, offered) => {
-        operations = offered;
+        theirs = offered;
         events.hello(link, name, attach);
       },
       onMessage: (m) => {
@@ -760,9 +783,11 @@ export class Service implements RemoteSwitch {
       if (this.pending?.fingerprint === fingerprint) this.pending.link.close();
     }
     this.changed();
-    // 接続が入れ替わっても相手の id は同じで、こちらが頼むまで changed も来ないので、画面に一覧を取り直させる
+    // 接続が入れ替わっても相手の id は同じで、こちらが頼むまで changed も来ないので、画面に一覧と会話を取り直させる
     if (this.connected.get(fingerprint)?.link === link) {
       this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint });
+      const agent = this.reading.get(fingerprint);
+      if (agent !== undefined) this.d.publisher.publish({ type: "RemoteTimelineChanged", peer: fingerprint, agent });
     }
   }
 

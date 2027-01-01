@@ -113,6 +113,7 @@ export class Watcher implements Publisher {
       case "TaskListChanged":
       case "RemoteChanged":
       case "RemoteTasksChanged":
+      case "RemoteTimelineChanged":
         break;
       default:
         e satisfies never;

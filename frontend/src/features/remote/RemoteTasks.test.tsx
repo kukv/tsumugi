@@ -18,6 +18,7 @@ const peer: Peer = {
   connected: true,
   problem: null,
   canListTasks: true,
+  canReadTimeline: false,
 };
 
 const agent = (status: RemoteAgentView["status"], extra: Partial<RemoteAgentView> = {}): RemoteAgentView => ({

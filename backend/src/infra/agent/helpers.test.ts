@@ -91,7 +91,7 @@ export function scope(worktree: string, taskDir = "", secret = noSecret): AgentG
     worktree: worktree === "" ? fspath.zeroAbs : fspath.newAbs(worktree),
     taskDir: taskDir === "" ? fspath.zeroAbs : fspath.newAbs(taskDir),
     approved: async () => true,
-    secret,
+    secrets: [secret],
   };
 }
 
@@ -101,7 +101,7 @@ export function leadScope(taskDir: string, ...worktrees: { own: string[]; agents
   return {
     kind: "lead",
     taskDir: fspath.newAbs(taskDir),
-    secret: noSecret,
+    secrets: [noSecret],
     current: async (): Promise<LeadWorktrees> => {
       const w = worktrees[Math.min(i, worktrees.length - 1)];
       i++;

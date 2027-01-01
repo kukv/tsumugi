@@ -91,6 +91,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   revokeRemote: { params: { id: "id" }, args: ["id"] },
   changeRemoteAddress: { params: { id: "id", address: "address" }, args: ["id", "address"] },
   remoteTasks: { params: { peerId: "peer" }, args: ["peer"] },
+  remoteTimeline: { params: { peerId: "peer", agentId: "agent" }, args: ["peer", "agent"] },
   checkLocation: { params: { path: "path" }, args: ["path"] },
   suggestedRepoRoot: { params: undefined, args: [] },
   pickFolder: { params: undefined, args: [] },

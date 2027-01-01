@@ -5,7 +5,15 @@
 // domain に増えた値がここに無ければ、main/views.ts の詰め替えで型検査が見つける。ここにだけ残った値は見つからないので、domain から消したらここも消す
 export type AgentRole = "agent" | "lead";
 export type AgentStatus = "stopped" | "starting" | "idle" | "working" | "waiting";
-export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted" | "cleared";
+export type ItemKind =
+  | "message"
+  | "work"
+  | "permission"
+  | "question"
+  | "error"
+  | "compacted"
+  | "cleared"
+  | "unsupported";
 export type Speaker = "user" | "assistant";
 export type PermissionStatus = "pending" | "allow" | "deny" | "expired";
 export type PullRequestState = "draft" | "open" | "merged" | "closed";
@@ -128,6 +136,7 @@ export type QuestionView = {
 // from は送り手(空なら利用者)、to は宛先。outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
 // attachments は利用者がこの文に付けたファイル。
 // failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
+// kind が "unsupported" の項目は、つないだ相手の会話にだけあり、この版の知らない種類(at だけを使う)。
 // kind が "compacted" の項目は、会話が圧縮された所の目印(at だけを使う)。"cleared" は、会話がクリアされた所の目印(同じ)。
 // messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
 export type ItemView = {
@@ -148,6 +157,14 @@ export type ItemView = {
   messageId: string;
   rewritable: boolean;
   attachments: AttachmentView[];
+};
+
+// RemoteTimelineView はつないだ相手の会話。omitted は古いほうから省いた項目の数。
+// items の ID の類(requestId、messageId、道具と添付の id)は相手が渡さないので "" で、道具の id だけは作業の中の並びの番号。
+// 添付は名前だけが分かる(size は 0、image は false)。許可確認と道具の input は、JSON でなく要約の文。
+export type RemoteTimelineView = {
+  omitted: number;
+  items: ItemView[];
 };
 
 // ModelView は選べるモデル。id が空の行は「既定」(利用者の普段の設定で動く)。
@@ -342,7 +359,7 @@ export type RemoteAgentView = {
 // blocked はオンなのに使えない理由、listenError は覚えた相手を待ち受けられない理由(どちらも無ければ null)。
 // request はこの PC の許可を待つ相手で、無ければ null。waitingNumber は相手の PC の許可を待つ間のこの PC の確認番号で、
 // 待っていなければ null。number は確認番号で、許可する前に両方の画面で見比べる。
-// canListTasks は相手のタスクの一覧を頼めるか。
+// canListTasks は相手のタスクの一覧を、canReadTimeline は相手の会話を頼めるか。
 // address はつなぎに行くアドレスで、この PC がコードを入れた相手だけにある(ほかは null)。
 export type RemoteView = {
   code: string;
@@ -355,6 +372,7 @@ export type RemoteView = {
     connected: boolean;
     problem: string | null;
     canListTasks: boolean;
+    canReadTimeline: boolean;
   }[];
   request: { id: string; name: string; number: string } | null;
   waitingNumber: string | null;

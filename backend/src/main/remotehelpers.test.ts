@@ -1,13 +1,20 @@
 // compose で組み立てた 2 台をつなぐ、main のテストの補助。テストは置かない。
 import { expect } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as remotetest from "../app/remote/remotetest/fake";
-import type { Identity, Transport } from "../app/remote/transport";
+import type { Conn, Identity, Transport } from "../app/remote/transport";
 import * as sessiontest from "../app/session/sessiontest/fake";
+import * as agent from "../domain/agent/agent";
+import * as branch from "../domain/branch/branch";
 import * as fspath from "../domain/fspath/fspath";
+import type * as remote from "../domain/remote/remote";
+import * as repo from "../domain/repo/repo";
+import * as task from "../domain/task/task";
+import * as workspace from "../domain/workspace/workspace";
+import * as filestore from "../infra/filestore/filestore";
 import { createIdentity, fingerprint } from "../infra/remotelink/certificate";
 import { Tls } from "../infra/remotelink/link";
 import type { RemoteView } from "../rpc/views";
@@ -37,6 +44,118 @@ export function snapshot(dir: string): { files: Map<string, string>; directories
   return { files, directories };
 }
 
+// 相手に渡さないパスに入れる目印
+export const wsMarker = "wsdir-marker";
+export const repoMarker = "repodir-marker";
+
+export const title = (label: string) => `秘密の表示名-${label}`;
+export const wsTitle = (label: string) => `秘密の作業場-${label}`;
+
+// 相手に渡さないエージェントの名前と表示名
+export const agentName = (label: string) => `agentname-marker-${label}`;
+export const agentTitle = (label: string) => `秘密のエージェント表示名-${label}`;
+
+// 保存済みのタスクを持つ置き場所。表示名のあるタスク(リードとエージェント)と、アーカイブしたタスクがある。
+export async function seeded(label: string) {
+  const dir = supportDir(true);
+  const wsDir = path.join(dir, wsMarker);
+  mkdirSync(wsDir);
+  const ws = workspace.open(
+    workspace.newName(`ws-${label}`),
+    fspath.newAbs(wsDir),
+    [],
+    false,
+    false,
+    workspace.newTitle(wsTitle(label)),
+  );
+  const make = (name: string) => {
+    const taskName = task.newName(name);
+    const taskDir = task.dirFor(ws, taskName);
+    const repoDir = fspath.newAbs(path.join(dir, repoMarker, "aurora"));
+    const checkout: task.Checkout = {
+      name: agent.newName(agentName(label)),
+      repo: repo.newPath(repoDir.toString()),
+      repoDir,
+      worktree: taskDir.join("aurora"),
+      base: branch.newName("main"),
+      branch: undefined,
+    };
+    const lead = agent.newLead(agent.newID(), taskDir);
+    const created = task.createWithLead(task.newID(), ws, taskName, lead, [checkout]);
+    const member = agent
+      .newAgent(
+        agent.newID(),
+        checkout.name,
+        checkout.repo,
+        checkout.repoDir,
+        checkout.worktree,
+        branch.newName("feature/sso"),
+        checkout.base,
+        "approved",
+      )
+      .with({ title: agent.newTitle(agentTitle(label)) });
+    return created.with({ agents: [member] });
+  };
+  const shown = make("feature/sso").rename(task.parseTitle(title(label)));
+  const archived = make(`archived-${label}`).archive();
+  const { store } = filestore.open(fspath.newAbs(dir));
+  await store.workspaces().save(ws);
+  await store.tasks().save(shown);
+  await store.tasks().save(archived);
+  return { dir, ws, shown, archived };
+}
+
+export type Seeded = Awaited<ReturnType<typeof seeded>>;
+
+// この PC から送った行を、接続と一緒に onSend に渡す。boot の前に呼ぶ。
+export function recording(t: Transport, onSend: (line: string, conn: Conn) => void): Transport {
+  const record = <C extends Conn>(c: C): C => {
+    const send = c.send.bind(c);
+    c.send = (line) => {
+      onSend(line, c);
+      send(line);
+    };
+    return c;
+  };
+  const dial = t.dial.bind(t);
+  const listen = t.listen.bind(t);
+  t.dial = async (...args) => record(await dial(...args));
+  t.listen = (identity, onConn) => listen(identity, (c) => onConn(record(c)));
+  return t;
+}
+
+// seeded の 2 台をつなぐ。aId は b から見た a の id、bId はその逆。
+// operations は、渡した側だけが compose の既定の値の代わりに使う。
+export async function connected(
+  n: Net,
+  operations: { a?: readonly remote.Operation[]; b?: readonly remote.Operation[] } = {},
+  prepare: (sa: Seeded, sb: Seeded) => Promise<void> = async () => {},
+) {
+  const [sa, sb] = [await seeded("a"), await seeded("b")];
+  await prepare(sa, sb);
+  const lines: string[] = [];
+  // 送るたびに知らせる
+  const wire = new sessiontest.Watch();
+  const side = () => {
+    const sent: string[] = [];
+    const conns: Conn[] = [];
+    const onSend = (line: string, conn: Conn) => {
+      lines.push(line);
+      sent.push(line);
+      conns.push(conn);
+      wire.notify();
+    };
+    return { sent, conns, onSend };
+  };
+  const [fromA, fromB] = [side(), side()];
+  const a = await boot(sa.dir, recording(n.a, fromA.onSend), false, undefined, operations.a);
+  const b = await boot(sb.dir, recording(n.b, fromB.onSend), false, undefined, operations.b);
+  await join(a, b, n.address, (await issue(a)).code);
+  const aId = (await b.status()).peers[0]?.id ?? "";
+  const bId = (await a.status()).peers[0]?.id ?? "";
+  return { a, b, sa, sb, aId, bId, lines, fromA, fromB, wire };
+}
+
 // 画面の側から見た 1 台。
 export type PC = {
   readonly dir: string;
@@ -53,23 +172,29 @@ export type PC = {
   readonly changes: () => number;
   // 画面に送った remoteTasksChanged の相手の id と、何かを画面に送るたびの知らせ
   readonly tasksChanged: string[];
+  // 画面に送った remoteTimelineChanged と、画面に送った全部の中身
+  readonly timelineChanged: Messages["remoteTimelineChanged"][];
+  readonly payloads: string[];
   readonly messages: sessiontest.Watch;
   readonly status: () => Promise<RemoteView>;
   // 状態が ok になるまで、remoteChanged が来るたびに取り直す
   readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
 };
 
-// keyDir を渡すと、前と同じ鍵の置き場所で組み立てる(開き直し)。
+// keyDir を渡すと、前と同じ鍵の置き場所で組み立てる(開き直し)。operations を省くと、compose の既定の値。
 export async function boot(
   dir: string,
   transport: Transport,
   focused = false,
   keyDir = path.join(supportDir(), "keys"),
+  operations?: readonly remote.Operation[],
 ): Promise<PC> {
   const shown: NotificationOptions[] = [];
   const clicks: ((c: NotificationClick) => void)[] = [];
   const sent: string[] = [];
   const tasksChanged: string[] = [];
+  const timelineChanged: Messages["remoteTimelineChanged"][] = [];
+  const payloads: string[] = [];
   const messages = new sessiontest.Watch();
   let fronted = 0;
   let changes = 0;
@@ -92,6 +217,8 @@ export async function boot(
     },
     send: (name, payload) => {
       sent.push(name);
+      payloads.push(JSON.stringify(payload));
+      if (name === "remoteTimelineChanged") timelineChanged.push(payload as Messages["remoteTimelineChanged"]);
       if (name === "remoteTasksChanged") tasksChanged.push((payload as Messages["remoteTasksChanged"]).peerId);
       messages.notify();
       if (name !== "remoteChanged") return;
@@ -108,7 +235,7 @@ export async function boot(
     startLog: () => {},
     importEnv: async () => {},
     appSupportDir: () => fspath.newAbs(dir),
-    remoteDir: () => ({ dir: fspath.newAbs(keyDir), unavailable: undefined }),
+    remoteDir: () => ({ dir: fspath.newAbs(keyDir), others: [], unavailable: undefined }),
     ghqRoot: async () => {
       throw new Error("ghq: not found");
     },
@@ -116,7 +243,7 @@ export async function boot(
     transport,
     checkVersion: async () => ({ warning: "" }),
   };
-  const c = await compose(host, sys);
+  const c = await compose(host, sys, operations);
   c.start();
   await c.refreshed;
   const status = async () => {
@@ -137,6 +264,8 @@ export async function boot(
     sent,
     changes: () => changes,
     tasksChanged,
+    timelineChanged,
+    payloads,
     messages,
     status,
     until: async (ok) => {

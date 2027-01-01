@@ -29,6 +29,7 @@ import type {
   PlanUsageView,
   PullRequestView,
   QuestionView,
+  RemoteTimelineView,
   RemoteView,
   RemoteWorkspaceView,
   RepoOptionView,
@@ -103,12 +104,12 @@ export function itemViews(items: readonly timeline.Item[]): ItemView[] {
   return items.map(itemView);
 }
 
-// itemView は項目を画面の形にする。その種類に無い項目は、空の値で埋める。
-function itemView(it: timeline.Item): ItemView {
-  const blank: ItemView = {
-    kind: it.kind,
+// blankItem は、どの項目も空の ItemView。
+function blankItem(kind: ItemView["kind"], at: Date): ItemView {
+  return {
+    kind,
     // UTC でミリ秒まで書く。画面は Date で読む
-    at: it.at.toISOString(),
+    at: at.toISOString(),
     role: "",
     text: "",
     from: "",
@@ -125,6 +126,11 @@ function itemView(it: timeline.Item): ItemView {
     rewritable: false,
     attachments: [],
   };
+}
+
+// itemView は項目を画面の形にする。その種類に無い項目は、空の値で埋める。
+function itemView(it: timeline.Item): ItemView {
+  const blank = blankItem(it.kind, it.at);
   switch (it.kind) {
     case "message":
       return {
@@ -304,7 +310,7 @@ export function remoteView(s: RemoteStatus): RemoteView {
   return {
     code: s.code ?? "",
     addresses: s.addresses.map(({ name, address }) => ({ name, address })),
-    peers: s.peers.map(({ fingerprint, name, number, address, connected, problem, canListTasks }) => ({
+    peers: s.peers.map(({ fingerprint, name, number, address, connected, problem, canListTasks, canReadTimeline }) => ({
       id: fingerprint,
       name,
       number,
@@ -312,6 +318,7 @@ export function remoteView(s: RemoteStatus): RemoteView {
       connected,
       problem: problem ?? null,
       canListTasks,
+      canReadTimeline,
     })),
     request: s.request === undefined ? null : { ...s.request },
     waitingNumber: s.waitingNumber ?? null,
@@ -336,4 +343,72 @@ export function remoteWorkspaceViews(ws: readonly remote.SharedWorkspace[]): Rem
       })),
     })),
   }));
+}
+
+// remoteTimelineView はつないだ相手の会話を画面向けにする。相手から届いた値なので、項目は 1 つずつ選んで詰める。
+export function remoteTimelineView(t: remote.SharedTimeline): RemoteTimelineView {
+  return { omitted: t.omitted, items: t.items.map(sharedItemView) };
+}
+
+function sharedItemView(it: remote.SharedItem): ItemView {
+  const blank = blankItem(it.kind, it.at);
+  switch (it.kind) {
+    case "message":
+      return {
+        ...blank,
+        role: it.role ?? "",
+        text: it.text,
+        from: it.from ?? "",
+        to: it.to ?? "",
+        // 手元の会話と同じ決め方にする
+        outgoing: timeline.isOutgoing({
+          kind: "message",
+          at: it.at,
+          role: it.role,
+          text: it.text,
+          rewritable: false,
+          ...(it.from !== undefined && { from: it.from }),
+        }),
+        failure: it.failure ?? "",
+        attachments: it.attachments.map((name) => ({ id: "", name, size: 0, image: false })),
+      };
+    case "work":
+      return {
+        ...blank,
+        // id は画面の一覧の key に使うので、並びの番号にする
+        tools: it.tools.map((t, i) => ({
+          id: String(i),
+          name: t.name,
+          label: t.label,
+          input: t.input,
+          output: t.output,
+          isError: t.isError,
+          done: t.done,
+          peer: t.peer,
+          text: t.text,
+        })),
+      };
+    case "permission":
+      return { ...blank, toolName: it.toolName, input: it.input, permission: it.status };
+    case "question":
+      return {
+        ...blank,
+        permission: it.status,
+        questions: it.questions.map((q) => ({
+          text: q.text,
+          header: q.header,
+          multiSelect: q.multiSelect,
+          options: q.options.map((o) => ({ label: o.label, description: o.description })),
+          answer: q.answer ?? "",
+        })),
+      };
+    case "error":
+      return { ...blank, text: it.text };
+    case "compacted":
+    case "cleared":
+    case "unsupported":
+      return blank;
+    default:
+      return it satisfies never;
+  }
 }

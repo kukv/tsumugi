@@ -124,6 +124,7 @@ function flows(open: () => Promise<Net>) {
         connected: true,
         problem: null,
         canListTasks: true,
+        canReadTimeline: false,
       })),
     );
     expect(asked.request?.number).toBe(remote.confirmationNumber(fingerprints[1]));
