@@ -10,7 +10,7 @@ import { devNull, homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { zstdDecompressSync } from "node:zlib";
-import { type GroupProcess, run, spawnGroup, withTimeout } from "../src/infra/proc/proc";
+import { type GroupProcess, mergeEnv, run, spawnGroup, withTimeout } from "../src/infra/proc/proc";
 
 type Json = Record<string, unknown>;
 type Tool = { readonly type: string; readonly name: string };
@@ -169,7 +169,7 @@ class App {
   #wake: () => void = () => {};
 
   constructor(args: readonly string[], cwd: string, env: Record<string, string>) {
-    this.#p = spawnGroup("codex", ["app-server", ...args], { cwd, env });
+    this.#p = spawnGroup("codex", ["app-server", ...args], { cwd, env: mergeEnv(env) });
     createInterface({ input: this.#p.stdout }).on("line", (line) => this.#read(line));
     createInterface({ input: this.#p.stderr }).on("line", (line) => log.push(`[stderr] ${line}`));
   }
