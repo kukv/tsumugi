@@ -67,6 +67,9 @@ describe("TestSettingsIgnoresLegacyTerminalCommand", () => {
   });
 });
 
+const savedSettings = (dir: string) =>
+  (JSON.parse(readFileSync(file(dir), "utf8")) as { settings: Record<string, unknown> }).settings;
+
 describe("AI の設定", () => {
   const def = settings.defaultAISettings;
   const file = (dir: string) => path.join(dir, "state.json");
@@ -87,7 +90,7 @@ describe("AI の設定", () => {
       .settings()
       .save(new settings.Settings({ locations: undefined, ai }));
     expect((await open(abs(dir)).settings().load()).ai).toEqual(ai);
-    expect(JSON.parse(readFileSync(file(dir), "utf8")).settings.ai).toEqual({
+    expect(savedSettings(dir).ai).toEqual({
       claude: { enabled: true, model: "sonnet", effort: "low" },
       openai: { enabled: true, model: "", effort: "" },
       lead: { ai: "claude", model: "opus", effort: "high" },
@@ -98,7 +101,7 @@ describe("AI の設定", () => {
     await open(abs(dir))
       .settings()
       .save(new settings.Settings({ locations: undefined }));
-    expect(Object.keys(JSON.parse(readFileSync(file(dir), "utf8")).settings)).toEqual(["repoRoots", "workspaceRoot"]);
+    expect(Object.keys(savedSettings(dir))).toEqual(["repoRoots", "workspaceRoot"]);
   });
 
   test("無い項目は初期値と読む", async () => {
