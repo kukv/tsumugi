@@ -273,6 +273,7 @@ describe("compose", () => {
     s.codex.failPrepare(new ConflictError("Codex にログインしていません"));
     composed = await compose(fakeHost().host, s.sys);
     const { handlers } = composed;
+    await composed.refreshed;
     expect(await handlers.warnings(undefined)).toEqual({
       ok: true,
       value: ["いまの状態ではできません: Codex にログインしていません"],
@@ -282,6 +283,22 @@ describe("compose", () => {
     expect(await handlers.saveAISettings({ input: { ...got.value.ai, threshold: 50 } })).toEqual({
       ok: true,
       value: undefined,
+    });
+  });
+
+  test("Claude の警告は Codex の確かめを待たずに返し、Codex の分は分かったときに足す", async () => {
+    withAI(true, true);
+    const s = fakeSystem({ checkVersion: async () => ({ warning: "claude の警告" }) });
+    const { promise, reject } = Promise.withResolvers<never>();
+    spyOn(s.codex, "catalog").mockImplementation(() => promise);
+    composed = await compose(fakeHost().host, s.sys);
+    const { handlers, refreshed } = composed;
+    expect(await handlers.warnings(undefined)).toEqual({ ok: true, value: ["claude の警告"] });
+    reject(new ConflictError("Codex にログインしていません"));
+    await refreshed;
+    expect(await handlers.warnings(undefined)).toEqual({
+      ok: true,
+      value: ["claude の警告", "いまの状態ではできません: Codex にログインしていません"],
     });
   });
 

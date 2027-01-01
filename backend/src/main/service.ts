@@ -80,7 +80,8 @@ import {
 } from "./views";
 
 // Deps はサービスが使うユースケース。
-// warnings は起動時に集めた警告(画面の帯に出す)。list は集めた警告、ready は版の確かめが終わると解決する(reject しない)。
+// warnings は起動時に集めた警告(画面の帯に出す)。list は集めた警告、ready は claude の版の確かめが終わると解決する(reject しない)。
+// Codex が使えない理由は、ready のあとに list に足すことがある。
 // 版の確かめは窓を出したあとまで続くので、list にはそのあいだも足される。
 // countRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan の count)。
 // suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ undefined)。
@@ -152,7 +153,7 @@ export class Service {
   }
 
   // warnings は起動時に集めた警告を返す(写しを返すので、受け取った側が変えても元は変わらない)。
-  // 画面は 1 回しか取りにこないので、版の確かめが終わるのを待ってから返す。
+  // claude の版の確かめが終わるのを待ってから返す。Codex の確かめは待たない(画面が、起動のあとしばらく取り直す)。
   async warnings(): Promise<string[]> {
     await this.d.warnings.ready;
     return [...this.d.warnings.list];

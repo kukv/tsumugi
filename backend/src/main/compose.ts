@@ -350,15 +350,21 @@ export async function compose(
   installPlugin(warnings, pluginDirs.claude, support.join("claude-plugin.manifest.json"));
   // 答えない CLI を待って窓が遅れないよう、確かめは待たない(reject しない。終え方も待たない)
   const ais = await enabledAIs(store.settings());
-  // Codex は、使えない理由を警告の欄に出す
+  const checked = checkWarnings(sys, warnings, ais.includes("claude"));
+  // Codex が使えない理由は、分かったときに足す。ほかの警告を遅らせないよう、checked では待たない(画面が取り直して出す)
   const codex = ais.includes("openai") ? checker.check("openai") : Promise.resolve();
-  const checked = checkWarnings(sys, warnings, ais.includes("claude"), codex);
+  const codexChecked = Promise.allSettled([codex, checked]).then(([r]) => {
+    if (r.status === "fulfilled") return;
+    const warning = errorText(r.reason);
+    console.warn(warning);
+    warnings.push(warning);
+  });
   // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく。
   // 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)
   const claude = ais.includes("claude") ? checker.check("claude") : Promise.resolve();
   const refreshed = Promise.all([
     claude.catch((e: unknown) => console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) })),
-    checked,
+    codexChecked,
     sweepLeftovers(guardDir, new Date()),
   ]).then(() => {});
 
@@ -503,21 +509,14 @@ async function enabledAIs(r: SettingsReader): Promise<readonly model.AI[]> {
   }
 }
 
-// checkWarnings は claude がオンなら版を確かめ、codex(Codex の確かめ)の結果も待って、問題を warnings に足してから、
-// 集めた警告をログに残す。reject しない。
-async function checkWarnings(sys: System, warnings: string[], claude: boolean, codex: Promise<void>): Promise<void> {
-  const codexWarning = codex.then(
-    () => "",
-    (e: unknown) => errorText(e),
-  );
+// checkWarnings は claude がオンなら版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
+async function checkWarnings(sys: System, warnings: string[], claude: boolean): Promise<void> {
   try {
     const { warning } = claude ? await sys.checkVersion(withTimeout(undefined, versionTimeoutMs)) : { warning: "" };
     if (warning !== "") warnings.push(warning);
   } catch (e) {
     warnings.push(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${errorText(e)}`);
   }
-  const w = await codexWarning;
-  if (w !== "") warnings.push(w);
   for (const w of warnings) console.warn(w);
 }
 
