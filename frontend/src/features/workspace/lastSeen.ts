@@ -31,7 +31,8 @@ export function parseLastSeen(raw: string | null): LastSeen {
 }
 
 // タスクを開いたときに会話する相手。リードがいればリード、いなければ先頭のエージェント
-export function leadOf(task: TaskView): AgentView | null {
+// 相手の PC のタスクにも使う
+export function leadOf<A extends Pick<AgentView, "role">>(task: { agents: A[] }): A | null {
   return task.agents.find((a) => a.role === "lead") ?? task.agents[0] ?? null;
 }
 

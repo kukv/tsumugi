@@ -9,6 +9,7 @@ import { RemoteTasks } from "./RemoteTasks";
 const meta: Meta<typeof RemoteTasks> = {
   title: "features/RemoteTasks",
   component: RemoteTasks,
+  args: { selected: null, onOpen: () => {} },
   decorators: [
     (Story) => (
       <ul className="m-0 flex w-[260px] list-none flex-col gap-px px-2 py-0.5">
@@ -27,7 +28,7 @@ const onePeer = async () => ({ ...sampleRemote, peers: [{ ...peer, name: "WIN-PC
 const task = (title: string, status: AgentStatus | "unknown") => ({
   id: title,
   title,
-  agents: [{ id: title, role: "agent" as const, status, closed: false }],
+  agents: [{ id: title, role: "agent" as const, status, closed: false, name: "", title: "" }],
 });
 
 const list: RemoteWorkspaceView[] = [
@@ -72,3 +73,28 @@ export const 相手の版では使えない: Story = {
     }),
   ],
 };
+
+// リードのいるタスク。選ぶと、エージェントの行が下に並ぶ
+const team: RemoteWorkspaceView[] = [
+  {
+    title: "仕事用",
+    tasks: [
+      {
+        id: "team",
+        title: "在庫の集計",
+        agents: [
+          { id: "lead", role: "lead", status: "working", closed: false, name: "lead", title: "lead" },
+          { id: "api", role: "agent", status: "waiting", closed: false, name: "shop-api", title: "API" },
+          { id: "web", role: "agent", status: "idle", closed: false, name: "shop-web", title: "shop-web" },
+          { id: "old", role: "agent", status: "stopped", closed: true, name: "shop-old", title: "shop-old" },
+        ],
+      },
+    ],
+  },
+];
+const selected = { peerId: peer.id, peerName: "WIN-PC", taskId: "team", agentId: "lead" };
+const withTeam = [withApi({ remoteStatus: onePeer, remoteTasks: async () => team })];
+
+export const 選んでいる: Story = { args: { selected }, decorators: withTeam };
+
+export const エージェントの行: Story = { args: { selected: { ...selected, agentId: "api" } }, decorators: withTeam };

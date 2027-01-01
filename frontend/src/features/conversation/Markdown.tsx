@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -66,6 +66,44 @@ const components: Components = {
     <input type={type} checked={checked} disabled aria-label={checked ? "完了" : "未完了"} />
   ),
 };
+
+// 図を描かないときは、言語を渡さず、どのコードブロックもコードのまま出す
+const withoutDiagrams: Components = {
+  ...components,
+  pre: ({ node, children }) => {
+    const code = node?.children[0];
+    if (code?.type !== "element") return <pre>{children}</pre>;
+    const text = code.children.map((c) => (c.type === "text" ? c.value : "")).join("");
+    return (
+      <CodeBlock text={text.replace(/\n$/, "")} language="">
+        {children}
+      </CodeBlock>
+    );
+  },
+};
+
+type Node = { type: string; align?: unknown; children?: Node[] };
+
+// 欄の足りない行がある表では、足りない分を空の欄で埋めない(列の寄せを外すと、ある欄だけが出る)
+function keepShortRows() {
+  const visit = (node: Node) => {
+    const rows = node.children ?? [];
+    const columns = rows[0]?.children?.length ?? 0;
+    if (node.type === "table" && rows.some((row) => (row.children?.length ?? 0) < columns)) node.align = undefined;
+    rows.forEach(visit);
+  };
+  return visit;
+}
+
+// つないだ相手の会話の文を整える。図にはしない。部品でなく関数なので、呼んだ側が結果を持っておける
+export function formatPeerMarkdown(source: string): ReactElement {
+  return ReactMarkdown({
+    remarkPlugins: [remarkGfm, remarkBreaks, keepShortRows],
+    urlTransform,
+    components: withoutDiagrams,
+    children: source,
+  });
+}
 
 export function Markdown({ source, className }: { source: string; className?: string }) {
   return (

@@ -9,7 +9,7 @@ import { queryKeys } from "./queryKeys";
 const coalesceMs = 150;
 
 // イベントごとに無効にするクエリのキー。バックエンドの変更で古くなるクエリを足したらここにも足す
-function keysFor(e: Exclude<AgentEvent, { type: "open" | "remoteTasks" }>): string[][] {
+function keysFor(e: Exclude<AgentEvent, { type: "open" | "remoteTasks" | "remoteTimeline" }>): string[][] {
   switch (e.type) {
     case "event":
       // 差分と PR はターンの中で変わるので、行ごとではなくターンの終わりに取り直す
@@ -61,20 +61,24 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   useEffect(() => {
     // キーごとに、最初のイベントから coalesceMs 後に 1 回だけ無効にする
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    // 相手の一覧は遅い回線で届くので、進行中の取得は捨てない。変わる前の中身かもしれないので、終わってから取り直す。
+    // 相手の一覧と会話は遅い回線で届くので、進行中の取得は捨てない。変わる前の中身かもしれないので、終わってから取り直す。
     // 待っている間の知らせは、その 1 回にまとめる
     const waiting = new Set<string>();
-    const refetchInTurn = async (peerId: string) => {
-      if (waiting.has(peerId)) return;
-      waiting.add(peerId);
-      const queryKey = queryKeys.remoteTasks(peerId);
+    const refetchInTurn = async (queryKey: string[]) => {
+      const id = JSON.stringify(queryKey);
+      if (waiting.has(id)) return;
+      waiting.add(id);
       await fetched(queryClient, queryKey);
-      waiting.delete(peerId);
+      waiting.delete(id);
       await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
     };
     const off = events((e) => {
       if (e.type === "remoteTasks") {
-        void refetchInTurn(e.peerId);
+        void refetchInTurn(queryKeys.remoteTasks(e.peerId));
+        return;
+      }
+      if (e.type === "remoteTimeline") {
+        void refetchInTurn(queryKeys.remoteTimelinesOf(e.peerId, e.agentId));
         return;
       }
       if (e.type === "open") {

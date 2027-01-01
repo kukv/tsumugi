@@ -51,7 +51,7 @@ export const repoMarker = "repodir-marker";
 export const title = (label: string) => `秘密の表示名-${label}`;
 export const wsTitle = (label: string) => `秘密の作業場-${label}`;
 
-// 相手に渡さないエージェントの名前と表示名
+// エージェントの名前と表示名
 export const agentName = (label: string) => `agentname-marker-${label}`;
 export const agentTitle = (label: string) => `秘密のエージェント表示名-${label}`;
 

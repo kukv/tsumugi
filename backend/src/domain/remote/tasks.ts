@@ -1,7 +1,6 @@
 // つないだ相手に渡すタスクの一覧。
 // パス、リポ、ブランチ、モデル、セッション、アーカイブしたタスクは渡さないので、項目は 1 つずつ選んで詰める。
 // 集約を丸ごと写してから消す作りや spread は、項目が増えたときに漏れるので使わない。
-// エージェントの名前と表示名は、名前がリポのフォルダ名から付くので渡さない。
 import type * as agent from "../agent/agent";
 import { ConflictError, ValidationError } from "../errors";
 import type * as task from "../task/task";
@@ -21,6 +20,9 @@ export type SharedAgent = {
   // unknown は、この版の知らない状態
   readonly status: agent.Status | "unknown";
   readonly closed: boolean;
+  // 名前と表示名は、渡さない版の相手から届いた一覧には無い
+  readonly name?: string;
+  readonly title?: string;
 };
 
 export type SharedTask = {
@@ -45,6 +47,8 @@ export function shareTasks(
     role: a.role,
     status: status(a.id),
     closed: a.role === "agent" && a.closed,
+    name: a.name.toString(),
+    title: a.displayName(),
   });
   return workspaces.map((w) => ({
     title: workspace.displayName(w),
@@ -92,7 +96,7 @@ function parseTask(value: unknown): SharedTask {
 }
 
 function parseAgent(value: unknown): SharedAgent {
-  const { id, role, status, closed = false } = record(value);
+  const { id, role, status, closed = false, name, title } = record(value);
   if (typeof closed !== "boolean") throw malformed();
   return {
     id: sharedID(id),
@@ -100,6 +104,8 @@ function parseAgent(value: unknown): SharedAgent {
     role: string(role) === "lead" ? "lead" : "agent",
     status: parseStatus(string(status)),
     closed,
+    ...(name === undefined ? {} : { name: label(name) }),
+    ...(title === undefined ? {} : { title: label(title) }),
   };
 }
 

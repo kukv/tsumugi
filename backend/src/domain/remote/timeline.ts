@@ -22,6 +22,9 @@ const maxQuestionLength = 50_000;
 const maxSummaryLength = 200;
 const maxPermissionInputLength = 2_000;
 
+// コマンドや選択肢を、別のものに見せられないようにする。
+const disguising = /(?![\n\t])[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
 const textMark = "…（以下略）";
 const summaryMark = "…";
 
@@ -251,7 +254,10 @@ export function parseTimeline(text: string): SharedTimeline {
   }
   const { omitted, items } = record(value);
   if (typeof omitted !== "number" || !Number.isSafeInteger(omitted) || omitted < 0) throw malformed();
-  return { omitted, items: list(items, maxItems).map(parseItem) };
+  const parsed = list(items, maxItems).map(parseItem);
+  // 渡す側は、1 項目だけなら合計を見ない
+  if (parsed.length > 1 && parsed.reduce((n, item) => n + textLength(item), 0) > maxTotalLength) throw malformed();
+  return { omitted, items: parsed };
 }
 
 function parseItem(value: unknown): SharedItem {
@@ -373,11 +379,11 @@ function time(v: unknown): Date {
   return at;
 }
 
-// 本文は変えずに、長さだけを確かめる。
+// 長さは届いたままで確かめる。
 function body(v: unknown, max = maxTextLength, mark = textMark): string {
   const s = string(v);
   if (cutEnd(s, max + [...mark].length) < s.length) throw malformed();
-  return s;
+  return s.replace(disguising, "");
 }
 
 function receivedName(v: unknown): string {

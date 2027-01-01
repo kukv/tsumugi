@@ -481,7 +481,7 @@ describe("OpenUrl", () => {
     expect(e.opened).toEqual(["https://github.com/kukv/a%20b"]);
   });
 
-  test("開けなければ、入力の誤りでないエラーを投げる", async () => {
+  test("開けなければ、URL を含まず、入力の誤りでもないエラーを投げる", async () => {
     const { deps } = newEnv([], [], []);
     const s = new Service({ ...deps, openExternal: () => false });
     const err = await s.openUrl("https://github.com/").then(
@@ -490,7 +490,7 @@ describe("OpenUrl", () => {
     );
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(ValidationError);
-    expect((err as Error).message).toBe('URL "https://github.com/" を開けませんでした');
+    expect((err as Error).message).toBe("URL を開けませんでした");
   });
 
   for (const url of ["file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "github.com", ""]) {

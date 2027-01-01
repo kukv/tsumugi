@@ -337,7 +337,7 @@ export type ContextUsageView = {
 
 // RemoteWorkspaceView はつないだ相手の PC のワークスペースと、その中のアーカイブしていないタスク。
 // id はどれも相手の PC での ID で、手元のタスクやエージェントの ID と混ぜない。
-// status の unknown は、この版の知らない状態。
+// status の unknown は、この版の知らない状態。name と title は、渡さない版の相手なら ""。
 export type RemoteWorkspaceView = {
   title: string;
   tasks: RemoteTaskView[];
@@ -354,6 +354,8 @@ export type RemoteAgentView = {
   role: AgentRole;
   status: AgentStatus | "unknown";
   closed: boolean;
+  name: string;
+  title: string;
 };
 
 // 別の PC の tsumugi とつなぐ機能の状態。code はいま有効な接続コードで、無ければ "" と addresses は 0 件。

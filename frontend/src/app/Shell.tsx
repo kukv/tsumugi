@@ -5,6 +5,7 @@ import { ConversationHeader } from "../features/conversation/ConversationHeader"
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
+import { OpenedRemoteConversation, OpenedRemoteHeader } from "../features/remote/OpenedRemote";
 import { useRemoteRequest } from "../features/remote/useRemote";
 import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
@@ -38,7 +39,7 @@ import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 export function Shell() {
   const { platform } = useApp();
   const viewing = useViewing();
-  const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
+  const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace, remoteTarget } = viewing;
   // 読み込み中と読めないときは、オフと同じに扱う
   const remote = useSettings().data?.remote ?? false;
   const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace, remote);
@@ -56,7 +57,7 @@ export function Shell() {
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
-  const panelShown = task !== null && (panelChoice ?? true);
+  const panelShown = !remoteTarget && task !== null && (panelChoice ?? true);
 
   const toggleSidebar = useCallback(() => {
     // サイドバーの中か、閉じているあいだだけ上端にあるワークスペースのボタンにフォーカスがあれば、消える前に開閉のボタンへ移す
@@ -126,7 +127,10 @@ export function Shell() {
   );
 
   let body;
-  if (tree.isPending) {
+  if (remoteTarget) {
+    // 手元のツリーの状態によらず出す
+    body = <OpenedRemoteConversation target={remoteTarget} onLeave={viewing.leaveRemote} />;
+  } else if (tree.isPending) {
     body = (
       <Center>
         <Spinner />
@@ -232,8 +236,11 @@ export function Shell() {
             workspace={workspace}
             ready={!!tree.data}
             switcher={switcher}
-            selectedTaskId={task?.id ?? null}
-            selectedAgentId={agent?.id ?? null}
+            // 選んだ印は、手元と相手の両方には付けない
+            selectedTaskId={remoteTarget ? null : (task?.id ?? null)}
+            selectedAgentId={remoteTarget ? null : (agent?.id ?? null)}
+            selectedRemote={remoteTarget}
+            onSelectRemote={viewing.openRemote}
             doneTaskIds={viewing.doneTaskIds}
             onSelect={openAgent}
             onSettings={() => openDialog({ kind: "settings" })}
@@ -253,22 +260,27 @@ export function Shell() {
             style={{ ...drag, paddingLeft: sidebarShown ? 20 : lead + 136 }}
             className={cx("flex h-11 shrink-0 items-center border-b border-line", panelShown ? "pr-2" : "pr-11")}
           >
-            {task && agent && (
-              <ConversationHeader
-                task={task}
-                agent={agent}
-                renaming={task.id === viewing.renamingTaskId}
-                onRenameEnd={viewing.endRename}
-                composerRef={composerRef}
-                {...taskActions}
-              />
+            {remoteTarget ? (
+              <OpenedRemoteHeader target={remoteTarget} />
+            ) : (
+              task &&
+              agent && (
+                <ConversationHeader
+                  task={task}
+                  agent={agent}
+                  renaming={task.id === viewing.renamingTaskId}
+                  onRenameEnd={viewing.endRename}
+                  composerRef={composerRef}
+                  {...taskActions}
+                />
+              )
             )}
           </div>
           <WarningBanner />
           {body}
         </main>
         {panelShown && <SidePanel task={task} agent={agent} onOpen={(a) => openAgent(task, a)} />}
-        {task && (
+        {task && !remoteTarget && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton
               icon={PanelRight}
