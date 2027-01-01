@@ -305,7 +305,7 @@ export class FakeCatalog implements Catalog {
   }
 
   async send(_: agent.ID, m: Incoming): Promise<Received> {
-    m.admit();
+    m.admit("record");
     return { kind: "accepted" };
   }
 

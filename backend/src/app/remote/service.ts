@@ -11,6 +11,7 @@ import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
 import { Backoff } from "./backoff";
 import type { Catalog } from "./catalog";
+import { Claim } from "./claim";
 import { Exchange, notConnected, type Sending } from "./exchange";
 import { Inbox, Refused } from "./inbox";
 import { Keeper } from "./keeper";
@@ -501,38 +502,57 @@ export class Service implements RemoteSwitch {
     // 画面に出る文と、エージェントに渡る文を同じにする
     const text = remote.stripDisguising(s.text);
     if (trimSpace(text) === "") throw new Refused("failed");
-    // 記録の直前にも呼ばれるので、同期で確かめる
-    const admit = () => {
+    const elapsed = () => this.d.now().getTime() - s.receivedAt.getTime();
+    const claim = new Claim();
+    // 起動の前と記録の直前に呼ばれるので、同期で確かめる
+    const admit = (stage: "start" | "record") => {
       // 閉じた接続には、理由を返さない(Exchange が何も送らない)
       if (s.closed()) throw new Refused("failed");
       this.requireSendAllowed(fingerprint);
-      if (this.d.now().getTime() - s.receivedAt.getTime() > sendDeadlineMs) throw new Refused("busy");
+      // スリープなどで打ち切りの時計が遅れるので、時刻でも打ち切る
+      if (elapsed() > sendDeadlineMs) claim.expire();
+      // 記録してよいことを取るのは、ほかの確かめを全部通ったあと
+      if (stage === "record" ? !claim.admit() : claim.expired) throw new Refused("busy");
     };
     const target = async () => remote.openAgent(await this.d.catalog.tasks(), s.agent);
+    // 打ち切ったあとも裏で続くので、失敗はここで受けて、理由を区分に直す
+    const received = async () => {
+      try {
+        return await this.inbox.accept(
+          fingerprint,
+          s.sendId,
+          async () => {
+            const id = await target();
+            if (id === undefined) throw new Refused("not_found");
+            // 相手がその場で名乗った名前ではなく、覚えた名前を添える
+            const peer = this.known(fingerprint);
+            if (peer === undefined) throw new Refused("denied");
+            return this.d.catalog.send(id, { text, via: remote.cleanName(peer.name), admit });
+          },
+          (messageID) =>
+            claim.reread(async () => {
+              const id = await target();
+              if (id === undefined) throw new Refused("not_found");
+              return this.d.catalog.hasMessage(id, messageID);
+            }),
+        );
+      } catch (e) {
+        if (e instanceof Refused) throw e;
+        console.warn("相手の PC からの送信を受け付けられません", { err: e instanceof Error ? e.name : typeof e });
+        if (e instanceof ConflictError) throw new Refused("unavailable");
+        throw new Refused(e instanceof NotFoundError ? "not_found" : "failed");
+      }
+    };
+    // 起動が終わらなくても、この接続の次の頼みに答えられるように、返事は打ち切る。裏の処理は止めない
+    let cancel = () => {};
+    const deadline = new Promise<"busy" | "uncertain">((resolve) => {
+      cancel = this.d.after(Math.max(0, sendDeadlineMs - elapsed()), () => resolve(claim.expire()));
+    });
     let outcome: "accepted" | "busy" | "uncertain";
     try {
-      outcome = await this.inbox.accept(
-        fingerprint,
-        s.sendId,
-        async () => {
-          const id = await target();
-          if (id === undefined) throw new Refused("not_found");
-          // 相手がその場で名乗った名前ではなく、覚えた名前を添える
-          const peer = this.known(fingerprint);
-          if (peer === undefined) throw new Refused("denied");
-          return this.d.catalog.send(id, { text, via: remote.cleanName(peer.name), admit });
-        },
-        async (messageID) => {
-          const id = await target();
-          if (id === undefined) throw new Refused("not_found");
-          return this.d.catalog.hasMessage(id, messageID);
-        },
-      );
-    } catch (e) {
-      if (e instanceof Refused) throw e;
-      console.warn("相手の PC からの送信を受け付けられません", { err: e instanceof Error ? e.name : typeof e });
-      if (e instanceof ConflictError) throw new Refused("unavailable");
-      throw new Refused(e instanceof NotFoundError ? "not_found" : "failed");
+      outcome = await Promise.race([received(), deadline]);
+    } finally {
+      cancel();
     }
     if (outcome !== "accepted") throw new Refused(outcome);
   }

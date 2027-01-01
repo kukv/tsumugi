@@ -252,7 +252,8 @@ describe("起動を待つ間に受け付けなくなる", () => {
     const e = await setup();
     const release = e.env.cli.holdStart();
     const sending = await e.post();
-    await clock.advance(20_000);
+    // 打ち切りの時計より admit が先に来る順
+    clock.jump(20_000);
     release();
     await settle();
     expect(sending.answer()).toBe("accepted");
@@ -426,5 +427,339 @@ describe("記録の前後の失敗", () => {
 
     expect(await e.send()).toBe(answer);
     expect(await e.messages()).toHaveLength(2);
+  });
+});
+
+// fn を、返した open が呼ばれるまで始めない。open に渡したものは、fn の代わりに流す
+function gated<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+  const gate = Promise.withResolvers<((...args: A) => Promise<R>) | undefined>();
+  const state = { waiting: 0 };
+  const held = async (...args: A): Promise<R> => {
+    state.waiting++;
+    const instead = await gate.promise;
+    return (instead ?? fn)(...args);
+  };
+  return { held, state, open: (instead?: (...args: A) => Promise<R>) => gate.resolve(instead) };
+}
+
+describe("返事は 20 秒で打ち切る", () => {
+  // 起動を止めた状態で 1 通送り、打ち切られるまで進める
+  async function timedOut() {
+    const e = await setup();
+    const release = e.env.cli.holdStart();
+    const sending = await e.post();
+    await clock.advance(20_000);
+    return { e, release, sending };
+  }
+
+  test("起動が終わらなくても busy を返し、同じ接続の一覧と会話の取り直しが通る", async () => {
+    const e = await setup();
+    const release = e.env.cli.holdStart();
+    const sending = await e.post();
+    const theirs = e.b.service.status().peers[0]?.fingerprint;
+    if (theirs === undefined) throw new Error("相手がいない");
+    const got: string[] = [];
+    void e.b.service.tasks(theirs).then(() => got.push("一覧"));
+    void e.b.service.timeline(theirs, e.env.id.toString()).then(() => got.push("会話"));
+
+    await clock.advance(19_999);
+    expect(sending.answer()).toBeUndefined();
+    expect(got).toEqual([]);
+    await clock.advance(1);
+    expect(sending.answer()).toBe("busy");
+    await clock.advance(2_000);
+    expect(got.sort()).toEqual(["一覧", "会話"].sort());
+    release();
+    await settle();
+  });
+
+  test("あとで起動が終わっても記録せず、停止中に戻し、同じ ID で送り直せる", async () => {
+    const { e, release } = await timedOut();
+    release();
+    await settle();
+    expect(await e.messages()).toEqual([]);
+    expect(e.delivered()).toEqual([]);
+    expect(e.env.cli.processes()[0]?.stops()).toBe(1);
+    expect(e.env.m.status(e.env.id)).toBe("stopped");
+
+    expect(await e.send()).toBe("accepted");
+    expect(await e.messages()).toHaveLength(1);
+  });
+
+  test.each<[string, (e: Setup) => () => void]>([
+    [
+      "タスクの読み取り",
+      (e) => {
+        const find = e.env.store.findByAgent.bind(e.env.store);
+        const g = gated(find);
+        e.env.store.findByAgent = g.held;
+        return () => {
+          e.env.store.findByAgent = find;
+          g.open();
+        };
+      },
+    ],
+    [
+      "手元の送信の順番",
+      (e) => {
+        const release = e.env.cli.holdStart();
+        void e.env.m.send(e.env.id, "手元の文", []);
+        return release;
+      },
+    ],
+  ])("%sを待っていても busy で打ち切り、あとから記録しない", async (_, hold) => {
+    const e = await setup();
+    const release = hold(e);
+    await settle();
+    const sending = await e.post();
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("busy");
+    release();
+    await settle();
+    expect((await e.messages()).map((m) => m.text)).not.toContain(text);
+    expect(e.delivered()).not.toContain(text);
+  });
+
+  test("打ち切りの時計が遅れていても、20 秒を過ぎた文は記録せず busy", async () => {
+    const e = await setup();
+    const release = e.env.cli.holdStart();
+    const sending = await e.post();
+    clock.jump(20_001);
+    release();
+    await settle();
+    expect(sending.answer()).toBe("busy");
+    expect(await e.messages()).toEqual([]);
+  });
+
+  test("admit と同じ時刻でも、admit が先なら busy と答えない", async () => {
+    const e = await setup();
+    const release = e.env.cli.holdStart();
+    const append = e.env.tl.holdAppend((ev) => ev.kind === "message");
+    const sending = await e.post();
+    clock.jump(20_000);
+    release();
+    await settle();
+    await clock.advance(0);
+    expect(sending.answer()).toBe("uncertain");
+    append();
+    await settle();
+    expect(await e.messages()).toHaveLength(1);
+  });
+
+  type Outcome = "受け付けた" | "記録にある" | "記録に無い" | "未確認";
+
+  test.each<[Outcome, string, number]>([
+    ["受け付けた", "accepted", 1],
+    ["記録にある", "uncertain", 1],
+    ["記録に無い", "accepted", 1],
+    ["未確認", "uncertain", 1],
+  ])("記録の保存中に打ち切ると uncertain。裏が「%s」で終わったあとの同じ ID は %s", async (outcome, again, count) => {
+    const e = await setup();
+    const append = e.env.tl.append.bind(e.env.tl);
+    const g = gated(append);
+    e.env.tl.append = (id, ev) => (ev.kind === "message" ? g.held(id, ev) : append(id, ev));
+    const sending = await e.post();
+    expect(g.state.waiting).toBe(1);
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("uncertain");
+    // 処理中の同じ ID
+    expect(await e.send()).toBe("busy");
+
+    e.env.tl.append = append;
+    const fail = new Error(`書けません ${text}`);
+    if (outcome === "未確認") e.env.tl.failList(new Error(`読めません ${text}`));
+    g.open(
+      outcome === "受け付けた"
+        ? undefined
+        : async (id, ev) => {
+            if (outcome === "記録にある") await append(id, ev);
+            throw fail;
+          },
+    );
+    await settle();
+    // 未確認は、読めるようになったあと、行が残っていた場合にする
+    if (outcome === "未確認") {
+      e.env.tl.failList(undefined);
+      await append(e.env.id, {
+        kind: "message",
+        at: clock.now(),
+        role: "user",
+        text,
+        messageID: "m1",
+        via: peerName,
+      });
+    }
+    expect(await e.send()).toBe(again);
+    expect(await e.messages()).toHaveLength(count);
+  });
+
+  test.each([
+    ["受け付けた", "accepted"],
+    ["記録にある", "uncertain"],
+  ] as const)(
+    "エージェントに渡す途中で打ち切ると uncertain。裏が「%s」で終わったあとの同じ ID は %s",
+    async (outcome, again) => {
+      const e = await setup();
+      expect(await e.send("s0")).toBe("accepted");
+      const p = e.env.cli.processes()[0];
+      if (p === undefined) throw new Error("プロセスが無い");
+      const sendUser = p.sendUser.bind(p);
+      const g = gated(sendUser);
+      p.sendUser = g.held;
+      const sending = await e.post("s1");
+      expect(g.state.waiting).toBe(1);
+      await clock.advance(20_000);
+      expect(sending.answer()).toBe("uncertain");
+
+      p.sendUser = sendUser;
+      g.open(
+        outcome === "受け付けた"
+          ? undefined
+          : async () => {
+              throw new Error(`送れません ${text}`);
+            },
+      );
+      await settle();
+      expect(await e.send("s1")).toBe(again);
+      expect(await e.messages()).toHaveLength(2);
+    },
+  );
+
+  // 読み直せず未確認になった ID を作る
+  async function unconfirmed() {
+    const e = await setup();
+    // 起動でも記録を読むので、先に起動しておく
+    expect(await e.send("s0")).toBe("accepted");
+    e.env.tl.failAppend(new Error("書けません"));
+    e.env.tl.failList(new Error("読めません"));
+    expect(await e.send()).toBe("uncertain");
+    e.env.tl.failAppend(undefined);
+    e.env.tl.failList(undefined);
+    return e;
+  }
+
+  test("未確認の ID の読み直しを待つ間に打ち切ると uncertain。記録に無くても、あとから記録しない", async () => {
+    const e = await unconfirmed();
+    const list = e.env.tl.list.bind(e.env.tl);
+    const g = gated(list);
+    e.env.tl.list = g.held;
+    const sending = await e.post();
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("uncertain");
+
+    e.env.tl.list = list;
+    g.open();
+    await settle();
+    expect(await e.messages()).toHaveLength(1);
+    expect(await e.send()).toBe("accepted");
+    expect(await e.messages()).toHaveLength(2);
+  });
+
+  test("読み直せないまま打ち切ったあとも、未確認の覚えは残る", async () => {
+    const e = await unconfirmed();
+    const list = e.env.tl.list.bind(e.env.tl);
+    const g = gated(list);
+    e.env.tl.list = g.held;
+    const sending = await e.post();
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("uncertain");
+
+    e.env.tl.list = list;
+    g.open(async () => {
+      throw new Error("読めません");
+    });
+    await settle();
+    // 覚えが残っていれば、許可が無くても denied ではなく読み直す
+    await e.a.service.setSend(e.peer, false);
+    e.env.tl.failList(new Error("読めません"));
+    expect(await e.send()).toBe("uncertain");
+  });
+
+  test("未確認の ID が記録に無いと分かったあとで打ち切ると busy", async () => {
+    const e = await unconfirmed();
+    const release = e.env.box.holdList();
+    const sending = await e.post();
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("busy");
+    release();
+    await settle();
+    expect(await e.messages()).toHaveLength(1);
+  });
+
+  test("起動が終わらない間、その相手の次の送信は、つなぎ直しても busy。ほかの相手の送信は通る", async () => {
+    const e = await setup();
+    const c = pc("c", "別の相手", new FakeCatalog());
+    await e.a.service.issueCode();
+    const joining = c.service.connect(e.a.address, remote.parseCode(e.a.service.status().code ?? ""));
+    joining.catch(() => {});
+    await settle();
+    await e.a.service.approve(e.a.service.status().request?.id ?? "");
+    await joining;
+    await settle();
+    const other = net.links.at(-1);
+    const otherPeer = e.a.service.status().peers.find((p) => p.fingerprint !== e.peer)?.fingerprint;
+    if (other === undefined || otherPeer === undefined) throw new Error("ほかの相手がいない");
+    await e.a.service.setSend(otherPeer, true);
+    const b = net.links.at(-2);
+    if (b === undefined) throw new Error("接続が無い");
+    const request = (agentID: string, sendId: string) =>
+      JSON.stringify({ type: "request", id: 500, operation: "send", agent: agentID, text, sendId });
+
+    // 宛先の起動だけを止める
+    const start = e.env.cli.start.bind(e.env.cli);
+    const g = gated(start);
+    e.env.cli.start = g.held;
+    b.dialed.send(request(e.env.id.toString(), "s1"));
+    await clock.advance(20_000);
+    e.env.cli.start = start;
+
+    const lead = (await e.env.store.findByAgent(e.env.id)).lead?.id.toString() ?? "";
+    other.dialed.send(request(lead, "s1"));
+    await clock.advance(500);
+    expect(other.accepted.sent.map((line) => JSON.parse(line) as unknown)).toContainEqual({
+      type: "response",
+      id: 500,
+      body: "{}",
+      last: true,
+    });
+
+    b.dialed.close();
+    await clock.advance(5_000);
+    expect(await e.send("s1")).toBe("busy");
+    expect(await e.send("s2")).toBe("busy");
+    g.open();
+    await settle();
+  });
+
+  test.each<[string, (e: Setup) => Promise<void>]>([
+    ["取り消し", (e) => e.a.service.revoke(e.peer)],
+    ["オフ", async (e) => e.a.service.stop()],
+    ["鍵の再作成", (e) => e.a.service.renewKey()],
+    ["アプリの終了", async (e) => e.a.service.close()],
+  ])("起動が終わらないままでも、%sができる", async (_, act) => {
+    const { e, release } = await timedOut();
+    await act(e);
+    await e.a.service.settled();
+    release();
+    await settle();
+    expect(await e.messages()).toEqual([]);
+  });
+
+  test("打ち切ったあとに起動が失敗しても受け止め、ログは種類だけ", async () => {
+    const { e, release } = await timedOut();
+    e.env.cli.failStart(new TypeError(`起動できません ${text} ${peerName}`));
+    release();
+    await settle();
+    expect(logs.flatMap((l) => l.mock.calls)).toContainEqual([expect.any(String), { err: "TypeError" }]);
+    e.env.cli.failStart(undefined);
+    expect(await e.send()).toBe("accepted");
+  });
+
+  test("処理が先に終われば、打ち切りの時計は残らない", async () => {
+    const e = await setup();
+    const before = clock.pending;
+    expect(await e.send()).toBe("accepted");
+    await clock.advance(5_000);
+    expect(clock.pending).toBeLessThanOrEqual(before);
   });
 });

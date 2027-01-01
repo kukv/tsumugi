@@ -26,10 +26,11 @@ const errRewriteRetired = "終了したタスクです";
 
 // Incoming は、つないだ別の PC から届いた 1 通。via は送った PC の名前。
 // admit は、受け付けてはいけなくなっていれば投げる(投げたものは、そのまま receive の呼び出し元に返る)。
+// stage が record の呼び出しを通ると、記録する。
 export type Incoming = {
   readonly text: string;
   readonly via: string;
-  readonly admit: () => void;
+  readonly admit: (stage: "start" | "record") => void;
 };
 
 // Received は receive の結果。記録していなければ receive は投げる。
@@ -146,7 +147,7 @@ export class Session {
     const { id, mu } = this.journal;
     return this.op.run(async (): Promise<Received> => {
       await this.requireSendable(signal);
-      m.admit();
+      m.admit("start");
       const wasStopped = (await this.runner.running()) === undefined;
       const p = await this.courier.startAndFlush(signal);
       const messageID = this.deps.newMessageID();
@@ -161,7 +162,7 @@ export class Session {
       const saved = await mu.run(async () => {
         // ここから記録の呼び出しまで、await を挟まない
         try {
-          m.admit();
+          m.admit("record");
         } catch (err) {
           return { refusal: err };
         }
