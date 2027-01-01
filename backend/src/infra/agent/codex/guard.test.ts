@@ -93,7 +93,7 @@ describe("TestJudgeHook", () => {
 
   test("Git Bash があれば、許したコマンドだけを包ませる", async () => {
     const wt = tempDir();
-    const bash = String.raw`C:\道具\bash.exe`;
+    const bash = "C:\\道具\\bash.exe";
     const rewrite = { bash, denial: async (c: string) => (c === "git push" ? "止める" : undefined) };
     const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), rewrite);
     expect(r.code).toBe(0);
@@ -125,7 +125,7 @@ describe("TestHookCommand", () => {
   test("Windows は PowerShell の単引用符で包み、移れなければ止める", () => {
     expect(hookCommand("C:\\it's", "C:\\b’n.exe", "C:\\x.js", "\\\\.\\pipe\\x", true)).toBe(
       "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false; " +
-        String.raw`Set-Location -LiteralPath 'C:\it''s' -ErrorAction Stop; & 'C:\b’’n.exe' 'C:\x.js' '\\.\pipe\x'`,
+        "Set-Location -LiteralPath 'C:\\it''s' -ErrorAction Stop; & 'C:\\b’’n.exe' 'C:\\x.js' '\\\\.\\pipe\\x'",
     );
   });
 });

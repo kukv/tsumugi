@@ -248,6 +248,12 @@ async function main(): Promise<void> {
       out = await turn("closed");
       judge("受け手が居なければ断る", !made("closed.txt"), out);
       console.log(`許可確認: ${app.approvals.length} 件`);
+      const times = app.notes
+        .filter((n) => n.method === "hook/completed")
+        .map((n) => Number(record(n.params["run"])["durationMs"]))
+        .toSorted((a, b) => a - b);
+      judge("フックの時間が取れる", times.length > 0 && times.every(Number.isFinite), times.join(" "));
+      console.log(`フック 1 回の時間(ms): ${times.join(" ")} 中央値 ${times[Math.floor(times.length / 2)]}`);
       app.stop();
       for (const f of [
         "allow.txt",

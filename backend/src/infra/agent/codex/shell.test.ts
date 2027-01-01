@@ -20,7 +20,8 @@ describe("TestWrapCommand", () => {
   });
 
   test("パスの単引用符を逃がす", () => {
-    expect(wrapCommand(String.raw`C:\it's\a’b\bash.exe`, "ls")).toStartWith(String.raw`& 'C:\it''s\a’’b\bash.exe' -c `);
+    // bun 1.4 は String.raw の中の ’ を逃がした形で渡すので、ふつうの文字列で書く
+    expect(wrapCommand("C:\\it's\\a’b\\bash.exe", "ls")).toStartWith("& 'C:\\it''s\\a’’b\\bash.exe' -c ");
   });
 
   test("長すぎるコマンドは包まない", () => {
