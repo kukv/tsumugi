@@ -891,9 +891,12 @@ describe("答える側の間隔", () => {
     const e = setup();
     const gate = new Gate();
     e.catalog.gate = gate;
+    const lists = spyOn(e.catalog, "workspaces");
     e.exchange.receive(request(1));
     e.exchange.receive(request(2));
     await e.clock.advance(800);
+    // 同時に答えるのは 1 件だけ
+    expect(lists).toHaveBeenCalledTimes(1);
     expect(e.sent).toEqual([]);
     gate.open();
     await settle();
@@ -925,6 +928,38 @@ describe("答える側の間隔", () => {
     expect(lists).not.toHaveBeenCalled();
     expect(e.catalog.timelineReads).toBe(0);
     expect(e.sent).toHaveLength(sent);
+  });
+
+  test.each(["一覧", "会話"])("%sを読んでいる途中に閉じたら、待っている分は読まない", async (kind) => {
+    const e = setup();
+    const agent = member(e);
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    const make = (id: number) => (kind === "一覧" ? request(id) : requestTimeline(id, agent));
+    // どちらの頼みも、読み始めは tasks
+    const tasks = spyOn(e.catalog, "tasks");
+    for (let id = 1; id <= 5; id++) e.exchange.receive(make(id));
+    // 間隔があいたあとで閉じる
+    await e.clock.advance(500);
+    expect(tasks).toHaveBeenCalledTimes(1);
+    e.exchange.close();
+    gate.open();
+    await e.clock.advance(5000);
+    expect(tasks).toHaveBeenCalledTimes(1);
+    expect(e.catalog.timelineReads).toBe(0);
+    expect(e.sent).toEqual([]);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("一覧の頼みを待たせている間の変化も知らせる", async () => {
+    const e = setup();
+    const agent = member(e);
+    e.catalog.timelineGate = new Gate();
+    e.exchange.receive(requestTimeline(1, agent));
+    e.exchange.receive(request(2));
+    e.exchange.markTasks();
+    await e.clock.advance(1000);
+    expect(e.sent).toEqual([{ type: "changed", operation: "tasks" }]);
   });
 
   test("待っている間に別の会話を頼まれたら、最後に頼まれた会話の変化だけを送る", async () => {
