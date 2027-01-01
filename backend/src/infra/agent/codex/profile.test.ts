@@ -46,7 +46,12 @@ describe.skipIf(onWindows)("TestProfile", () => {
   const build = async (config: Record<string, unknown>, o = options()): Promise<Profile> => {
     const args = await profileArgs(o, config);
     expect(args[0]).toBe("-c");
-    expect(args.slice(2)).toEqual(["--enable", "network_proxy"]);
+    expect(args[3]).toBe('default_permissions="tsumugi"');
+    expect(args.slice(6)).toEqual(["--enable", "network_proxy"]);
+    // サンドボックスの外での実行を、利用者の確認に回さない
+    expect(Bun.TOML.parse(args[5] ?? "")).toMatchObject({
+      approval_policy: { granular: { sandbox_approval: false, rules: false, request_permissions: false } },
+    });
     return (Bun.TOML.parse(args[1] ?? "") as { permissions: { tsumugi: Profile } }).permissions.tsumugi;
   };
 

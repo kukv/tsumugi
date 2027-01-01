@@ -5,6 +5,11 @@
 // Windows のコマンドラインの上限(32767 文字)より手前で断る。切れると、判定と違うものが動く。
 const maxLength = 30_000;
 
+// psQuote は PowerShell の単引用符の文字列にする。PowerShell は曲がった引用符も単引用符とみなす。
+export function psQuote(s: string): string {
+  return `'${s.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
+}
+
 // wrapCommand は、PowerShell から bash(bash.exe の場所)で command を動かす 1 行を返す。長すぎれば undefined。
 // 先頭の & は bash・sh・cmd では構文の誤りになるので、モデルがほかのシェルを指定しても中身は動かない。
 // 引数の中に " を入れない(Windows PowerShell 5.1 は、外のコマンドに渡す引数の " を崩す)。
@@ -12,7 +17,7 @@ const maxLength = 30_000;
 export function wrapCommand(bash: string, command: string): string | undefined {
   const body = Buffer.from(command, "utf8").toString("base64");
   const wrapped =
-    `& '${bash.replaceAll("'", "''")}' -c 'source <(echo ${body}|/usr/bin/base64 -d)'` +
+    `& ${psQuote(bash)} -c 'source <(echo ${body}|/usr/bin/base64 -d)'` +
     "; if ($null -eq $LASTEXITCODE) { exit 127 }; exit $LASTEXITCODE";
   return wrapped.length > maxLength ? undefined : wrapped;
 }

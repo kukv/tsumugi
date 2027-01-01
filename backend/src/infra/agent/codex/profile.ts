@@ -19,6 +19,18 @@ export const profileName = "tsumugi";
 // :danger-full-access は土台にできず、:read-only も書ける場所をこちらで足すので、どれも同じにする。
 const defaultBase = ":workspace";
 
+// サンドボックスの外での実行の頼みと、rules や権限の追加の確認は、利用者に出さずに断る。
+// 許可すると、git の hooks など塞いだ所にも書けるようになるため。利用者の approval_policy に勝つ。
+const approvalPolicy: Toml = {
+  granular: {
+    sandbox_approval: false,
+    rules: false,
+    request_permissions: false,
+    skill_approval: true,
+    mcp_elicitations: true,
+  },
+};
+
 // 設定を読むだけに起こした codex の返事を待つ上限。
 const configTimeout = 20_000;
 
@@ -101,8 +113,18 @@ export async function profileArgs(o: ProfileOptions, config: Table): Promise<str
       unix_sockets: allow(o.env.sockets, table(network["unix_sockets"])),
     },
   };
-  // 通信の許可先は network_proxy が無いと効かない
-  return ["-c", `permissions.${profileName}=${toml(profile)}`, "--enable", "network_proxy"];
+  return [
+    "-c",
+    `permissions.${profileName}=${toml(profile)}`,
+    // プロファイルを定義するだけでは、利用者が選んでいないと codex が起動しない。利用者の古い書き方(sandbox_mode)にも勝つ
+    "-c",
+    `default_permissions=${toml(profileName)}`,
+    "-c",
+    `approval_policy=${toml(approvalPolicy)}`,
+    // 通信の許可先は network_proxy が無いと効かない
+    "--enable",
+    "network_proxy",
+  ];
 }
 
 const table = (v: unknown): Table => (isTable(v) ? v : {});
