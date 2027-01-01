@@ -24,6 +24,7 @@ import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
+import { Channel } from "../channel";
 import { ActivityTracker } from "./activity";
 import {
   appliedOf,
@@ -141,44 +142,6 @@ function imageBlock(f: attachment.Attachment, data: Buffer): ImageBlock {
   // inline の添付は画像だけなので、種類は "" にならない
   const media_type = f.media as Exclude<attachment.Media, "">;
   return { type: "image", source: { type: "base64", media_type, data: data.toString("base64") } };
-}
-
-// Channel は 1 人が読む、閉じられる非同期の列。容量の上限は持たない。
-class Channel<T> implements AsyncIterable<T> {
-  #buf: T[] = [];
-  #closed = false;
-  #wake: (() => void) | undefined;
-
-  get closed(): boolean {
-    return this.#closed;
-  }
-
-  push(v: T): void {
-    if (this.#closed) return;
-    this.#buf.push(v);
-    this.#notify();
-  }
-
-  close(): void {
-    this.#closed = true;
-    this.#notify();
-  }
-
-  #notify(): void {
-    const w = this.#wake;
-    this.#wake = undefined;
-    w?.();
-  }
-
-  async *[Symbol.asyncIterator](): AsyncIterator<T> {
-    for (;;) {
-      while (this.#buf.length > 0) yield this.#buf.shift() as T;
-      if (this.#closed) return;
-      await new Promise<void>((r) => {
-        this.#wake = r;
-      });
-    }
-  }
 }
 
 // ClaudeProcess は query() で動かす claude。build に、許可確認と起動の部品を差し込んだ Options を作らせる。

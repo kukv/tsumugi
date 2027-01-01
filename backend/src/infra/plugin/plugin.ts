@@ -28,6 +28,33 @@ export function install(dst: fspath.Abs, manifest: fspath.Abs): void {
   installFiles(bundled, dst, manifest);
 }
 
+// 同梱のスキルを Codex 向けに直す決まり。上から順に当てる。元の文は 1 つのままにし、Claude Code だけの話と呼び名をここで直す。
+// 元の文が変わって当たらなくなったものは、テストで分かる。
+export const codexRules: readonly (readonly [RegExp, string])[] = [
+  [/^- .*`sandbox\.excludedCommands`.*\n/gm, ""],
+  [/`tsumugi:agent-rules`/g, "`$agent-rules`"],
+  [/組み込みの Read、Grep、Edit、Write、Bash。Edit と Write は/g, "シェル、`apply_patch`。`apply_patch` は"],
+  [/Edit・Write での編集/g, "`apply_patch` での編集"],
+  [/Read と Grep（絶対パス）、/g, ""],
+  [/CLAUDE\.md/g, "AGENTS.md"],
+  [/ジュニア（`Agent`）/g, "サブエージェント"],
+  [/(?<=の) Bash /g, "シェル"],
+  [/Bash (?=[はで])/g, "シェル"],
+];
+
+// codexFiles は Codex に渡すスキル。プラグインの定義(plugin.json)は入れない(あると、スキルの呼び名の前に tsumugi: が付く)。
+export function codexFiles(): Readonly<Record<string, string>> {
+  const skills = Object.entries(bundled).filter(([name]) => name.startsWith("skills/"));
+  return Object.fromEntries(
+    skills.map(([name, text]) => [name, codexRules.reduce((s, [from, to]) => s.replaceAll(from, () => to), text)]),
+  );
+}
+
+// installCodex は Codex に渡すスキルを dst に置く。dst と manifest は、install のものと分ける。
+export function installCodex(dst: fspath.Abs, manifest: fspath.Abs): void {
+  installFiles(codexFiles(), dst, manifest);
+}
+
 // installFiles は files を dst に置く(テストから中身を差し替えて呼ぶ)。
 // manifest に記録があって files に無いもの(同梱をやめたファイル。Go 版の .mcp.json と hooks/hooks.json)は、
 // 前回書いた中身のままなら消して記録も外す。利用者が書き換えていれば、ファイルも記録も残す。
