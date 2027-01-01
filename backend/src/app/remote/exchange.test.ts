@@ -265,24 +265,21 @@ describe("答える側", () => {
     );
   });
 
-  test("知らない operation は unsupported、答えている途中の request は busy で断る", async () => {
+  test("知らない operation と agent の無い会話は、答えている途中でもすぐ断る", async () => {
     const e = setup();
     const gate = new Gate();
     e.catalog.gate = gate;
     e.exchange.receive(request(1));
-    e.exchange.receive(request(2));
-    e.exchange.receive(request(3, "まだ知らないもの"));
+    e.exchange.receive(request(2, "まだ知らないもの"));
+    e.exchange.receive(requestTimeline(3, undefined));
     expect(e.sent).toEqual([
-      { type: "refused", id: 2, reason: "busy" },
-      { type: "refused", id: 3, reason: "unsupported" },
+      { type: "refused", id: 2, reason: "unsupported" },
+      { type: "refused", id: 3, reason: "failed" },
     ]);
     gate.open();
     await settle();
     expect(e.sent.at(-1)).toMatchObject({ type: "response", id: 1, last: true });
-    // 答え終えたら、次を受ける
-    e.exchange.receive(request(4));
-    await settle();
-    expect(e.sent.at(-1)).toMatchObject({ type: "response", id: 4 });
+    expect(e.catalog.timelineReads).toBe(0);
   });
 
   test("読めなければ failed で断り、次は答える", async () => {
@@ -295,7 +292,7 @@ describe("答える側", () => {
 
     e.catalog.error = undefined;
     e.exchange.receive(request(2));
-    await settle();
+    await e.clock.advance(500);
     expect(e.sent.at(-1)).toMatchObject({ type: "response", id: 2 });
   });
 
@@ -670,18 +667,6 @@ describe("会話を答える側", () => {
     expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "unsupported" }]);
   });
 
-  test("一覧を答えている途中の会話の頼みは busy", async () => {
-    const e = setup();
-    const id = member(e);
-    const gate = new Gate();
-    e.catalog.gate = gate;
-    e.exchange.receive(request(1));
-    e.exchange.receive(requestTimeline(2, id));
-    expect(e.sent).toEqual([{ type: "refused", id: 2, reason: "busy" }]);
-    gate.open();
-    await settle();
-  });
-
   test("読めなければ failed で断り、ログに中身を出さない", async () => {
     const e = setup();
     const id = member(e);
@@ -705,6 +690,7 @@ describe("会話を答える側", () => {
     await settle();
     expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "not_found" }]);
     // 覚えも消すので、記録が増えても知らせない
+    await e.clock.advance(500);
     e.exchange.markTimeline(id);
     expect(e.clock.pending).toBe(0);
   });
@@ -747,7 +733,8 @@ describe("会話の変化の知らせ", () => {
     const a = member(e);
     const b = member(e);
     e.exchange.receive(requestTimeline(1, a));
-    await settle();
+    // 次の頼みを待たせない時刻まで進める
+    await e.clock.advance(500);
     return { e, a, b };
   }
 
@@ -802,8 +789,9 @@ describe("会話の変化の知らせ", () => {
     e.catalog.timelineGate = new Gate();
     e.exchange.receive(requestTimeline(1, a));
     await settle();
-    e.exchange.receive(requestTimeline(2, b));
-    expect(e.sent).toEqual([{ type: "refused", id: 2, reason: "busy" }]);
+    for (let id = 2; id <= 5; id++) e.exchange.receive(requestTimeline(id, a));
+    e.exchange.receive(requestTimeline(6, b));
+    expect(e.sent).toEqual([{ type: "refused", id: 6, reason: "busy" }]);
     e.exchange.markTimeline(b);
     await e.clock.advance(1000);
     expect(changes(e)).toEqual([changed(b)]);
@@ -815,7 +803,8 @@ describe("会話の変化の知らせ", () => {
     const gate = new Gate();
     e.catalog.gate = gate;
     e.exchange.receive(requestTimeline(1, "none"));
-    e.exchange.receive(requestTimeline(2, b));
+    for (let id = 2; id <= 5; id++) e.exchange.receive(requestTimeline(id, "none"));
+    e.exchange.receive(requestTimeline(6, b));
     gate.open();
     await settle();
     expect(e.sent.at(-1)).toEqual({ type: "refused", id: 1, reason: "not_found" });
@@ -840,5 +829,124 @@ describe("会話の変化の知らせ", () => {
     expect(e.clock.pending).toBe(0);
     e.exchange.markTimeline(a);
     expect(e.clock.pending).toBe(0);
+  });
+});
+
+describe("答える側の間隔", () => {
+  // 答え終えた頼みと、busy で断った頼みの id
+  const answered = (e: Env) => e.sent.flatMap((m) => (m.type === "response" && m.last ? [m.id] : []));
+  const busy = (e: Env) => e.sent.flatMap((m) => (m.type === "refused" && m.reason === "busy" ? [m.id] : []));
+
+  test("0.75 秒ごとに頼むと、どれもすぐ答える", async () => {
+    const e = setup();
+    for (let id = 1; id <= 5; id++) {
+      e.exchange.receive(request(id));
+      await settle();
+      expect(answered(e).at(-1)).toBe(id);
+      await e.clock.advance(750);
+    }
+  });
+
+  test("一度に 4 件まで詰まって届いても、断らずに届いた順に全部答える", async () => {
+    const e = setup();
+    const agent = member(e);
+    e.exchange.receive(request(1));
+    await settle();
+    // 直前に答えていて、1 件目もすぐには始められない
+    e.exchange.receive(request(2));
+    e.exchange.receive(requestTimeline(3, agent));
+    e.exchange.receive(request(4));
+    e.exchange.receive(requestTimeline(5, agent));
+    await e.clock.advance(2500);
+    expect(busy(e)).toEqual([]);
+    expect(answered(e)).toEqual([1, 2, 3, 4, 5]);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test.each<[string, (id: number, agent: string) => ReturnType<typeof request | typeof requestTimeline>]>([
+    ["一覧だけ", (id) => request(id)],
+    ["会話だけ", (id, agent) => requestTimeline(id, agent)],
+    ["交互", (id, agent) => (id % 2 === 0 ? requestTimeline(id, agent) : request(id))],
+  ])("%sが続けて届いても、待つのは 4 件までで、読み始めるのは 500 ms に 1 回まで", async (_, make) => {
+    const e = setup();
+    const agent = member(e);
+    const lists = spyOn(e.catalog, "workspaces");
+    const reads = () => lists.mock.calls.length + e.catalog.timelineReads;
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    for (let id = 1; id <= 100; id++) e.exchange.receive(make(id, agent));
+    // 1 件は答えている途中で、4 件が待つ
+    expect(busy(e)).toEqual(Array.from({ length: 95 }, (_, i) => i + 6));
+    gate.open();
+    // 10 秒の間、10 ms ごとに頼み続ける
+    for (let i = 0; i < 1000; i++) {
+      e.exchange.receive(make(101 + i, agent));
+      await e.clock.advance(10);
+    }
+    expect(reads()).toBeLessThanOrEqual(10_000 / 500 + 1);
+    expect(reads()).toBeGreaterThanOrEqual(10_000 / 500);
+  });
+
+  test("答えが 500 ms より長くかかったら、終わってすぐ次を始める", async () => {
+    const e = setup();
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    e.exchange.receive(request(1));
+    e.exchange.receive(request(2));
+    await e.clock.advance(800);
+    expect(e.sent).toEqual([]);
+    gate.open();
+    await settle();
+    expect(answered(e)).toEqual([1, 2]);
+  });
+
+  test("答えがすぐ終わっても、次は 500 ms たってから始める", async () => {
+    const e = setup();
+    e.exchange.receive(request(1));
+    e.exchange.receive(request(2));
+    await e.clock.advance(499);
+    expect(answered(e)).toEqual([1]);
+    await e.clock.advance(1);
+    expect(answered(e)).toEqual([1, 2]);
+  });
+
+  test("待っている間に閉じると、読まず、何も送らず、タイマーを残さない", async () => {
+    const e = setup();
+    const agent = member(e);
+    e.exchange.receive(request(1));
+    await settle();
+    const lists = spyOn(e.catalog, "workspaces");
+    e.exchange.receive(request(2));
+    e.exchange.receive(requestTimeline(3, agent));
+    const sent = e.sent.length;
+    e.exchange.close();
+    expect(e.clock.pending).toBe(0);
+    await e.clock.advance(5000);
+    expect(lists).not.toHaveBeenCalled();
+    expect(e.catalog.timelineReads).toBe(0);
+    expect(e.sent).toHaveLength(sent);
+  });
+
+  test("待っている間に別の会話を頼まれたら、最後に頼まれた会話の変化だけを送る", async () => {
+    const e = setup();
+    const agents = [member(e), member(e), member(e)];
+    for (const [i, agent] of agents.entries()) e.exchange.receive(requestTimeline(i + 1, agent));
+    for (const agent of agents) e.exchange.markTimeline(agent);
+    await e.clock.advance(2000);
+    expect(e.sent.filter((m) => m.type === "changed")).toEqual([
+      { type: "changed", operation: "timeline", agent: agents[2] },
+    ]);
+  });
+
+  test("読み込みに失敗しても、待っている次の頼みに答える", async () => {
+    const e = setup();
+    e.catalog.error = new Error("読めません");
+    e.exchange.receive(request(1));
+    e.exchange.receive(request(2));
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "failed" }]);
+    e.catalog.error = undefined;
+    await e.clock.advance(500);
+    expect(answered(e)).toEqual([2]);
   });
 });
