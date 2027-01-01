@@ -492,6 +492,13 @@ describe("parseTimeline", () => {
     }
   });
 
+  test("長さは、文字を除く前の届いたままで確かめる", () => {
+    const max = 20_000 + suffix.length;
+    const build = (n: number) => ({ kind: "error", text: "\u202e".repeat(n) });
+    expect(first(build(max))).toMatchObject({ text: "" });
+    expect(() => first(build(max + 1))).toThrow(ValidationError);
+  });
+
   test("omitted は 0 以上の安全な整数", () => {
     expect(remote.parseTimeline(raw([], Number.MAX_SAFE_INTEGER)).omitted).toBe(Number.MAX_SAFE_INTEGER);
     for (const omitted of [-1, 1.5, 2 ** 53, "0", null]) {
