@@ -261,6 +261,8 @@ describe("shareTimeline", () => {
     const got = share([message("古い"), message("a"), ...full]);
     expect(got.omitted).toBe(2);
     expect(got.items).toHaveLength(10);
+    expect(() => remote.parseTimeline(json(full))).not.toThrow();
+    expect(() => remote.parseTimeline(json([message("古い"), message("a"), ...full]))).not.toThrow();
   });
 
   test("道具は 100 件ごとに分け、並びは元のまま", () => {
@@ -490,6 +492,16 @@ describe("parseTimeline", () => {
       expect(() => first(build("😀".repeat(max)))).not.toThrow();
       expect(() => first(build("😀".repeat(max + 1)))).toThrow(ValidationError);
     }
+  });
+
+  test("項目が 2 つ以上なら、文字の合計は渡す側と同じ 20 万まで", () => {
+    const error = (text: string) => ({ kind: "error", at: at.toISOString(), text });
+    const full = Array.from({ length: 10 }, () => error("😀".repeat(20_000)));
+    expect(() => remote.parseTimeline(raw(full))).not.toThrow();
+    expect(() => remote.parseTimeline(raw([...full, error("a")]))).toThrow(ValidationError);
+    // 渡す側は、1 項目だけなら合計を見ない
+    const tools = Array.from({ length: 11 }, () => ({ ...rawTool, text: "a".repeat(20_000) }));
+    expect(() => remote.parseTimeline(raw([{ kind: "work", at: at.toISOString(), tools }]))).not.toThrow();
   });
 
   test("長さは、文字を除く前の届いたままで確かめる", () => {

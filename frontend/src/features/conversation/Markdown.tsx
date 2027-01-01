@@ -67,10 +67,36 @@ const components: Components = {
   ),
 };
 
-export function Markdown({ source, className }: { source: string; className?: string }) {
+// 図を描かないときは、言語を渡さず、どのコードブロックもコードのまま出す
+const withoutDiagrams: Components = {
+  ...components,
+  pre: ({ node, children }) => {
+    const code = node?.children[0];
+    if (code?.type !== "element") return <pre>{children}</pre>;
+    const text = code.children.map((c) => (c.type === "text" ? c.value : "")).join("");
+    return (
+      <CodeBlock text={text.replace(/\n$/, "")} language="">
+        {children}
+      </CodeBlock>
+    );
+  },
+};
+
+type MarkdownProps = {
+  source: string;
+  className?: string;
+  // 偽なら、mermaid と SVG を図にしない
+  diagrams?: boolean;
+};
+
+export function Markdown({ source, className, diagrams = true }: MarkdownProps) {
   return (
     <Prose className={className}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={urlTransform} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        urlTransform={urlTransform}
+        components={diagrams ? components : withoutDiagrams}
+      >
         {source}
       </ReactMarkdown>
     </Prose>

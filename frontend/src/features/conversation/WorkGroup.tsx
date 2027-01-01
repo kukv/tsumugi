@@ -12,7 +12,14 @@ function firstLine(output: string): string {
 
 // バックエンドがまとめた作業(道具の呼び出しの並び)。「▶ 作業 N 件 <要約>」でたたむ。
 // リードの会話では、エージェントとのやり取りも行になる。失敗したやり取り(作れなかった、送れなかった)は、たたんでいても件数を出す
-export function WorkGroup({ tools }: { tools: ToolView[] }) {
+export function WorkGroup({
+  tools,
+  diagrams,
+}: {
+  tools: ToolView[];
+  // やり取りの本文の図を描くか(Markdown と同じ。省くと描く)
+  diagrams?: boolean;
+}) {
   const failedRelays = tools.filter((t) => t.peer !== "" && t.isError).length;
   return (
     <Disclosure
@@ -37,7 +44,7 @@ export function WorkGroup({ tools }: { tools: ToolView[] }) {
                   {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
                 </div>
               ) : (
-                <RelayText tool={tool} />
+                <RelayText tool={tool} diagrams={diagrams} />
               )}
               {tool.output !== "" && (
                 <div className={cx("min-w-0 truncate", tool.isError ? "text-danger" : "text-ink-sub")}>
@@ -53,7 +60,7 @@ export function WorkGroup({ tools }: { tools: ToolView[] }) {
 }
 
 // エージェントとのやり取りの行。頭の 1 行を押すと、本文の全体を Markdown で出す(開いている間、頭は相手の名前だけ)
-function RelayText({ tool }: { tool: ToolView }) {
+function RelayText({ tool, diagrams }: { tool: ToolView; diagrams: boolean | undefined }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -69,6 +76,7 @@ function RelayText({ tool }: { tool: ToolView }) {
       {open && (
         <Markdown
           source={tool.text}
+          diagrams={diagrams}
           className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink"
         />
       )}

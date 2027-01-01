@@ -254,7 +254,10 @@ export function parseTimeline(text: string): SharedTimeline {
   }
   const { omitted, items } = record(value);
   if (typeof omitted !== "number" || !Number.isSafeInteger(omitted) || omitted < 0) throw malformed();
-  return { omitted, items: list(items, maxItems).map(parseItem) };
+  const parsed = list(items, maxItems).map(parseItem);
+  // 渡す側は、1 項目だけなら合計を見ない
+  if (parsed.length > 1 && parsed.reduce((n, item) => n + textLength(item), 0) > maxTotalLength) throw malformed();
+  return { omitted, items: parsed };
 }
 
 function parseItem(value: unknown): SharedItem {

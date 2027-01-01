@@ -17,7 +17,13 @@ import { fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleAgent, sampleRemoteTask, sampleRemoteTimeline } from "../../testing/samples";
 import { stubScroll } from "../../testing/stubScroll";
+import { drawDiagram } from "../conversation/diagram";
+import { Markdown } from "../conversation/Markdown";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
+
+// 図を描いたかと、本文を描いた回数を見る(中身はそのまま)
+vi.mock("../conversation/diagram", { spy: true });
+vi.mock("../conversation/Markdown", { spy: true });
 
 type Peer = RemoteView["peers"][number];
 const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true };
@@ -153,10 +159,15 @@ test("外の画像は読みに行かない", async () => {
   expect(container.querySelector("img")).toBeNull();
 });
 
+const withImage: RemoteTimelineView = {
+  omitted: 0,
+  items: [...sampleRemoteTimeline, { ...message, attachments: [{ id: "", name: "写真.png", size: 0, image: true }] }],
+};
+
 test("remoteTimeline のほかの API を呼ばない(エージェントの ID が手元と同じでも)", async () => {
   const user = userEvent.setup();
   const api = Object.fromEntries(
-    Object.entries(fakeApi({ remoteTimeline: async () => all })).map(([name, f]) => [
+    Object.entries(fakeApi({ remoteTimeline: async () => withImage })).map(([name, f]) => [
       name,
       vi.fn(f as () => Promise<unknown>),
     ]),
@@ -315,6 +326,90 @@ test("別のエージェントを開くと、開いた作業を引き継がな�
   expect(button.getAttribute("aria-expanded")).toBe("false");
   // 返事の送り手は、開いているエージェント
   expect(article("API → API")).toBeTruthy();
+});
+
+const mermaid = "```mermaid\nflowchart LR\n  A --> B\n```";
+
+test("相手の会話では図を描かず、コードのまま出す", async () => {
+  const user = userEvent.setup();
+  vi.mocked(drawDiagram).mockClear();
+  const work = sampleRemoteTimeline.find((i) => i.kind === "work")!;
+  const tools = [{ ...work.tools[1], text: mermaid }];
+  const svg = '```svg\n<svg viewBox="0 0 1 1"></svg>\n```';
+  const { container } = setup({
+    remoteTimeline: async () =>
+      only(
+        { ...message, role: "assistant", text: `${mermaid}\n\n${svg}` },
+        { ...message, from: "@tsumugi", text: mermaid },
+        { ...work, tools },
+      ),
+  });
+  await user.click(await screen.findByRole("button", { name: /作業 1 件/ }));
+  await user.click(screen.getByRole("button", { name: /^API / }));
+
+  expect([...container.querySelectorAll("pre")].filter((e) => e.textContent?.includes("A --> B"))).toHaveLength(3);
+  expect(container.querySelector("img")).toBeNull();
+  expect(drawDiagram).not.toHaveBeenCalled();
+});
+
+test("手元の本文は、今までどおり図を描く", async () => {
+  vi.mocked(drawDiagram).mockClear();
+  renderWithApi(<Markdown source={mermaid} />);
+  await waitFor(() => expect(drawDiagram).toHaveBeenCalledTimes(1));
+});
+
+test("描き直されても、相手とエージェントと会話が変わらなければ、項目を描き直さない", async () => {
+  const { set } = setup({ remoteTimeline: async () => only({ ...message, role: "assistant", text: "本文" }) });
+  await screen.findByText("本文");
+  const rendered = vi.mocked(Markdown).mock.calls.length;
+
+  set({});
+
+  expect(vi.mocked(Markdown).mock.calls.length).toBe(rendered);
+});
+
+test("見出しのエージェントの名前は、切れても確かめられる", () => {
+  renderWithApi(<RemoteConversationHeader peerName={peer.name} task={sampleRemoteTask} agent={member} />);
+  expect(screen.getByText("API").getAttribute("title")).toBe("API");
+});
+
+test("キーボードで会話の欄に移れる", async () => {
+  const user = userEvent.setup();
+  setup({ remoteTimeline: async () => only(text("本文")) });
+  await screen.findByText("本文");
+
+  await user.tab();
+
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement?.contains(screen.getByRole("article"))).toBe(true);
+});
+
+test("発言の時刻と、送れなかった理由を出す", async () => {
+  const at = "2026-12-21T10:00:00Z";
+  setup({ remoteTimeline: async () => only({ ...message, at, failure: "相手がいません" }) });
+
+  const sent = await screen.findByRole("article", { name: "WIN-PC" });
+  const time = new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  expect(sent.textContent).toContain(time);
+  expect(sent.textContent).toContain("送信できませんでした: 相手がいません");
+});
+
+test("表示名の無い相手のエージェントは、送り手と宛先を名前で出す", async () => {
+  const agents = sampleRemoteTask.agents.map((a) => ({ ...a, title: "" }));
+  setup(
+    {
+      remoteTimeline: async () =>
+        only(
+          { ...message, from: "shop-api", text: "報告" },
+          { ...message, role: "assistant", to: "shop-api", text: "指示" },
+        ),
+    },
+    { task: { ...sampleRemoteTask, agents }, agent: agents[0] },
+  );
+
+  await screen.findByText("報告");
+  expect(article("shop-api")).toBeTruthy();
+  expect(article("リード → shop-api")).toBeTruthy();
 });
 
 test.each([

@@ -22,6 +22,8 @@ type ScrollerProps = {
   editorOpen: boolean;
   // 下へ送るかを見る件数。items の長さで分からないとき(相手の会話は 200 項目で頭打ちになる)に渡す
   count?: number;
+  // Tab で欄に移って、キーボードで送れるようにする。中に押せる部品が無いことがあるときに渡す
+  focusable?: boolean;
   // focusRequestId の確認の枠。時系列に無ければ空
   focusTarget: RefObject<HTMLDivElement>;
   children: ReactNode;
@@ -34,6 +36,7 @@ export function Scroller({
   fetching,
   editorOpen,
   count = items.length,
+  focusable = false,
   focusTarget,
   focusRequestId,
   onFocused,
@@ -76,7 +79,14 @@ export function Scroller({
   }, []);
 
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={scroller}
+      tabIndex={focusable ? 0 : undefined}
+      className={cx(
+        "min-h-0 flex-1 overflow-y-auto",
+        focusable && "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+      )}
+    >
       <div className={cx(column, "flex flex-col gap-4 pt-6 pb-8")}>{children}</div>
     </div>
   );

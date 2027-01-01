@@ -1,5 +1,5 @@
 import { ListPlus } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { memo, type ReactNode, useRef } from "react";
 import {
   errorMessage,
   type ItemView,
@@ -23,6 +23,7 @@ import { Answers, questionStatusLabels } from "../conversation/QuestionCard";
 import { Scroller } from "../conversation/Scroller";
 import { WorkGroup } from "../conversation/WorkGroup";
 import { appSender, appToUserSender, displayName, isLeadName, leadLabel } from "../workspace/agentStatus";
+import { ItemBoundary } from "./ItemBoundary";
 import { useRemoteTimeline } from "./useRemoteTimeline";
 
 // つないだ相手の会話。表示だけで、相手の PC への操作は無い。
@@ -53,7 +54,11 @@ export function RemoteConversationHeader({
           {task.title}
         </h1>
       )}
-      {agent && <span className="ml-1.5 min-w-0 truncate text-xs text-ink-sub">{remoteAgentLabel(agent)}</span>}
+      {agent && (
+        <span title={remoteAgentLabel(agent)} className="ml-1.5 min-w-0 truncate text-xs text-ink-sub">
+          {remoteAgentLabel(agent)}
+        </span>
+      )}
       <span
         title={peerName}
         className="ml-1.5 max-w-48 shrink-0 truncate rounded-chip border border-edge px-1.5 text-2xs text-ink-sub"
@@ -82,8 +87,9 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
   if (!peer?.connected) {
     return (
       <Centered>
-        <div className="flex flex-col items-center gap-3 text-center">
-          <p className="m-0 text-ink">{peerName} との接続が切れました</p>
+        <div className="flex min-w-0 flex-col items-center gap-3 text-center">
+          {/* 名前は相手が決めた文字で、空白が無くても折り返す */}
+          <p className="m-0 max-w-full wrap-anywhere text-ink">{peerName} との接続が切れました</p>
           <Button variant="secondary" size="sm" onClick={onLeave}>
             手元のタスクに戻る
           </Button>
@@ -117,7 +123,7 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
   return (
     // 別の会話へ移ったら、スクロールの位置と開いた作業を引き継がない
     <section key={JSON.stringify([peer.id, agent.id])} aria-label="会話" className="flex min-h-0 flex-1 flex-col">
-      <Conversation peer={peer} task={task} agent={agent} />
+      <Conversation peer={peer} agent={agent} agents={task.agents} />
       <div className="mx-auto w-full max-w-[780px] shrink-0 px-6 pb-5">
         <p className="m-0 rounded-[18px] border border-edge bg-surface-2 px-4 py-3 text-center break-words text-ink-sub">
           {peer.name} の会話です。表示だけできます
@@ -127,7 +133,16 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
   );
 }
 
-function Conversation({ peer, task, agent }: { peer: Peer; task: RemoteTaskView; agent: RemoteAgentView }) {
+// 手元の Timeline と同じく、Shell の描き直しで会話の全体(Markdown)を描き直さないよう memo にする
+const Conversation = memo(function Conversation({
+  peer,
+  agent,
+  agents,
+}: {
+  peer: Peer;
+  agent: RemoteAgentView;
+  agents: RemoteAgentView[];
+}) {
   const timeline = useRemoteTimeline(peer.id, agent.id);
   // 通知から開くことは無いので、置き先は無い
   const focusTarget = useRef<HTMLDivElement>(null);
@@ -160,6 +175,7 @@ function Conversation({ peer, task, agent }: { peer: Peer; task: RemoteTaskView;
       fetching={timeline.isFetching}
       editorOpen={false}
       focusTarget={focusTarget}
+      focusable
     >
       {omitted > 0 && (
         <p className="m-0 text-center text-xs text-ink-sub">
@@ -168,9 +184,20 @@ function Conversation({ peer, task, agent }: { peer: Peer; task: RemoteTaskView;
       )}
       {items.map((item, i) => (
         // 省いた分を足すと、古い項目が省かれても同じ行が同じ key になる
-        <RemoteItem key={omitted + i} peer={peer} agent={agent} agents={task.agents} item={item} />
+        <ItemBoundary key={omitted + i} source={item} fallback={<Unsupported />}>
+          <RemoteItem peer={peer} agent={agent} agents={agents} item={item} />
+        </ItemBoundary>
       ))}
     </Scroller>
+  );
+});
+
+// この版で出せない項目
+function Unsupported() {
+  return (
+    <Inset>
+      <Banner tone="info">この版では表示できません</Banner>
+    </Inset>
   );
 }
 
@@ -194,7 +221,10 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
     case "work":
       return (
         <Inset>
-          <WorkGroup tools={item.tools.map((t) => (t.peer === "" ? t : { ...t, peer: displayName(t.peer, agents) }))} />
+          <WorkGroup
+            tools={item.tools.map((t) => (t.peer === "" ? t : { ...t, peer: displayName(t.peer, agents) }))}
+            diagrams={false}
+          />
         </Inset>
       );
     case "permission":
@@ -225,11 +255,7 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
     case "cleared":
       return <Divider>会話がクリアされました</Divider>;
     case "unsupported":
-      return (
-        <Inset>
-          <Banner tone="info">この版では表示できません</Banner>
-        </Inset>
-      );
+      return <Unsupported />;
     default:
       // 型の上では来ない。届いても何も出さない
       item.kind satisfies never;
@@ -246,7 +272,7 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
       <Inset>
         <Banner tone="info">
           <p className="mb-1 font-semibold">相手の PC の tsumugi からの通知</p>
-          {item.from === appSender ? <Markdown source={item.text} /> : item.text}
+          {item.from === appSender ? <Markdown source={item.text} diagrams={false} /> : item.text}
         </Banner>
       </Inset>
     );
@@ -265,7 +291,7 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
       time={clock(item.at)}
       failure={item.failure || undefined}
     >
-      {fromUser && item.from === "" ? item.text : <Markdown source={item.text} />}
+      {fromUser && item.from === "" ? item.text : <Markdown source={item.text} diagrams={false} />}
       {item.attachments.length > 0 && (
         <div className={cx(item.text !== "" && "mt-2")}>
           {/* ID は届かないので、key は並びの番号。agentId を渡さず、中身は取りに行かない */}
