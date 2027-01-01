@@ -808,6 +808,7 @@ export const sampleActiveRemote: RemoteView = {
       connected: true,
       problem: null,
       canListTasks: true,
+      canReadTimeline: false,
     },
   ],
   request: null,

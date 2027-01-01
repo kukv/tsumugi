@@ -31,12 +31,14 @@ describe("TestPublisher", () => {
     p.publish({ type: "TaskListChanged" });
     const peer = remote.newFingerprint("1".repeat(64));
     p.publish({ type: "RemoteTasksChanged", peer });
+    p.publish({ type: "RemoteTimelineChanged", peer, agent: "agent" });
     expect(sent).toEqual([
       { name: "agentEvent", payload: { agentId: id.toString(), kind: "tool_use" } },
       { name: "agentStatus", payload: { agentId: id.toString(), status: "working" } },
       { name: "agentActivities", payload: { agentId: id.toString() } },
       { name: "remoteChanged", payload: {} },
       { name: "remoteTasksChanged", payload: { peerId: peer } },
+      { name: "remoteTimelineChanged", payload: { peerId: peer, agentId: "agent" } },
     ]);
   });
 });

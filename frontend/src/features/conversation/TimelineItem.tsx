@@ -185,6 +185,12 @@ export function TimelineItem({
       return <Divider>会話が圧縮されました。次の応答より前の発言は編集できません。</Divider>;
     case "cleared":
       return <Divider>会話がクリアされました。これより前のやり取りは、エージェントに引き継がれません。</Divider>;
+    case "unsupported":
+      return (
+        <Inset>
+          <Banner tone="info">この版では表示できません</Banner>
+        </Inset>
+      );
     default:
       // 型の上では来ない。届いても何も出さない
       item.kind satisfies never;

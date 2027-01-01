@@ -1,28 +1,29 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { Conn, Transport } from "../app/remote/transport";
-import * as agent from "../domain/agent/agent";
-import * as branch from "../domain/branch/branch";
 import * as fspath from "../domain/fspath/fspath";
-import * as repo from "../domain/repo/repo";
-import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as filestore from "../infra/filestore/filestore";
 import type { RemoteWorkspaceView } from "../rpc/views";
 import {
   boot,
   cannotListen,
+  connected,
   dirs,
-  issue,
-  join,
   memory,
   type Net,
   type PC,
   pcs,
   real,
+  recording,
+  repoMarker,
+  type Seeded,
+  seeded,
   snapshot,
   supportDir,
+  title,
+  wsMarker,
+  wsTitle,
 } from "./remotehelpers.test";
 
 // 2 台分を compose で組み立て、つないだ相手のタスクの一覧が画面の要求で見えることを確かめる。
@@ -50,63 +51,6 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-// 相手に渡さないパスに入れる目印
-const wsMarker = "wsdir-marker";
-const repoMarker = "repodir-marker";
-
-const title = (label: string) => `秘密の表示名-${label}`;
-const wsTitle = (label: string) => `秘密の作業場-${label}`;
-
-// 保存済みのタスクを持つ置き場所。表示名のあるタスク(リードとエージェント)と、アーカイブしたタスクがある。
-async function seeded(label: string) {
-  const dir = supportDir(true);
-  const wsDir = path.join(dir, wsMarker);
-  mkdirSync(wsDir);
-  const ws = workspace.open(
-    workspace.newName(`ws-${label}`),
-    fspath.newAbs(wsDir),
-    [],
-    false,
-    false,
-    workspace.newTitle(wsTitle(label)),
-  );
-  const make = (name: string) => {
-    const taskName = task.newName(name);
-    const taskDir = task.dirFor(ws, taskName);
-    const repoDir = fspath.newAbs(path.join(dir, repoMarker, "aurora"));
-    const checkout: task.Checkout = {
-      name: agent.newName("aurora"),
-      repo: repo.newPath(repoDir.toString()),
-      repoDir,
-      worktree: taskDir.join("aurora"),
-      base: branch.newName("main"),
-      branch: undefined,
-    };
-    const lead = agent.newLead(agent.newID(), taskDir);
-    const created = task.createWithLead(task.newID(), ws, taskName, lead, [checkout]);
-    const member = agent.newAgent(
-      agent.newID(),
-      checkout.name,
-      checkout.repo,
-      checkout.repoDir,
-      checkout.worktree,
-      branch.newName("feature/sso"),
-      checkout.base,
-      "approved",
-    );
-    return created.with({ agents: [member] });
-  };
-  const shown = make("feature/sso").rename(task.parseTitle(title(label)));
-  const archived = make(`archived-${label}`).archive();
-  const { store } = filestore.open(fspath.newAbs(dir));
-  await store.workspaces().save(ws);
-  await store.tasks().save(shown);
-  await store.tasks().save(archived);
-  return { dir, ws, shown };
-}
-
-type Seeded = Awaited<ReturnType<typeof seeded>>;
-
 // seeded の置き場所を持つ相手に見えるはずの一覧。
 function expected(label: string, s: Seeded): RemoteWorkspaceView[] {
   return [
@@ -126,35 +70,6 @@ function expected(label: string, s: Seeded): RemoteWorkspaceView[] {
       ],
     },
   ];
-}
-
-// この PC から送った行を lines に残す。boot の前に呼ぶ。
-function recording(t: Transport, lines: string[]): Transport {
-  const record = <C extends Conn>(c: C): C => {
-    const send = c.send.bind(c);
-    c.send = (line) => {
-      lines.push(line);
-      send(line);
-    };
-    return c;
-  };
-  const dial = t.dial.bind(t);
-  const listen = t.listen.bind(t);
-  t.dial = async (...args) => record(await dial(...args));
-  t.listen = (identity, onConn) => listen(identity, (c) => onConn(record(c)));
-  return t;
-}
-
-// seeded の 2 台をつなぐ。aId は b から見た a の id、bId はその逆。
-async function connected(n: Net) {
-  const [sa, sb] = [await seeded("a"), await seeded("b")];
-  const lines: string[] = [];
-  const a = await boot(sa.dir, recording(n.a, lines));
-  const b = await boot(sb.dir, recording(n.b, lines));
-  await join(a, b, n.address, (await issue(a)).code);
-  const aId = (await b.status()).peers[0]?.id ?? "";
-  const bId = (await a.status()).peers[0]?.id ?? "";
-  return { a, b, sa, sb, aId, bId, lines };
 }
 
 async function tasksOf(pc: PC, peerId: string): Promise<RemoteWorkspaceView[]> {
@@ -299,7 +214,10 @@ describe("偽の Transport", () => {
     const s = await seeded("a");
     const lines: string[] = [];
     const calls = [spyOn(n.a, "listen"), spyOn(n.a, "dial")];
-    const a = await boot(s.dir, recording(n.a, lines));
+    const a = await boot(
+      s.dir,
+      recording(n.a, (line) => lines.push(line)),
+    );
     expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
 
     expect(await a.c.handlers.remoteTasks({ peerId: "ab".repeat(32) })).toEqual(disconnected);
