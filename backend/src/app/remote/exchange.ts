@@ -305,16 +305,22 @@ export class Exchange {
     return text;
   }
 
-  // 渡せるエージェントが無ければ undefined。
+  // 渡せるエージェントが無いか、閉じていれば undefined。
   private async readTimeline(agent: string): Promise<string | undefined> {
     const { catalog } = this.d;
     const id = remote.openAgent(await catalog.tasks(), agent);
-    if (id === undefined) {
-      // 読んでいる間に別の会話を頼まれていれば、そちらの覚えは消さない
-      if (this.watched === agent) this.watch(undefined);
-      return undefined;
+    // 閉じたあとは、会話の記録を読まない
+    if (this.closed) return undefined;
+    if (id !== undefined) {
+      const items = await catalog.timeline(id);
+      // 読んでいる間にアーカイブされていれば渡さない
+      if (remote.openAgent(await catalog.tasks(), agent) !== undefined) {
+        return remote.formatTimeline(remote.shareTimeline(items));
+      }
     }
-    return remote.formatTimeline(remote.shareTimeline(await catalog.timeline(id)));
+    // 読んでいる間に別の会話を頼まれていれば、そちらの覚えは消さない
+    if (this.watched === agent) this.watch(undefined);
+    return undefined;
   }
 
   // 投げない。read の undefined は、頼まれたものが無い。

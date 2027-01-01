@@ -692,6 +692,36 @@ describe("会話を答える側", () => {
     expect(warned).toHaveBeenCalledWith("相手の PC に会話を返せません", { err: "Error" });
   });
 
+  test("会話を読んでいる途中でアーカイブされたら、本文を送らず not_found", async () => {
+    const e = setup();
+    const id = member(e, payload);
+    const gate = new Gate();
+    e.catalog.timelineGate = gate;
+    e.exchange.receive(requestTimeline(1, id));
+    await settle();
+    const t = e.catalog.items[0];
+    if (t !== undefined) e.catalog.items[0] = t.archive();
+    gate.open();
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "not_found" }]);
+    // 覚えも消すので、記録が増えても知らせない
+    e.exchange.markTimeline(id);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("タスクを読んでいる間に閉じたら、会話の記録を読まない", async () => {
+    const e = setup();
+    const id = member(e);
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    e.exchange.receive(requestTimeline(1, id));
+    e.exchange.close();
+    gate.open();
+    await settle();
+    expect(e.catalog.timelineReads).toBe(0);
+    expect(e.sent).toEqual([]);
+  });
+
   test("読んでいる途中に閉じたら、何も送らない", async () => {
     const e = setup();
     const id = member(e);

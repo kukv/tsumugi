@@ -1,7 +1,6 @@
 // つないだ相手に渡す会話。
 // 発言、添付、許可確認、道具の ID と、道具の入出力の全体は渡さないので、項目は 1 つずつ選んで詰める(tasks.ts と同じ)。
 import { ValidationError } from "../errors";
-import type * as event from "../timeline/event";
 import type * as timeline from "../timeline/timeline";
 import { maxBodyLength } from "./parts";
 import { visibleText } from "./protocol";
@@ -49,7 +48,7 @@ export type SharedItem =
   | {
       readonly kind: "message";
       readonly at: Date;
-      readonly role: event.Role | undefined;
+      readonly role: timeline.Role | undefined;
       readonly text: string;
       readonly from?: string | undefined;
       readonly to?: string | undefined;
@@ -330,7 +329,7 @@ function parseQuestion(value: unknown): SharedQuestion {
 }
 
 // 知らない話し手は、話し手の無い発言にする
-function parseRole(v: unknown): event.Role | undefined {
+function parseRole(v: unknown): timeline.Role | undefined {
   const raw = string(v);
   return raw === "user" || raw === "assistant" ? raw : undefined;
 }
