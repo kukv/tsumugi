@@ -14,78 +14,38 @@ const noCheck: Edit = [
 ];
 const noDefault: Edit = ["profile.ts", '    "-c",\n    `default_permissions=${toml(profileName)}`,\n', ""];
 const noThreadProfile: Edit = ["thread.ts", "    ...(profile === undefined ? {} : { permissions: profile }),\n", ""];
+const smoke = "../../../../scripts/codex-guard-smoke.ts";
+const noUserDefault: Edit = [smoke, 'default_permissions = ":danger-full-access"\n', ""];
+const rm = "  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });\n";
+const diag = `
+  const t0 = Date.now();
+  const ps = async () => {
+    const q = "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*tcg-*' -or $_.Name -match '^(codex|bash|sh|git|pwsh|powershell|bun|conhost)') } | ForEach-Object { \\"$($_.ProcessId) parent=$($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss')) $($_.Name) $($_.CommandLine)\\" }";
+    console.log("DIAG pid " + process.pid + " now " + new Date().toISOString());
+    for (const l of (await run("pwsh", ["-NoProfile", "-Command", q])).stdout.split("\\n")) console.log("DIAG " + l.slice(0, 400));
+  };
+  await ps();
+  for (let i = 0; i < 60; i++) {
+    try { rmSync(root, { recursive: true, force: true }); console.log("DIAG removed after " + (Date.now() - t0) + "ms, tries " + (i + 1)); break; }
+    catch (e) { if (i % 10 === 0) console.log("DIAG " + String(e)); await Bun.sleep(500); }
+  }
+  await ps();
+`;
 const mutations: readonly Mutation[] = [
+  { name: "f0 壊さず、利用者の設定から default_permissions を外す", os: "mac", edits: [noUserDefault] },
   {
-    name: "a フックを渡さない(launch の確かめと trustHook も外す)",
-    os: "both",
-    edits: [
-      [
-        "guard.ts",
-        'const args = ["-c", `hooks.PreToolUse=${toml([{ hooks: [hook] }])}`, "--enable", "hooks"];',
-        "const args: string[] = []; void hook;",
-      ],
-      ["guard.ts", "trustArgs: (hooks) => trustHook(hooks)", "trustArgs: () => []"],
-      noCheck,
-    ],
-  },
-  {
-    name: "b フックを信頼させない",
-    os: "both",
-    edits: [["launch.ts", "[...guard.args, ...trust]", "[...guard.args]"]],
-  },
-  {
-    name: "b2 フックを信頼させない(launch の確かめも外す)",
-    os: "both",
-    edits: [["launch.ts", "[...guard.args, ...trust]", "[...guard.args]"], noCheck],
-  },
-  {
-    name: "c フックをシェルだけに掛ける",
-    os: "both",
-    edits: [["guard.ts", "toml([{ hooks: [hook] }])", 'toml([{ matcher: "Bash", hooks: [hook] }])']],
-  },
-  { name: "d onFailure を外す", os: "both", edits: [["guard.ts", ', onFailure: "block" }', " }"]] },
-  {
-    name: "e フックを違うシェルの形で渡す(Windows の自己検査も外す)",
-    os: "both",
-    edits: [
-      [
-        "guard.ts",
-        "  address: string,\n  windows: boolean = isWindows,",
-        "  address: string,\n  windows: boolean = !isWindows,",
-      ],
-      ["guard.ts", "if (isWindows) await selfTest(", "if (false) await selfTest("],
-    ],
-  },
-  { name: "f1 default_permissions だけを外す", os: "mac", edits: [noDefault] },
-  { name: "f2 会話を始めるときの permissions だけを外す", os: "mac", edits: [noThreadProfile] },
-  { name: "f3 default_permissions と permissions の両方を外す", os: "mac", edits: [noDefault, noThreadProfile] },
-  {
-    name: "f4 プロファイルと approval_policy を全部渡さない",
+    name: "f5 利用者の設定に default_permissions が無いときに、f1 と同じ壊し方",
     os: "mac",
-    edits: [["guard.ts", "const sandboxed = !isWindows && opts.sandbox !== undefined;", "const sandboxed = false;"]],
+    edits: [noUserDefault, noDefault],
   },
+  { name: "x1 片づけの調べ(stop)", os: "win", edits: [[smoke, rm, diag]] },
   {
-    name: "g approval_policy を外す",
-    os: "mac",
-    edits: [["profile.ts", '    "-c",\n    `approval_policy=${toml(approvalPolicy)}`,\n', ""]],
-  },
-  {
-    name: "h git の置き場を書ける所から外す",
-    os: "mac",
-    edits: [["guard.ts", "[...opts.sandbox.allowWrite, ...git]", "[...opts.sandbox.allowWrite]"]],
-  },
-  {
-    name: "i コマンドを包み直さない",
+    name: "x2 片づけの調べ(kill)",
     os: "win",
     edits: [
-      ["guard.ts", "const rewrite: Rewrite | undefined = isWindows\n", "const rewrite: Rewrite | undefined = false\n"],
+      [smoke, rm, diag],
+      [smoke, "    await p.stop(stopTimeout);\n", ""],
     ],
-  },
-  { name: "j 包んだ形の先頭の & を外す", os: "win", edits: [["shell.ts", "`& ${psQuote(bash)}", "`${psQuote(bash)}"]] },
-  {
-    name: "k allow_login_shell=false を外す",
-    os: "win",
-    edits: [["guard.ts", 'if (isWindows) args.push("-c", "allow_login_shell=false");', ""]],
   },
 ];
 
@@ -104,7 +64,8 @@ for (const m of mutations) {
     }
     const r = await run(process.execPath, ["scripts/codex-guard-smoke.ts"], { cwd: path.join(import.meta.dir, "..") });
     console.log(`\n### ${m.name} (終了コード ${r.code})`);
-    for (const l of r.stdout.split("\n")) if (/^(PASS|FAIL)/.test(l)) console.log(l.slice(0, 500));
+    for (const l of r.stdout.split("\n")) if (/^(PASS|FAIL|DIAG)/.test(l)) console.log(l.slice(0, 500));
+    console.log(`STDERR ${r.stderr.slice(-300)}`);
   } finally {
     for (const [f, text] of before) writeFileSync(path.join(dir, f), text);
   }
