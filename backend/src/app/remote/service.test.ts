@@ -3366,6 +3366,7 @@ describe("一覧を渡すのは、覚えてつながっている相手だけ", (
   const cuts: [string, (a: PC, b: PC) => unknown][] = [
     ["取り消し", (a) => a.service.revoke(peerOf(a).fingerprint)],
     ["オフ", (a) => a.service.stop()],
+    ["再作成", (a) => a.service.renewKey()],
     ["切断", () => lastLink().dialed.close()],
     ["相手からの revoked", (_, b) => b.service.revoke(peerOf(b).fingerprint)],
   ];
@@ -3834,6 +3835,7 @@ describe("相手の会話", () => {
 
   test.each<[string, (a: PC) => unknown]>([
     ["取り消した", (a) => a.service.revoke(peerOf(a).fingerprint)],
+    ["再作成した", (a) => a.service.renewKey()],
     [
       "オフにした",
       (a) => {
@@ -3913,6 +3915,7 @@ describe("相手の会話", () => {
   const cuts: [string, (a: PC, b: PC) => unknown][] = [
     ["取り消し", (a) => a.service.revoke(peerOf(a).fingerprint)],
     ["オフ", (a) => a.service.stop()],
+    ["再作成", (a) => a.service.renewKey()],
     ["切断", () => lastLink().dialed.close()],
     ["相手からの revoked", (_, b) => b.service.revoke(peerOf(b).fingerprint)],
   ];
