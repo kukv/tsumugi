@@ -5,7 +5,7 @@ import { ConflictError } from "../../../domain/errors";
 import { mergeEnv, run } from "../../proc/proc";
 import { removeTemps, startOpts, tempDir } from "../claude/testutil.test";
 import { CodexAdapter } from "./adapter";
-import { FakeCodex, Refusal } from "./fake.test";
+import { FakeCodex, type FakeServer, Refusal } from "./fake.test";
 import { obj, str } from "./json";
 
 afterEach(removeTemps);
@@ -92,14 +92,37 @@ describe("start", () => {
     expect(got).toEqual([own, other]);
   });
 
-  test("会話を始められなければ、片づけて投げる", async () => {
-    const codex = new FakeCodex();
-    codex.on("thread/start", () => {
-      throw new Refusal("だめ");
+  // codex の出す文には、利用者の config.toml の行がそのまま入ることがある
+  const secret = `config.toml:3:1: だめ\n3 | experimental_bearer_token = "sk-secret"`;
+  const hint = "ターミナルで codex が起動するかを確かめてください。詳しい理由はログにあります";
+  for (const [name, method, act, reason] of [
+    ["会話を断られた", "thread/start", () => ({}), "codex に要求を断られました"],
+    ["途中で終わった", "thread/start", (s: FakeServer) => s.exit(3), "codex が終了しました（コード 3）"],
+    ["起こしてすぐ終わった", "initialize", (s: FakeServer) => s.exit(1), "codex が終了しました（コード 1）"],
+  ] as const) {
+    test(`${name}なら、片づけて、codex の出した文を含まない理由で断る`, async () => {
+      const codex = new FakeCodex();
+      codex.on(method, (_, s) => {
+        s.stderr.write(secret);
+        act(s);
+        throw new Refusal(secret);
+      });
+      const err = await failure(adapter(codex).start(startOpts()));
+      expect(err).toBeInstanceOf(ConflictError);
+      expect(err?.message).toBe(`いまの状態ではできません: Codex を起動できません: ${reason}。${hint}`);
+      expect(codex.last.exitCode).not.toBeNull();
+      expect(codex.guards.map((g) => g.closed)).toEqual([true]);
     });
-    expect((await failure(adapter(codex).start(startOpts())))?.message).toBe("だめ");
-    expect(codex.last.exitCode).not.toBeNull();
-    expect(codex.guards.map((g) => g.closed)).toEqual([true]);
+  }
+
+  test("codex のほかの失敗は、理由を出さずに断る", async () => {
+    const spawn = () => {
+      throw new Error("TOKEN=sk-secret");
+    };
+    const a = new CodexAdapter(new FakeCodex().openGuard, process.execPath, spawn);
+    const err = await failure(a.start(startOpts()));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err?.message).toBe(`いまの状態ではできません: Codex を起動できません。${hint}`);
   });
 
   test("途中で取り消されたら、片づけて signal.reason を投げる", async () => {

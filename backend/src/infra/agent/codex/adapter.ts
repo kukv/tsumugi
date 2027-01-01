@@ -7,7 +7,7 @@ import { unavailable } from "./available";
 import type { OpenGuard } from "./guard";
 import { idleStopMs, launch, launchBare, type Spawner } from "./launch";
 import { CodexProcess, commandsOf } from "./process";
-import type { AppServer } from "./server";
+import { type AppServer, ServerError } from "./server";
 import { listModels, listSkills, readPlan, requireLogin } from "./thread";
 import { executable, requireMinVersion } from "./version";
 
@@ -33,13 +33,27 @@ export class CodexAdapter implements Adapter {
     return process.platform === "win32" ? { ...opts, sandbox: undefined } : opts;
   }
 
+  // start は会話を始めるか続きから開く。失敗は、利用者が手を打てるよう理由を添えた ConflictError に包む。
+  // codex の出した文には利用者の設定の中身が混ざりうるので、画面に出る文には入れず、ログにだけ残す。
+  // 呼び出し元の取り消しは signal.reason で投げる。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     const exe = executable(this.#bin);
-    return CodexProcess.open(
-      opts,
-      (scope, onSpawn, s) => launch(exe, this.#spawn, this.#openGuard, { ...opts, sandbox: scope }, onSpawn, s),
-      signal,
-    );
+    try {
+      return await CodexProcess.open(
+        opts,
+        (scope, onSpawn, s) => launch(exe, this.#spawn, this.#openGuard, { ...opts, sandbox: scope }, onSpawn, s),
+        signal,
+      );
+    } catch (cause) {
+      signal?.throwIfAborted();
+      if (cause instanceof ConflictError) throw cause;
+      console.error("Codex を起動できませんでした", { err: errorText(cause) });
+      const why = cause instanceof ServerError ? `: ${cause.shown}` : "";
+      throw new ConflictError(
+        `Codex を起動できません${why}。ターミナルで codex が起動するかを確かめてください。詳しい理由はログにあります`,
+        { cause },
+      );
+    }
   }
 
   // catalog は会話を始めずに、使えるスキルとモデルの一覧を取る。モデルは呼ばない。

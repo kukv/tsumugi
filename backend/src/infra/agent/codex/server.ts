@@ -16,8 +16,23 @@ const defaultRequestTimeoutMs = 30_000;
 // 終わったときのエラーに添える stderr の末尾の大きさ。app-server は動いているあいだもログを書くので、短くする。
 const stderrTail = 1 << 10;
 
+// ServerError は app-server とのやり取りの失敗。message には codex の出した文が入り、利用者の config.toml の行(鍵を含みうる)が
+// そのまま混ざることがある。画面に出すときは、codex の文を含まない shown を使う。
+export class ServerError extends Error {
+  readonly shown: string;
+
+  constructor(message: string, shown: string) {
+    super(message);
+    this.shown = shown;
+  }
+}
+
 // RpcError は app-server が要求を断ったこと。
-export class RpcError extends Error {}
+export class RpcError extends ServerError {
+  constructor(message: string) {
+    super(message, "codex に要求を断られました");
+  }
+}
 
 // app-server から来る要求の番号。返事に同じ値を付ける。
 export type RequestID = string | number;
@@ -80,8 +95,17 @@ export class AppServer {
     // 末尾だけを残したので、先頭で文字が欠けていることがある(壊れた文字は落とす)
     const text = this.#tail.toString("utf8").replaceAll("\uFFFD", "");
     const s = trimSpace(text.replaceAll(/\x1b\[[0-9;]*m/g, ""));
-    // シグナルで止まったときは -1
-    return `codex が終了しました（コード ${this.#p.exitCode ?? -1}）${s === "" ? "" : `: ${s}`}`;
+    return `${this.#exitText()}${s === "" ? "" : `: ${s}`}`;
+  }
+
+  // シグナルで止まったときは -1
+  #exitText(): string {
+    return `codex が終了しました（コード ${this.#p.exitCode ?? -1}）`;
+  }
+
+  #endError(): ServerError {
+    const shown = this.#failure === undefined ? this.#exitText() : "codex を実行できません";
+    return new ServerError(this.reason(), shown);
   }
 
   // listen は届くものの受け手を決める。それまでに届いたものも渡す。
@@ -90,18 +114,16 @@ export class AppServer {
     for (const f of this.#early.splice(0)) f(l);
   }
 
-  // request は要求を送り、返事を待つ。断られたら RpcError、終わっているか上限を過ぎたら Error を投げる。
+  // request は要求を送り、返事を待つ。断られたら RpcError、終わっているか上限を過ぎたら ServerError を投げる。
   async request(method: string, params: Obj, timeoutMs = defaultRequestTimeoutMs): Promise<Obj> {
-    if (this.#ended) throw new Error(this.reason());
+    if (this.#ended) throw this.#endError();
     const id = ++this.#lastID;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await new Promise<Obj>((resolve, reject) => {
         this.#waiters.set(id, { resolve: (v) => resolve(obj(v)), reject });
-        timer = setTimeout(
-          () => reject(new Error(`codex から返事が届きません: ${method}（${timeoutMs} ミリ秒）`)),
-          timeoutMs,
-        );
+        const late = `codex から返事が届きません: ${method}（${timeoutMs} ミリ秒）`;
+        timer = setTimeout(() => reject(new ServerError(late, late)), timeoutMs);
         this.#write({ id, method, params });
       });
     } finally {
@@ -174,7 +196,7 @@ export class AppServer {
   #end(): void {
     if (this.#ended) return;
     this.#ended = true;
-    for (const w of this.#waiters.values()) w.reject(new Error(this.reason()));
+    for (const w of this.#waiters.values()) w.reject(this.#endError());
     this.#exited.resolve();
   }
 }
