@@ -212,6 +212,7 @@ export function newEnv(
     now: clock.now,
     random: (n) => new Uint8Array(n),
     name: "この PC",
+    operations: ["tasks"],
     after: clock.after,
     focused: () => false,
     notify: () => {},

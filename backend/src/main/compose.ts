@@ -25,6 +25,7 @@ import * as attachment from "../domain/attachment/attachment";
 import { errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
+import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
@@ -132,7 +133,12 @@ export type Composed = {
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
-export async function compose(host: Host, sys: System): Promise<Composed> {
+export async function compose(
+  host: Host,
+  sys: System,
+  // テストだけが渡す
+  operations: readonly remote.Operation[] = remote.operations,
+): Promise<Composed> {
   // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
   const warnings: string[] = [];
   // このあとの問題をどれも残せるよう、いちばん先に始める
@@ -240,12 +246,14 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       workspaces: () => store.workspaces().list(),
       tasks: () => store.tasks().list(),
       status: (id) => sessions.status(id),
+      timeline: (id) => sessions.timeline(id),
     },
     publisher,
     now: () => new Date(),
     // 接続コードの合言葉の元なので、暗号用の乱数にする
     random: (bytes) => randomBytes(bytes),
     name: pcName(),
+    operations,
     after: (ms, fn) => {
       const timer = setTimeout(fn, ms);
       return () => clearTimeout(timer);

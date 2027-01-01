@@ -23,6 +23,7 @@ import type {
   PolicySavedView,
   PolicyView,
   PullRequestView,
+  RemoteTimelineView,
   RemoteView,
   RemoteWorkspaceView,
   RepoOptionView,
@@ -102,6 +103,7 @@ export type TsumugiRPC = {
       rejectRemote: Request<{ id: string }, void>;
       revokeRemote: Request<{ id: string }, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
+      remoteTimeline: Request<{ peerId: string; agentId: string }, RemoteTimelineView>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;
@@ -123,6 +125,7 @@ export type TsumugiRPC = {
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
     // remoteChanged はリモート接続の接続コード、許可を待つ相手、覚えた相手のどれかが変わったことで、画面は状態を取り直す。
     // remoteTasksChanged はつないだ相手のタスクの一覧が変わったことで、画面はその相手の一覧を取り直す。
+    // remoteTimelineChanged はつないだ相手の会話が変わったことで、画面はその会話を取り直す。agentId は相手の PC のもの。
     // windowFrame は窓の大きさが変わるたびに送る全画面かどうか(main/electrobun.ts)。
     messages: {
       agentEvent: { agentId: string; kind: string };
@@ -133,6 +136,7 @@ export type TsumugiRPC = {
       windowFrame: { fullscreen: boolean };
       remoteChanged: Record<string, never>;
       remoteTasksChanged: { peerId: string };
+      remoteTimelineChanged: { peerId: string; agentId: string };
     };
   };
 };
