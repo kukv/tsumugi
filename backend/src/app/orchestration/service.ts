@@ -301,8 +301,9 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(id, signal);
     const a = t.agent(id);
     const got = await this.deps.sessions.receive(id, m, signal);
-    // copyToLead は届けられなくても投げない
-    if (got.kind === "accepted") void this.copyToLead(t, a, m.text, signal);
+    // copyToLead は届けられなくても投げない。エラーの文は届いた文を持ちうるので、種類だけを残す
+    const kindOnly = (e: unknown) => (e instanceof Error ? e.name : typeof e);
+    if (got.kind === "accepted") void this.copyToLead(t, a, m.text, signal, kindOnly);
     return got;
   }
 
@@ -318,7 +319,13 @@ export class Service implements WsHandlers {
   }
 
   // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
-  private async copyToLead(t: task.Task, a: agent.Member, text: string, signal?: AbortSignal): Promise<void> {
+  private async copyToLead(
+    t: task.Task,
+    a: agent.Member,
+    text: string,
+    signal?: AbortSignal,
+    describe: (e: unknown) => string = errorText,
+  ): Promise<void> {
     const o = task.userCopyTo(t, a.id);
     if (o === undefined) {
       return;
@@ -329,7 +336,7 @@ export class Service implements WsHandlers {
       console.error("リードに利用者の発言を知らせられません", {
         agent: a.id.toString(),
         lead: o.id.toString(),
-        err: errorText(e),
+        err: describe(e),
       });
     }
   }

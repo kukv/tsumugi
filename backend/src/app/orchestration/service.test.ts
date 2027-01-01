@@ -438,14 +438,20 @@ describe("別の PC から届いた文", () => {
     held.resolve();
   });
 
-  test("写しに失敗しても、受け付けたと返し、ログに残すだけにする", async () => {
+  // エラーの文は届いた文を持ちうるので、種類だけを残す
+  test("写しに失敗しても、受け付けたと返し、ログには種類だけを残す", async () => {
     const errLog = spyOn(console, "error").mockImplementation(() => {});
     try {
       const e = newEnv(tk);
-      e.sessions.deliverErr = new Error("書けません");
+      e.sessions.deliverErr = new TypeError(`書けません ${m.text}`);
       expect(await e.svc.sendFromPeer(br.id, m)).toEqual({ kind: "accepted" });
       await settle();
-      expect(errLog).toHaveBeenCalledTimes(1);
+      expect(errLog.mock.calls).toEqual([
+        [
+          "リードに利用者の発言を知らせられません",
+          { agent: br.id.toString(), lead: leadOf(tk).id.toString(), err: "TypeError" },
+        ],
+      ]);
     } finally {
       errLog.mockRestore();
     }

@@ -1245,11 +1245,12 @@ describe("送る頼みに答える側", () => {
     expect(e.accepted).toEqual([]);
   });
 
-  test("待っている頼みが 4 件あれば busy", async () => {
+  // ID の覚えを知らないので、届いていないと言い切れない
+  test("待っている頼みが 4 件あれば uncertain", async () => {
     const e = answering();
     for (let id = 1; id <= 5; id++) e.exchange.receive(request(id));
     e.exchange.receive(posted(6));
-    expect(e.sent.at(-1)).toEqual({ type: "refused", id: 6, reason: "busy" });
+    expect(e.sent.at(-1)).toEqual({ type: "refused", id: 6, reason: "uncertain" });
     await e.clock.advance(5_000);
     expect(e.accepted).toEqual([]);
   });

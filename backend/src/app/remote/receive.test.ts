@@ -1,13 +1,15 @@
 // 相手から届いた 1 通を受ける側。本物の Service、Manager、OrchestrationService をつなぎ、相手の通信は 1 行ずつ送る。
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
+import * as model from "../../domain/model/model";
 import * as remote from "../../domain/remote/remote";
+import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
 import { Recorder } from "../apptest/recorder";
 import { settle } from "../apptest/settle";
 import { Service as Orchestration } from "../orchestration/service";
-import { type Env, newEnv, turnEnd, waitStatus } from "../session/helpers.test";
+import { type Env, newEnv, permissionEvent, permissionItem, turnEnd, waitStatus } from "../session/helpers.test";
 import {
   FakeCatalog,
   FakeClock,
@@ -348,6 +350,29 @@ describe("同じ文が 2 度届かない", () => {
     expect(again.answer()).toBe("busy");
     release();
     await settle();
+  });
+
+  test("記録済みの ID を、待ちが一杯の接続で送り直しても busy と答えず、記録は増えない", async () => {
+    const e = await setup();
+    e.env.cli.failNextSend(0, new Error("送れません"));
+    expect(await e.send()).toBe("uncertain");
+    // 会話の読み取りを止めて、同じ接続の待ちを一杯にする
+    const list = e.env.tl.list.bind(e.env.tl);
+    const g = gated(list);
+    e.env.tl.list = g.held;
+    for (let id = 1; id <= 5; id++) {
+      const request = { type: "request", id, operation: "timeline", agent: e.env.id.toString() };
+      e.link().dialed.send(JSON.stringify(request));
+    }
+    await settle();
+    expect(g.state.waiting).toBe(1);
+
+    const again = await e.post();
+    expect(again.answer()).toBe("uncertain");
+    e.env.tl.list = list;
+    g.open();
+    await settle();
+    expect(await e.messages()).toHaveLength(1);
   });
 
   test("断った ID は、許可したあとに送り直せる", async () => {
@@ -813,5 +838,63 @@ describe("返事は 20 秒で打ち切る", () => {
     expect(await e.send()).toBe("accepted");
     await clock.advance(5_000);
     expect(clock.pending).toBeLessThanOrEqual(before);
+  });
+});
+
+describe("Codex のエージェントへの送信", () => {
+  // 宛先だけを Codex にする。リードは Claude のまま
+  async function codexSetup(enabled = true) {
+    const e = await setup();
+    const def = settings.defaultAISettings;
+    e.env.setAI(settings.newAISettings({ ...def, openai: { ...def.openai, enabled } }));
+    const t = await e.env.store.findByAgent(e.env.id);
+    const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
+    await e.env.store.update(t.id, (cur) => cur.choose(e.env.id, openai));
+    return e;
+  }
+
+  test("停止中は起動して渡し、受け付けたと返す", async () => {
+    const e = await codexSetup();
+    expect(await e.send()).toBe("accepted");
+    expect(await e.messages()).toMatchObject([{ role: "user", text, via: peerName }]);
+    expect(e.env.codex.processes()[0]?.sent()).toEqual([text]);
+  });
+
+  test("対応待ちは受け付け、状態は対応待ちのままで、確認に答えない", async () => {
+    const e = await codexSetup();
+    expect(await e.send("s0")).toBe("accepted");
+    e.env.codex.last().emit(permissionEvent("r1"));
+    await waitStatus(e.env, "waiting");
+
+    expect(await e.send()).toBe("accepted");
+    expect(e.env.codex.last().sent()).toEqual([text, text]);
+    expect(e.env.m.status(e.env.id)).toBe("waiting");
+    expect((await permissionItem(e.env, "r1")).permission).toBe("pending");
+    expect(e.env.codex.last().responses()).toEqual([]);
+  });
+
+  test("起動が 20 秒で終わらなければ busy。終わっても記録せず停止中に戻り、同じ ID の送り直しが届く", async () => {
+    const e = await codexSetup();
+    const release = e.env.codex.holdStart();
+    const sending = await e.post();
+    await clock.advance(20_000);
+    expect(sending.answer()).toBe("busy");
+    release();
+    await settle();
+    expect(await e.messages()).toEqual([]);
+    expect(e.env.codex.processes()[0]?.sent()).toEqual([]);
+    expect(e.env.m.status(e.env.id)).toBe("stopped");
+
+    expect(await e.send()).toBe("accepted");
+    expect(await e.messages()).toHaveLength(1);
+    expect(e.env.codex.last().sent()).toEqual([text]);
+  });
+
+  test("Codex がオフなら断り、起動も記録もしない", async () => {
+    const e = await codexSetup(false);
+    expect(await e.send()).toBe("unavailable");
+    expect(e.env.codex.starts()).toEqual([]);
+    expect(e.env.cli.starts()).toEqual([]);
+    expect(await e.messages()).toEqual([]);
   });
 });

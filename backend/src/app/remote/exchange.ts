@@ -366,7 +366,8 @@ export class Exchange {
         if (agent === undefined || text === undefined || sendId === undefined || !remote.isSend(text, sendId)) {
           return this.refuse(id, "failed");
         }
-        if (full) return this.refuse(id, "busy");
+        // ここは ID の覚えを知らず、届いていないと言い切れない
+        if (full) return this.refuse(id, "uncertain");
         const sending: Sending = { agent, text, sendId, receivedAt, closed: () => this.closed };
         this.pending.push(() =>
           this.answer(
