@@ -7,20 +7,22 @@ import { ChoiceMenu } from "../model/ChoiceMenu";
 import { enabledAIs } from "../model/enabledAIs";
 import { aiNames } from "../model/labels";
 
-// Codex を動かすアダプターがまだ無いので、オンにできない。足すとき(設計書 docs/superpowers/specs/2027-01-02-codex-support-design.md の
-// 7 節の手順 4)に、backend/src/domain/model/model.ts の requireUsable と一緒に外す
-const codexReady = false;
-
 const switchNames: Record<AI, string> = { claude: "Claude を使う", openai: "Codex を使う" };
 
 // 判定の正本はバックエンド。「保存」を押せるかだけに使う
 export const isThresholdValid = ({ threshold }: AISettingsView) =>
   Number.isInteger(threshold) && threshold >= 1 && threshold <= 100;
 
-type Props = { value: AISettingsView; onChange: (value: AISettingsView) => void; disabled: boolean };
+type Props = {
+  value: AISettingsView;
+  onChange: (value: AISettingsView) => void;
+  // この OS で Codex を使えない理由。使えるなら空
+  codexUnavailable: string;
+  disabled: boolean;
+};
 
 // 使う AI と、選ぶ初期値。自動で選ぶための欄は、両方オンのときだけ出す
-export function AIFields({ value, onChange, disabled }: Props) {
+export function AIFields({ value, onChange, codexUnavailable, disabled }: Props) {
   const ais = enabledAIs(value);
   const switchTo = (on: string[]) => {
     const next = {
@@ -35,12 +37,13 @@ export function AIFields({ value, onChange, disabled }: Props) {
   };
   const option = (ai: AI) => {
     const last = ais.length === 1 && ais[0] === ai;
-    const notReady = ai === "openai" && !codexReady && !value.openai.enabled;
+    // もうオンなら、オフに戻せるようにする
+    const unavailable = ai === "openai" && !value.openai.enabled ? codexUnavailable : "";
     return {
       value: ai,
       label: switchNames[ai],
-      disabled: last || notReady,
-      description: notReady ? "まだ使えません" : last ? "1 つはオンにします" : undefined,
+      disabled: last || unavailable !== "",
+      description: unavailable || (last ? "1 つはオンにします" : undefined),
     };
   };
   return (

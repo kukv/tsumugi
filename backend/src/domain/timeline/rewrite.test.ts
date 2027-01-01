@@ -30,7 +30,7 @@ const E = timelinetest.event({ kind: "turn_end" });
 const C = timelinetest.event({ kind: "compacted" });
 const W = (id: string, resumeAt: string) =>
   timelinetest.event({ kind: "rewrite", messageID: id, resumeAt: resumeAt || undefined });
-const restarted = from(timeline.fromAppToUser, timeline.sessionRestarted);
+const restarted = from(timeline.fromAppToUser, timeline.sessionRestarted("claude"));
 
 // 記録を読める名前にする
 const names = (evs: readonly timeline.Event[]) =>

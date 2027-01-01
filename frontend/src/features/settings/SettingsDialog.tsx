@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { type AISettingsView, errorMessage } from "../../api/client";
+import { type AISettingsView, ApiError, errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { Dialog } from "../../ui/Dialog";
@@ -49,6 +49,8 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const [confirming, setConfirming] = useState(false);
   const pending = saveLocations.isPending || setRemote.isPending || saveAI.isPending;
   const error = saveAI.error ?? saveLocations.error ?? setRemote.error;
+  // オンにした AI が使えないと、AI の設定も、そのあとに保存する置き場所とリモート接続のオンも保存しない
+  const refusedAI = saveAI.error instanceof ApiError && saveAI.error.code === "conflict";
   // 欄を変えたときと保存を押し直したときは、前の保存の失敗は消す
   const resetErrors = () => {
     if (saveLocations.isError) saveLocations.reset();
@@ -117,7 +119,14 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
-        {ai && <AIFields value={ai} onChange={changeAI} disabled={pending} />}
+        {ai && (
+          <AIFields
+            value={ai}
+            onChange={changeAI}
+            codexUnavailable={settings.data.codexUnavailable}
+            disabled={pending}
+          />
+        )}
         <CheckboxGroup
           label="開発中の機能"
           options={[
@@ -132,7 +141,12 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           onValueChange={(value) => changeRemote(value.includes("remote"))}
           disabled={pending}
         />
-        {error && <ErrorText>{errorMessage(error)}</ErrorText>}
+        {error && (
+          <ErrorText>
+            {errorMessage(error)}
+            {refusedAI && <span className="block">{unsavedNote(editedRemote === false)}</span>}
+          </ErrorText>
+        )}
       </form>
     );
   }
@@ -178,6 +192,14 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
       {body}
     </Dialog>
   );
+}
+
+// オンにした AI が使えず、保存をやめたときに、ほかの変更がどうなったかを伝える文。リモート接続のオフだけは、先に済んでいる
+function unsavedNote(remoteOff: boolean): string {
+  const state = remoteOff
+    ? "リモート接続はオフにしましたが、ほかの変更は保存していません。"
+    : "変更はどれも保存していません。";
+  return `${state}オンにした AI をオフに戻すと、ほかの変更を保存できます。`;
 }
 
 // next にするとオフになる AI に、動いている会話があれば、止まることを伝える文を返す。無ければ空

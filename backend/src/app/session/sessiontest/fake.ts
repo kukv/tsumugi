@@ -85,6 +85,7 @@ export class ConfigRoots implements SessionConfigRoots {
 // Adapter は session の Adapter のフェイク。start のたびに新しい Process を作り、指定と一緒に記録する。
 export class Adapter implements SessionAdapter {
   private readonly watch: Watch;
+  private readonly ai: model.AI; // 起動するプロセスの AI
   private readonly opts: StartOptions[] = [];
   private readonly procs: Process[] = [];
   private err: unknown;
@@ -97,8 +98,9 @@ export class Adapter implements SessionAdapter {
   private planGate: Promise<void> | undefined;
   private nextSend: { readonly after: number; readonly err: unknown } | undefined;
 
-  constructor(watch: Watch) {
+  constructor(watch: Watch, ai: model.AI = "claude") {
     this.watch = watch;
+    this.ai = ai;
   }
 
   // failPrepare は以後の prepare が err を投げるようにする。undefined で元に戻す。
@@ -146,6 +148,7 @@ export class Adapter implements SessionAdapter {
     if (this.gate !== undefined) await this.gate;
     if (this.err !== undefined) throw this.err;
     const p = new Process(this.watch);
+    p.ai = this.ai;
     if (this.nextSend !== undefined) p.failSend(this.nextSend.after, this.nextSend.err);
     this.nextSend = undefined;
     this.opts.push(opts);

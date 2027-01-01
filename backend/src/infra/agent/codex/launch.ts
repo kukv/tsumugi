@@ -9,6 +9,7 @@ import { envOf } from "../claude/options";
 import type { HookInfo, LaunchGuard, OpenGuard } from "./guard";
 import { arr, obj, str } from "./json";
 import { AppServer, type Spawned } from "./server";
+import { requireLogin } from "./thread";
 
 export type Spawner = (cmd: string, args: readonly string[], opts: GroupOptions) => Spawned;
 
@@ -16,6 +17,7 @@ export type Spawner = (cmd: string, args: readonly string[], opts: GroupOptions)
 export type Launched = {
   readonly server: AppServer;
   readonly profile: string | undefined;
+  readonly onDenied: LaunchGuard["onDenied"];
   readonly closed: Promise<void>;
 };
 
@@ -26,7 +28,7 @@ const gitTimeout = 10_000;
 // -c で渡したフックの source。
 const ownSource = "sessionFlags";
 
-// launch は守りを開き、フックを信頼済みにした app-server を起こす。フックを信頼済みにできなければ起動しない。
+// launch は守りを開き、フックを信頼済みにした app-server を起こす。ログインしていないか、フックを信頼済みにできなければ起動しない。
 // フックのハッシュは app-server に聞かないと分からないので、1 度起こして聞き、止めてから起こし直す。
 // onSpawn には起こしたものを渡す(起動の途中でも止められるように)。途中で失敗したら、全部片づけてから投げる。
 // 呼び出し元の取り消しは signal.reason で投げる。
@@ -45,6 +47,7 @@ export async function launch(
   let server: AppServer | undefined;
   try {
     server = await open(guard.args);
+    await requireLogin(server);
     const trust = guard.trustArgs(await listHooks(server, opts));
     await server.stop(idleStopMs);
     server = await open([...guard.args, ...trust]);
@@ -61,10 +64,10 @@ export async function launch(
     throw e;
   }
   const closed = server.exited.then(() => closeGuard(guard));
-  return { server, profile: guard.profile, closed };
+  return { server, profile: guard.profile, onDenied: (listener) => guard.onDenied(listener), closed };
 }
 
-// launchBare は、会話を始めずに一覧を取るためだけの app-server を、守りなしで起こす。
+// launchBare は、会話を始めずに一覧を取るためだけの app-server を、守りなしで起こす。取り消されたら止めて signal.reason で投げる。
 export async function launchBare(
   exe: string,
   spawn: Spawner,
@@ -73,13 +76,18 @@ export async function launchBare(
 ): Promise<AppServer> {
   signal?.throwIfAborted();
   const server = await openServer(exe, spawn, await untrusted(opts.cwd.toString(), signal), opts, () => {}, signal);
+  const kill = () => server.kill();
+  signal?.addEventListener("abort", kill, { once: true });
   try {
     await addSkills(server, opts);
+    return server;
   } catch (e) {
     await server.stop(0);
+    signal?.throwIfAborted();
     throw e;
+  } finally {
+    signal?.removeEventListener("abort", kill);
   }
-  return server;
 }
 
 // openServer は app-server を起こし、やり取りを始められるようにする。取り消されたら止めて signal.reason で投げる。

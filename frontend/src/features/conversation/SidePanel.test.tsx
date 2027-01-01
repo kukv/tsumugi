@@ -46,6 +46,14 @@ test("見出し「コンテキスト」の下に、全員をツリーの順に�
   expect(rows[0]?.title).toBe("リード\n84,000 / 200,000（自動圧縮の枠）");
 });
 
+test("CLI の名前は、その会話の AI に合わせる", async () => {
+  const codexLead = { ...sampleLead, choice: { ai: "openai" as const, model: "", effort: "" } };
+  renderWithApi(<SidePanel task={{ ...task, agents: [codexLead] }} agent={codexLead} onOpen={() => {}} />, {
+    api: fakeApi({ contextUsage: async () => usage({}) }),
+  });
+  expect(await contextList().findByText("OpenAI")).toBeTruthy();
+});
+
 test("high の行の棒は注意の色にする", async () => {
   renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={() => {}} />, {
     api: fakeApi({
