@@ -516,7 +516,8 @@ export class Service {
     }
     // 確かめた URL と開く URL を同じにするため、読んだ結果を渡す
     if (!this.d.openExternal(parsed.href)) {
-      throw new Error(`URL ${quote(url)} を開けませんでした`);
+      // この文はログに出る。URL は相手の PC から届いた会話のものかもしれないので入れない
+      throw new Error("URL を開けませんでした");
     }
   }
 
