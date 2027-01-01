@@ -20,6 +20,10 @@ const reject = (why: string) => `いまの状態ではできません: Codex の
 
 const input = (cwd: string, tool: string, toolInput: unknown, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: toolInput, cwd, ...extra });
+type Output = {
+  hookSpecificOutput: { hookEventName: string; permissionDecision: string; updatedInput: { command: string } };
+};
+const outputOf = (out: string) => (JSON.parse(out) as Output).hookSpecificOutput;
 const patch = (...files: string[]) =>
   ["*** Begin Patch", ...files.flatMap((f) => [`*** Add File: ${f}`, "+x"]), "*** End Patch"].join("\n");
 
@@ -84,7 +88,7 @@ describe("TestJudgeHook", () => {
     const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), bash);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^[\x20-\x7e]+$/);
-    const { hookSpecificOutput: h } = JSON.parse(r.out);
+    const h = outputOf(r.out);
     expect(h).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "allow" });
     expect(h.updatedInput.command).toContain(bash);
     expect(unwrapCommand(h.updatedInput.command)).toBe("echo 日本語");
@@ -219,7 +223,7 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
         const ok = await runHook(command, wt, input(wt, "Bash", { command: "echo 日本語" }));
         expect(ok).toMatchObject({ code: 0, stderr: "" });
         if (onWindows) {
-          expect(unwrapCommand(JSON.parse(ok.stdout).hookSpecificOutput.updatedInput.command)).toBe("echo 日本語");
+          expect(unwrapCommand(outputOf(ok.stdout).updatedInput.command)).toBe("echo 日本語");
         } else {
           expect(ok.stdout).toBe("");
         }
