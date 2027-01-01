@@ -5,7 +5,7 @@ import { RadioGroup } from "../../ui/RadioGroup";
 import { TextField } from "../../ui/TextField";
 import { ChoiceMenu } from "../model/ChoiceMenu";
 import { enabledAIs } from "../model/enabledAIs";
-import { aiNames } from "../model/labels";
+import { aiNames, autoChoice, isFixed } from "../model/labels";
 
 const switchNames: Record<AI, string> = { claude: "Claude を使う", openai: "Codex を使う" };
 
@@ -30,10 +30,10 @@ export function AIFields({ value, onChange, codexUnavailable, disabled }: Props)
       claude: { ...value.claude, enabled: on.includes("claude") },
       openai: { ...value.openai, enabled: on.includes("openai") },
     };
-    // 初期値の AI をオフにしたら、保存するとなる値(もう一方の既定)を先に見せる
+    // 初期値の AI をオフにしたら、保存するとなる値(もう一方の既定)を先に見せる。自動はそのまま残す
     const [rest] = enabledAIs(next);
     const usable = (c: AISettingsView["lead"]) => (next[c.ai].enabled ? c : { ai: rest, model: "", effort: "" });
-    onChange({ ...next, lead: usable(value.lead), agent: usable(value.agent) });
+    onChange({ ...next, lead: usable(value.lead), agent: isFixed(value.agent) ? usable(value.agent) : value.agent });
   };
   const option = (ai: AI) => {
     const last = ais.length === 1 && ais[0] === ai;
@@ -72,6 +72,7 @@ export function AIFields({ value, onChange, codexUnavailable, disabled }: Props)
             ais={ais}
             disabled={disabled}
             onChoose={(agent) => onChange({ ...value, agent })}
+            onChooseAuto={() => onChange({ ...value, agent: autoChoice })}
           />
         </Row>
       </Group>

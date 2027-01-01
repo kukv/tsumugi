@@ -18,6 +18,16 @@ export function inputText(input: string): string {
   return first ?? input;
 }
 
+// 道具の入力(JSON の文字列)の、名前が key の文字列の値。無ければ空
+export function inputValue(input: string, key: string): string {
+  try {
+    const value = (JSON.parse(input) as Record<string, unknown> | null)?.[key];
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
 // 1 行にして長いものは切る
 export function head(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();

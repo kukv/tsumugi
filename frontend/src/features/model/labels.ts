@@ -1,6 +1,13 @@
-import type { AI, AppliedModelView, ChoiceView } from "../../api/client";
+import type { AI, AppliedModelView, ChoiceView, SpawnChoiceView } from "../../api/client";
 
 export const aiNames: Record<AI, string> = { claude: "Claude", openai: "OpenAI" };
+
+// 使用率を見て AI を選ぶ選択
+export const autoChoice: SpawnChoiceView = { ai: "auto", model: "", effort: "" };
+export const autoLabel = "自動";
+
+// AI が決まっている選択か(自動でない)
+export const isFixed = (choice: SpawnChoiceView): choice is ChoiceView => choice.ai !== "auto";
 
 const defaultLabel = "既定";
 
