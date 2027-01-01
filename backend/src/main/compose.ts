@@ -25,6 +25,7 @@ import * as attachment from "../domain/attachment/attachment";
 import { errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
+import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
@@ -240,12 +241,14 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       workspaces: () => store.workspaces().list(),
       tasks: () => store.tasks().list(),
       status: (id) => sessions.status(id),
+      timeline: (id) => sessions.timeline(id),
     },
     publisher,
     now: () => new Date(),
     // 接続コードの合言葉の元なので、暗号用の乱数にする
     random: (bytes) => randomBytes(bytes),
     name: pcName(),
+    operations: remote.operations,
     after: (ms, fn) => {
       const timer = setTimeout(fn, ms);
       return () => clearTimeout(timer);

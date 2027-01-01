@@ -20,16 +20,28 @@ afterEach(() => {
   warned.mockRestore();
 });
 
-function setup(operations: readonly remote.Operation[] = remote.operations) {
+const both: readonly remote.Operation[] = ["tasks", "timeline"];
+
+// theirs は相手の hello の操作、own はこの PC の操作
+function setup(theirs: readonly remote.Operation[] = both, own: readonly remote.Operation[] = both) {
   const clock = new FakeClock();
   const catalog = new FakeCatalog();
   const sent: remote.Message[] = [];
   const changed = { count: 0 };
+  // 会話が変わったと伝えられたエージェント
+  const conversations: string[] = [];
   const exchange = new Exchange(
-    { send: (m) => sent.push(m), after: clock.after, catalog, onChanged: () => changed.count++ },
-    operations,
+    {
+      send: (m) => sent.push(m),
+      after: clock.after,
+      catalog,
+      onChanged: () => changed.count++,
+      onTimelineChanged: (agent) => conversations.push(agent),
+    },
+    own,
+    theirs,
   );
-  return { clock, catalog, sent, changed, exchange };
+  return { clock, catalog, sent, changed, conversations, exchange };
 }
 
 type Env = ReturnType<typeof setup>;
@@ -66,7 +78,7 @@ describe("頼む側", () => {
     expect(e.sent).toEqual([{ type: "request", id: 1, operation: "tasks" }]);
 
     reply(e, 1, remote.formatTasks(list("1 つ目")));
-    await settle();
+    await e.clock.advance(750);
     expect(e.sent).toEqual([
       { type: "request", id: 1, operation: "tasks" },
       { type: "request", id: 2, operation: "tasks" },
@@ -74,6 +86,7 @@ describe("頼む側", () => {
     reply(e, 2, remote.formatTasks(list("2 つ目")));
     expect(await first.done).toEqual(list("1 つ目"));
     expect(await second.done).toEqual(list("2 つ目"));
+    await e.clock.advance(750);
     expect(e.clock.pending).toBe(0);
   });
 
@@ -121,6 +134,7 @@ describe("頼む側", () => {
     const asked = await ask(e);
     e.exchange.receive({ type: "refused", id: 1, reason });
     await fails(asked.done, message);
+    await e.clock.advance(750);
     expect(e.clock.pending).toBe(0);
   });
 
@@ -133,6 +147,7 @@ describe("頼む側", () => {
     const asked = await ask(e);
     for (const [i, body] of bodies.entries()) reply(e, 1, body, _ === "壊れた一覧" && i === bodies.length - 1);
     await fails(asked.done, unreadable);
+    await e.clock.advance(750);
     expect(e.clock.pending).toBe(0);
 
     const next = await ask(e);
@@ -147,6 +162,7 @@ describe("頼む側", () => {
     const parts = remote.split(JSON.stringify([{ title: "work", tasks }]));
     for (const [i, body] of parts.entries()) reply(e, 1, body, i === parts.length - 1);
     await fails(asked.done, "いまの状態ではできません: タスクが多すぎて表示できません");
+    await e.clock.advance(750);
     expect(e.clock.pending).toBe(0);
 
     const next = await ask(e);
@@ -362,5 +378,384 @@ describe("変化の知らせ", () => {
     await e.clock.advance(1000);
     expect(e.sent).toHaveLength(sent);
     expect(e.changed.count).toBe(0);
+  });
+});
+
+const switched = "いまの状態ではできません: 別の会話を開いたので、読み込みをやめました";
+const noTask = "いまの状態ではできません: 相手の PC にこのタスクはありません";
+
+const conversation = (text: string): remote.SharedTimeline => ({
+  omitted: 0,
+  items: [{ kind: "error", at: new Date(0), text }],
+});
+
+async function open(e: Env, agent: string) {
+  const done = e.exchange.timeline(agent);
+  done.catch(() => {});
+  await settle();
+  return { done };
+}
+
+const answerTimeline = (e: Env, id: number, text: string) => reply(e, id, remote.formatTimeline(conversation(text)));
+
+const requests = (e: Env) => e.sent.filter((m) => m.type === "request");
+
+describe("会話を頼む側", () => {
+  test("会話を頼んで読む", async () => {
+    const e = setup();
+    expect(e.exchange.canReadTimeline).toBe(true);
+    const asked = await open(e, "a1");
+    expect(e.sent).toEqual([{ type: "request", id: 1, operation: "timeline", agent: "a1" }]);
+    answerTimeline(e, 1, "本文");
+    expect(await asked.done).toEqual(conversation("本文"));
+  });
+
+  test.each<[string, readonly remote.Operation[], readonly remote.Operation[]]>([
+    ["相手", ["tasks"], both],
+    ["自分", both, ["tasks"]],
+  ])("%sの操作に timeline が無ければ、1 通も頼まない", async (_, theirs, own) => {
+    const e = setup(theirs, own);
+    expect(e.exchange.canReadTimeline).toBe(false);
+    await fails(e.exchange.timeline("a1"), unsupported);
+    expect(e.sent).toEqual([]);
+  });
+
+  test("自分の操作に tasks が無ければ、一覧も頼まない", async () => {
+    const e = setup(both, []);
+    expect(e.exchange.canListTasks).toBe(false);
+    await fails(e.exchange.tasks(), unsupported);
+    expect(e.sent).toEqual([]);
+  });
+
+  test("一覧と会話を合わせて 1 件ずつ、始めてから 750 ms あけて頼む", async () => {
+    const e = setup();
+    const tasks = await ask(e);
+    const opened = await open(e, "a1");
+    expect(requests(e)).toHaveLength(1);
+    // 返事がすぐ来ても、750 ms たつまで次を送らない
+    reply(e, 1);
+    await e.clock.advance(749);
+    expect(requests(e)).toHaveLength(1);
+    await e.clock.advance(1);
+    expect(requests(e).map((m) => m.operation)).toEqual(["tasks", "timeline"]);
+    answerTimeline(e, 2, "本文");
+    await tasks.done;
+    await opened.done;
+    const again = await ask(e);
+    expect(requests(e)).toHaveLength(2);
+    await e.clock.advance(750);
+    expect(requests(e)).toHaveLength(3);
+    reply(e, 3);
+    await again.done;
+  });
+
+  test("750 ms より長く待った返事のあとは、すぐ次を頼む", async () => {
+    const e = setup();
+    await ask(e);
+    await open(e, "a1");
+    await e.clock.advance(5000);
+    expect(requests(e)).toHaveLength(1);
+    reply(e, 1);
+    expect(requests(e)).toHaveLength(2);
+  });
+
+  test("まだ送っていない会話の頼みは、最後の 1 つだけ残す", async () => {
+    const e = setup();
+    await ask(e);
+    const first = await open(e, "a1");
+    const second = await open(e, "a2");
+    await fails(first.done, switched);
+    const third = await open(e, "a3");
+    await fails(second.done, switched);
+    reply(e, 1);
+    await e.clock.advance(750);
+    expect(requests(e).map((m) => m.agent)).toEqual([undefined, "a3"]);
+    answerTimeline(e, 2, "本文");
+    expect(await third.done).toEqual(conversation("本文"));
+  });
+
+  test("待っている同じ会話と一覧は、結果を一緒に待つ", async () => {
+    const e = setup();
+    await open(e, "a0");
+    const conversations = [await open(e, "a1"), await open(e, "a1")];
+    const lists = [await ask(e), await ask(e)];
+    answerTimeline(e, 1, "0");
+    await e.clock.advance(750);
+    answerTimeline(e, 2, "1");
+    await e.clock.advance(750);
+    reply(e, 3);
+    for (const c of conversations) expect(await c.done).toEqual(conversation("1"));
+    for (const l of lists) expect(await l.done).toEqual(list("work"));
+    await e.clock.advance(750);
+    expect(requests(e)).toHaveLength(3);
+  });
+
+  test("送ったあとの同じ会話の頼みは、あらためて頼む", async () => {
+    const e = setup();
+    const first = await open(e, "a1");
+    const second = await open(e, "a1");
+    answerTimeline(e, 1, "古い");
+    await e.clock.advance(750);
+    answerTimeline(e, 2, "新しい");
+    expect(await first.done).toEqual(conversation("古い"));
+    expect(await second.done).toEqual(conversation("新しい"));
+  });
+
+  test("閉じると、待っている頼みもすぐ終わり、タイマーを残さない", async () => {
+    const e = setup();
+    const asked = [await ask(e), await open(e, "a1"), await ask(e)];
+    e.exchange.close();
+    for (const a of asked) await fails(a.done, notConnected);
+    await fails(e.exchange.timeline("a1"), notConnected);
+    expect(requests(e)).toHaveLength(1);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("not_found は、タスクが無いと伝える", async () => {
+    const e = setup();
+    const asked = await open(e, "a1");
+    e.exchange.receive({ type: "refused", id: 1, reason: "not_found" });
+    await fails(asked.done, noTask);
+  });
+
+  test("壊れた会話は中身を出さずに終わる", async () => {
+    const e = setup();
+    const asked = await open(e, "a1");
+    reply(e, 1, payload);
+    await fails(asked.done, unreadable);
+  });
+});
+
+describe("相手の会話の変化の知らせ", () => {
+  const changed = (agent: string) => ({ type: "changed", operation: "timeline", agent }) as const;
+
+  test("最後に頼んだ 1 体の分だけを受ける", async () => {
+    const e = setup();
+    e.exchange.receive(changed("a1"));
+    await open(e, "a1");
+    e.exchange.receive(changed("a2"));
+    expect(e.conversations).toEqual([]);
+    e.exchange.receive(changed("a1"));
+    expect(e.conversations).toEqual(["a1"]);
+    expect(e.changed.count).toBe(0);
+  });
+
+  test("1 秒に 1 回まで伝え、間に届いた分は最後に 1 回伝える", async () => {
+    const e = setup();
+    await open(e, "a1");
+    for (let i = 0; i < 50; i++) e.exchange.receive(changed("a1"));
+    expect(e.conversations).toEqual(["a1"]);
+    await e.clock.advance(999);
+    expect(e.conversations).toHaveLength(1);
+    await e.clock.advance(1);
+    expect(e.conversations).toEqual(["a1", "a1"]);
+    await e.clock.advance(5000);
+    expect(e.conversations).toHaveLength(2);
+  });
+
+  test("別の会話に移ったら、前の会話のまだ伝えていない分は捨てる", async () => {
+    const e = setup();
+    await open(e, "a1");
+    e.exchange.receive(changed("a1"));
+    e.exchange.receive(changed("a1"));
+    await open(e, "a2");
+    await e.clock.advance(1000);
+    expect(e.conversations).toEqual(["a1"]);
+    e.exchange.receive(changed("a2"));
+    expect(e.conversations).toEqual(["a1", "a2"]);
+  });
+
+  test("閉じたあとは伝えず、タイマーも残さない", async () => {
+    const e = setup();
+    await open(e, "a1");
+    e.exchange.receive(changed("a1"));
+    e.exchange.receive(changed("a1"));
+    e.exchange.close();
+    expect(e.clock.pending).toBe(0);
+    e.exchange.receive(changed("a1"));
+    expect(e.conversations).toEqual(["a1"]);
+  });
+});
+
+const requestTimeline = (id: number, agent: string | undefined) =>
+  ({ type: "request", id, operation: "timeline", agent }) as const;
+
+// 会話を持つエージェントを 1 体足す
+function member(e: Env, text = "本文"): string {
+  const id = e.catalog.add("タスク").members()[0]?.id.toString() ?? "";
+  e.catalog.say(id, text);
+  return id;
+}
+
+describe("会話を答える側", () => {
+  test("会話を分けて順に返し、最後だけ last にする", async () => {
+    const e = setup();
+    const id = member(e, "あ".repeat(15_000));
+    e.catalog.say(id, "い".repeat(15_000));
+    e.exchange.receive(requestTimeline(7, id));
+    await settle();
+    const responses = e.sent.filter((m) => m.type === "response");
+    expect(responses).toHaveLength(e.sent.length);
+    expect(responses.map((m) => [m.id, m.last])).toEqual([
+      [7, false],
+      [7, true],
+    ]);
+    expect(remote.parseTimeline(responses.map((m) => m.body).join("")).items).toHaveLength(2);
+  });
+
+  test.each([
+    ["アーカイブ済み", true],
+    ["知らない", false],
+  ])("%sのエージェントは not_found で、記録を読まない", async (_, archived) => {
+    const e = setup();
+    let id = "none";
+    if (archived) {
+      id = member(e, payload);
+      const t = e.catalog.items[0];
+      if (t !== undefined) e.catalog.items[0] = t.archive();
+    }
+    e.exchange.receive(requestTimeline(1, id));
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "not_found" }]);
+    expect(e.catalog.timelineReads).toBe(0);
+  });
+
+  test("agent が無ければ failed で、記録を読まない", async () => {
+    const e = setup();
+    e.exchange.receive(requestTimeline(1, undefined));
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "failed" }]);
+    expect(e.catalog.timelineReads).toBe(0);
+  });
+
+  test("自分の操作に timeline が無ければ unsupported だけで、記録を読まず、変化も送らない", async () => {
+    const e = setup(both, ["tasks"]);
+    const id = member(e);
+    e.exchange.receive(requestTimeline(1, id));
+    e.exchange.markTimeline(id);
+    await e.clock.advance(5000);
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "unsupported" }]);
+    expect(e.catalog.timelineReads).toBe(0);
+  });
+
+  test("自分の操作に tasks が無ければ、一覧の頼みも unsupported", async () => {
+    const e = setup(both, []);
+    e.exchange.receive(request(1));
+    e.exchange.markTasks();
+    await e.clock.advance(5000);
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "unsupported" }]);
+  });
+
+  test("一覧を答えている途中の会話の頼みは busy", async () => {
+    const e = setup();
+    const id = member(e);
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    e.exchange.receive(request(1));
+    e.exchange.receive(requestTimeline(2, id));
+    expect(e.sent).toEqual([{ type: "refused", id: 2, reason: "busy" }]);
+    gate.open();
+    await settle();
+  });
+
+  test("読めなければ failed で断り、ログに中身を出さない", async () => {
+    const e = setup();
+    const id = member(e);
+    e.catalog.timelineError = new Error(payload);
+    e.exchange.receive(requestTimeline(1, id));
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "failed" }]);
+    expect(warned).toHaveBeenCalledWith("相手の PC に会話を返せません", { err: "Error" });
+  });
+
+  test("読んでいる途中に閉じたら、何も送らない", async () => {
+    const e = setup();
+    const id = member(e);
+    const gate = new Gate();
+    e.catalog.timelineGate = gate;
+    e.exchange.receive(requestTimeline(1, id));
+    await settle();
+    e.exchange.markTimeline(id);
+    e.exchange.close();
+    gate.open();
+    await e.clock.advance(5000);
+    expect(e.sent).toEqual([]);
+    expect(e.clock.pending).toBe(0);
+  });
+});
+
+describe("会話の変化の知らせ", () => {
+  const changes = (e: Env) => e.sent.filter((m) => m.type === "changed");
+  const changed = (agent: string) => ({ type: "changed", operation: "timeline", agent }) as const;
+
+  async function watching() {
+    const e = setup();
+    const a = member(e);
+    const b = member(e);
+    e.exchange.receive(requestTimeline(1, a));
+    await settle();
+    return { e, a, b };
+  }
+
+  test("一度も頼まれていなければ、何もしない", () => {
+    const e = setup();
+    e.exchange.markTimeline(member(e));
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("最後に頼まれた 1 体の分だけを、1 秒に 1 通まで送り、最後の変化を落とさない", async () => {
+    const { e, a, b } = await watching();
+    e.exchange.markTimeline(b);
+    expect(e.clock.pending).toBe(0);
+    for (let i = 0; i < 3; i++) {
+      e.exchange.markTimeline(a);
+      await e.clock.advance(300);
+    }
+    await e.clock.advance(100);
+    expect(changes(e)).toEqual([changed(a)]);
+    e.exchange.markTimeline(a);
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([changed(a), changed(a)]);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("別の会話に移ったら、前の分のまだ送っていない知らせは捨てる", async () => {
+    const { e, a, b } = await watching();
+    e.exchange.markTimeline(a);
+    e.exchange.receive(requestTimeline(2, b));
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([]);
+    e.exchange.markTimeline(a);
+    e.exchange.markTimeline(b);
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([changed(b)]);
+  });
+
+  test("答えを読んでいる途中の変化も届く", async () => {
+    const e = setup();
+    const id = member(e);
+    e.catalog.timelineGate = new Gate();
+    e.exchange.receive(requestTimeline(1, id));
+    e.exchange.markTimeline(id);
+    await e.clock.advance(1000);
+    expect(e.sent).toEqual([changed(id)]);
+  });
+
+  test("not_found だったエージェントの変化は送らない", async () => {
+    const e = setup();
+    e.exchange.receive(requestTimeline(1, "none"));
+    await settle();
+    e.exchange.markTimeline("none");
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([]);
+  });
+
+  test("閉じると知らせを取り消す", async () => {
+    const { e, a } = await watching();
+    e.exchange.markTimeline(a);
+    e.exchange.close();
+    expect(e.clock.pending).toBe(0);
+    e.exchange.markTimeline(a);
+    expect(e.clock.pending).toBe(0);
   });
 });

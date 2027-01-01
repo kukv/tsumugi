@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import type * as agent from "../../domain/agent/agent";
 import { ConflictError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import { Recorder } from "../apptest/recorder";
@@ -60,7 +61,12 @@ const newStore = () => ({ repository: new MemoryRepository(), lock: new MemoryLo
 function pc(
   host: string,
   name = `${host} の名前`,
-  o: { unavailable?: string; store?: ReturnType<typeof newStore>; started?: boolean } = {},
+  o: {
+    unavailable?: string;
+    store?: ReturnType<typeof newStore>;
+    started?: boolean;
+    operations?: readonly remote.Operation[];
+  } = {},
 ) {
   const store = o.store ?? newStore();
   const transport = new FakeTransport(net, host);
@@ -76,6 +82,7 @@ function pc(
     now: clock.now,
     random: (bytes) => new Uint8Array(bytes).fill(++randoms),
     name,
+    operations: o.operations ?? remote.operations,
     after: clock.after,
     focused: () => window.focused,
     notify: (id) => notified.push(id),
@@ -3423,4 +3430,378 @@ describe("一覧を渡すのは、覚えてつながっている相手だけ", (
 
     expect(received).toEqual([]);
   });
+});
+
+const both: readonly remote.Operation[] = ["tasks", "timeline"];
+
+async function pair(operationsA = both, operationsB = both) {
+  const a = pc("a", "a の名前", { operations: operationsA });
+  const b = pc("b", "b の名前", { operations: operationsB });
+  await join(b, a, await issue(a));
+  return { a, b };
+}
+
+// p に会話を持つエージェントを 1 体足す
+function member(p: PC, text = payload) {
+  const id = p.catalog.add("タスク").members()[0]?.id;
+  if (id === undefined) throw new Error("リードがいない");
+  p.catalog.say(id, text);
+  return id;
+}
+
+function askTimeline(p: PC, agent: { toString(): string }, fingerprint = peerOf(p).fingerprint) {
+  const done = p.service.timeline(fingerprint, agent.toString());
+  done.catch(() => {});
+  return { done };
+}
+
+const said = (p: PC, id: agent.ID, text = "続き") => {
+  p.catalog.say(id, text);
+  p.service.publish({ type: "AgentEventAppended", agent: id, event: { kind: "cleared", at: new Date(0) } });
+};
+
+const timelineChanged = (p: PC) => p.events.events().filter((e) => e.type === "RemoteTimelineChanged");
+
+const messages = (sent: readonly string[]) => sent.map((line) => JSON.parse(line) as remote.Message);
+
+describe("相手の会話", () => {
+  test("この版の hello の操作は tasks だけ", async () => {
+    expect(remote.operations).toEqual(["tasks"]);
+    await connected();
+    const hello = messages(lastLink().dialed.sent).find((m) => m.type === "hello");
+    expect(hello).toMatchObject({ operations: ["tasks"] });
+  });
+
+  test("会話が届き、大きい会話は分かれて届いてもつながる", async () => {
+    const { a, b } = await pair();
+    expect(peerOf(a).canReadTimeline).toBe(true);
+    const id = member(b);
+    for (let i = 0; i < 9; i++) b.catalog.say(id, `${i}${"あ".repeat(19_000)}`);
+    const got = await askTimeline(a, id).done;
+    expect(got).toEqual(remote.shareTimeline(await b.catalog.timeline(id)));
+    // 答える b はつなぎに行った端
+    expect(messages(lastLink().dialed.sent).filter((m) => m.type === "response").length).toBeGreaterThan(5);
+  });
+
+  test("つながっていない相手は断り、canReadTimeline は false", async () => {
+    const { a, b } = await pair();
+    const fingerprint = peerOf(a).fingerprint;
+    b.service.stop();
+    await settle();
+    expect(peerOf(a).canReadTimeline).toBe(false);
+    await fails(a.service.timeline(fingerprint, "x"), notConnected);
+  });
+
+  test.each<[string, readonly remote.Operation[], readonly remote.Operation[]]>([
+    ["相手", both, remote.operations],
+    ["自分", remote.operations, both],
+  ])("%sの操作に timeline が無ければ、1 通も頼まない", async (_, own, theirs) => {
+    const { a, b } = await pair(own, theirs);
+    const id = member(b);
+    expect(peerOf(a).canReadTimeline).toBe(false);
+    const sent = lastLink().dialed.sent.length + lastLink().accepted.sent.length;
+    await fails(askTimeline(a, id).done, "いまの状態ではできません: 相手の tsumugi では使えません");
+    expect(lastLink().dialed.sent.length + lastLink().accepted.sent.length).toBe(sent);
+  });
+
+  test("この版は、頼まれても unsupported だけで記録を読まず、会話が増えても知らせない", async () => {
+    const a = pc("a");
+    const id = member(a);
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: ["tasks", "timeline"] });
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    const before = peer.accepted.sent.length;
+    await peer.send({ type: "request", id: 1, operation: "timeline", agent: id.toString() });
+    said(a, id);
+    await clock.advance(5000);
+    const after = messages(peer.accepted.sent.slice(before)).filter((m) => m.type !== "ping");
+    expect(after).toEqual([{ type: "refused", id: 1, reason: "unsupported" }]);
+    expect(a.catalog.timelineReads).toBe(0);
+    expect(peer.accepted.sent.join("")).not.toContain(payload);
+  });
+
+  test("変化は、最後に読んだ 1 体の分だけを知らせる", async () => {
+    const { a, b } = await pair();
+    const first = member(b);
+    const second = member(b);
+    await askTimeline(a, first).done;
+    a.events.clear();
+    said(b, second);
+    await clock.advance(1000);
+    expect(timelineChanged(a)).toEqual([]);
+    said(b, first);
+    said(b, first);
+    await clock.advance(1000);
+    expect(timelineChanged(a)).toEqual([
+      { type: "RemoteTimelineChanged", peer: peerOf(a).fingerprint, agent: first.toString() },
+    ]);
+  });
+
+  test.each<[string, () => unknown]>([
+    ["同じ相手の接続が置き換わったとき", () => {}],
+    ["切れてつなぎ直したとき", () => lastLink().dialed.close()],
+  ])("%sは、最後に読んでいた 1 体の取り直しを促す", async (_, cut) => {
+    const { a, b } = await pair();
+    const id = member(b);
+    await askTimeline(a, id).done;
+    cut();
+    await settle();
+    a.events.clear();
+    b.events.clear();
+    await join(b, a, await issue(a));
+    await settle();
+    expect(timelineChanged(a)).toEqual([
+      { type: "RemoteTimelineChanged", peer: peerOf(a).fingerprint, agent: id.toString() },
+    ]);
+    expect(timelineChanged(b)).toEqual([]);
+  });
+
+  test.each<[string, (a: PC) => unknown]>([
+    ["取り消した", (a) => a.service.revoke(peerOf(a).fingerprint)],
+    [
+      "オフにした",
+      (a) => {
+        a.service.stop();
+        a.service.start();
+      },
+    ],
+  ])("%sあとは、前に読んでいた会話の取り直しを促さない", async (_, forget) => {
+    const { a, b } = await pair();
+    const id = member(b);
+    await askTimeline(a, id).done;
+    await forget(a);
+    await settle();
+    a.events.clear();
+    await join(b, a, await issue(a));
+    await settle();
+    expect(timelineChanged(a)).toEqual([]);
+  });
+
+  // 会話の返事と、会話の変化の知らせ
+  const shares = (sent: readonly string[]) =>
+    messages(sent)
+      .map((m) => m.type)
+      .filter((type) => type === "response" || type === "changed");
+
+  const requestTimeline = (id: { toString(): string }) => ({
+    type: "request",
+    id: 1,
+    operation: "timeline",
+    agent: id.toString(),
+  });
+
+  test("許可の前の頼みには、許可のあとも切れたあとも答えない", async () => {
+    const a = pc("a", "a の名前", { operations: both });
+    const id = member(a);
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: ["tasks", "timeline"] });
+    await peer.send(requestTimeline(id));
+    said(a, id);
+    await clock.advance(1000);
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    said(a, id);
+    await clock.advance(1000);
+    a.service.stop();
+    await peer.send(requestTimeline(id));
+    said(a, id);
+    await clock.advance(1000);
+    expect(shares(peer.accepted.sent)).toEqual([]);
+    expect(a.catalog.timelineReads).toBe(0);
+  });
+
+  // a が答える側。どれも a の接続を終わらせる
+  const cuts: [string, (a: PC, b: PC) => unknown][] = [
+    ["取り消し", (a) => a.service.revoke(peerOf(a).fingerprint)],
+    ["オフ", (a) => a.service.stop()],
+    ["切断", () => lastLink().dialed.close()],
+    ["相手からの revoked", (_, b) => b.service.revoke(peerOf(b).fingerprint)],
+  ];
+
+  test.each(cuts)("会話を読んでいる途中に%sがあると、返事も知らせも送らない", async (_, cut) => {
+    const { a, b } = await pair();
+    const id = member(a);
+    const conn = lastLink().accepted;
+    const gate = new Gate();
+    a.catalog.timelineGate = gate;
+    askTimeline(b, id);
+    await settle();
+    expect(a.catalog.timelineReads).toBe(1);
+    said(a, id);
+    void cut(a, b);
+    await settle();
+    gate.open();
+    said(a, id);
+    await clock.advance(1000);
+    expect(shares(conn.sent)).toEqual([]);
+    expect(conn.late).toEqual([]);
+  });
+
+  test.each(cuts)("知らせを送るまでの間に%sがあると、知らせを送らない", async (_, cut) => {
+    const { a, b } = await pair();
+    const id = member(a);
+    const conn = lastLink().accepted;
+    await askTimeline(b, id).done;
+    said(a, id);
+    void cut(a, b);
+    await settle();
+    said(a, id);
+    await clock.advance(1000);
+    expect(shares(conn.sent)).toEqual(["response"]);
+    expect(conn.late).toEqual([]);
+  });
+
+  test("切れると、待っている会話の頼みもすぐ終わり、タイマーが残らない", async () => {
+    const { a, b } = await pair();
+    const id = member(b);
+    b.catalog.timelineGate = new Gate();
+    const first = askTimeline(a, id);
+    const second = askTimeline(a, id);
+    await settle();
+    a.service.stop();
+    b.service.stop();
+    await fails(first.done, notConnected);
+    await fails(second.done, notConnected);
+    await settle();
+    expect(clock.pending).toBe(0);
+  });
+});
+
+// 受ける側に届く通数の上限(infra/remotelink の 10 秒に 1,000 通)に届かないこと
+describe("一番忙しいときの通数", () => {
+  const windowMs = 10_000;
+
+  // 届いた時刻の並びから、10 秒の区切りに届いた一番多い数
+  function busiest(times: readonly number[]): number {
+    let most = 0;
+    let from = 0;
+    for (const [i, at] of times.entries()) {
+      while (at - (times[from] ?? at) >= windowMs) from++;
+      most = Math.max(most, i - from + 1);
+    }
+    return most;
+  }
+
+  // 2 台が、80 万字の一覧と会話を、互いに休まず頼み、両方が変わり続ける
+  async function flood() {
+    const { a, b } = await pair();
+    const ids = new Map<PC, agent.ID>();
+    for (const p of [a, b]) {
+      const id = member(p, "");
+      ids.set(p, id);
+      // 制御文字は JSON で 6 倍になる。古い項目を省いて 80 万字近くになる
+      for (let i = 0; i < 200; i++) p.catalog.say(id, "\u0001".repeat(999));
+      for (let i = 0; remote.formatTasks(await shared(p)).length < remote.maxBodyLength - 1000; i++) {
+        p.catalog.add(`${i} ${"あ".repeat(80)}`, 9);
+      }
+      expect(remote.split(remote.formatTimeline(remote.shareTimeline(await p.catalog.timeline(id))))).toHaveLength(40);
+      expect(remote.split(remote.formatTasks(await shared(p)))).toHaveLength(40);
+    }
+    const link = lastLink();
+    const ends = new Map<PC, FakeConn>([
+      [a, link.accepted],
+      [b, link.dialed],
+    ]);
+    const arrivals = new Map<PC, number[]>();
+    let stalled = false;
+    let running = true;
+    for (const p of [a, b]) {
+      const conn = ends.get(p)!;
+      const times: number[] = [];
+      arrivals.set(p, times);
+      const deliver = conn.deliver.bind(conn);
+      conn.deliver = (line) => {
+        if (!(stalled && p === b)) times.push(clock.now().getTime());
+        deliver(line);
+      };
+      // 知らせを送ったら、すぐ次の変化を起こす(一番短い間隔で知らせが出る)
+      const send = conn.send.bind(conn);
+      conn.send = (line) => {
+        send(line);
+        const m = JSON.parse(line) as remote.Message;
+        if (m.type !== "changed" || !running) return;
+        queueMicrotask(() => {
+          if (m.operation === "tasks") p.service.publish({ type: "TaskListChanged" });
+          else said(p, ids.get(p)!, "");
+        });
+      };
+    }
+    const loop = async (ask: () => Promise<unknown>) => {
+      while (running) await ask().catch(() => {});
+    };
+    const loops = (
+      [
+        [a, b],
+        [b, a],
+      ] as const
+    ).flatMap(([from, to]) => [
+      loop(() => from.service.tasks(peerOf(from).fingerprint)),
+      loop(() => from.service.timeline(peerOf(from).fingerprint, ids.get(to)!.toString())),
+    ]);
+    // 会話の頼みは一覧の次なので、届くまで進めてから、最初の変化を起こす
+    await clock.advance(1000);
+    for (const p of [a, b]) {
+      p.service.publish({ type: "TaskListChanged" });
+      said(p, ids.get(p)!, "");
+    }
+    // 一覧と会話の両方の知らせが届き続けていることも見る
+    const changes = (p: PC) => {
+      const other = p === a ? link.dialed : link.accepted;
+      const sent = messages(other.sent).filter((m) => m.type === "changed");
+      return ["tasks", "timeline"].map((o) => sent.filter((m) => m.operation === o).length);
+    };
+    return {
+      a,
+      b,
+      arrivals,
+      changes,
+      stall: () => {
+        stalled = true;
+        ends.get(b)!.hold();
+      },
+      resume: () => {
+        stalled = false;
+        ends.get(b)!.release();
+      },
+      async stop() {
+        running = false;
+        a.service.stop();
+        b.service.stop();
+        await Promise.all(loops);
+      },
+    };
+  }
+
+  test("ふだんは 1,000 通に届かない", async () => {
+    const f = await flood();
+    await clock.advance(30_000);
+    const counts = [f.a, f.b].map((p) => busiest(f.arrivals.get(p)!));
+    for (const p of [f.a, f.b]) expect([online(p).length, busiest(f.arrivals.get(p)!) < 1000]).toEqual([1, true]);
+    // 返事と知らせが流れ続けたことも確かめる
+    expect(Math.min(...counts)).toBeGreaterThan(500);
+    for (const p of [f.a, f.b]) expect(Math.min(...f.changes(p))).toBeGreaterThanOrEqual(25);
+    await f.stop();
+  }, 120_000);
+
+  test("44 秒止まって、たまった分が一度に届いても 1,000 通に届かない", async () => {
+    const f = await flood();
+    await clock.advance(15_000);
+    f.stall();
+    await clock.advance(44_000);
+    const times = f.arrivals.get(f.b)!;
+    const before = times.length;
+    f.resume();
+    await clock.advance(20_000);
+    const count = busiest(times.slice(before));
+    expect(online(f.b)).toHaveLength(1);
+    expect(count).toBeLessThan(1000);
+    expect(count).toBeGreaterThan(700);
+    expect(Math.min(...f.changes(f.b))).toBeGreaterThanOrEqual(60);
+    await f.stop();
+  }, 120_000);
 });

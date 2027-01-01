@@ -2,7 +2,6 @@
 // 届いた中身はログにもエラーにも出さない。
 import { ConflictError, errorText } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
-import { Serial } from "../internal/serial";
 import type { Catalog } from "./catalog";
 import type { ExchangeMessage } from "./link";
 
@@ -10,11 +9,15 @@ import type { ExchangeMessage } from "./link";
 const silenceMs = 30_000;
 // 変化をまとめる時間。相手へ送るのも、相手から届いたのを伝えるのも、この間に 1 回まで。
 const changedDelayMs = 1_000;
+// 頼みを始めてから、次を始めるまでにあける時間。相手に届く通数の上限に当たらないようにする。
+const askGapMs = 750;
 
 export const notConnected = () => new ConflictError("相手の PC とつながっていません");
 const unsupported = () => new ConflictError("相手の tsumugi では使えません");
 const noReply = () => new ConflictError("相手の PC から返事がありません");
 const unreadable = () => new ConflictError("相手の PC で読み込めませんでした");
+const noTask = () => new ConflictError("相手の PC にこのタスクはありません");
+const switched = () => new ConflictError("別の会話を開いたので、読み込みをやめました");
 
 export type ExchangeDeps = {
   readonly send: (m: remote.Message) => void;
@@ -22,53 +25,118 @@ export type ExchangeDeps = {
   readonly catalog: Catalog;
   // 相手の一覧が変わった
   readonly onChanged: () => void;
+  // 最後に頼んだ会話が変わった
+  readonly onTimelineChanged: (agent: string) => void;
 };
+
+// 相手への 1 件の頼み。
+type Job = {
+  readonly operation: remote.Operation;
+  readonly agent?: string | undefined;
+  // 届いた本文を読んで、頼んだ側に返す。読めなければ投げる
+  readonly finish: (text: string) => void;
+  readonly reject: (e: ConflictError) => void;
+};
+
+// まだ送っていない頼みと、その結果
+type Waiting<T> = { readonly job: Job; readonly result: Promise<T> };
 
 // 返事を待っている頼み。
 type Asking = {
   readonly id: number;
+  readonly job: Job;
   readonly parts: remote.Parts;
-  readonly resolve: (tasks: remote.SharedWorkspace[]) => void;
-  readonly reject: (e: ConflictError) => void;
   cancelTimeout: () => void;
 };
 
-export class Exchange {
-  private readonly d: ExchangeDeps;
-  // 相手の tsumugi にタスクの一覧を頼めるか
-  readonly canListTasks: boolean;
-  private closed = false;
-  private readonly asks = new Serial();
-  private lastID = 0;
-  private asking: Asking | undefined;
-  private answering = false;
-  // 相手が一度でも一覧を頼んできた
-  private asked = false;
-  private cancelChanged: (() => void) | undefined;
-  // 相手の変化を伝えてから changedDelayMs の間だけある
+function waiting<T>(operation: remote.Operation, agent: string | undefined, parse: (text: string) => T): Waiting<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  return { job: { operation, agent, finish: (text) => resolve(parse(text)), reject }, result: promise };
+}
+
+// すぐの 1 回と、そのあと changedDelayMs に 1 回まで伝える。間に届いた分は、あとで 1 回伝える。
+class Throttle {
+  private readonly after: ExchangeDeps["after"];
+  private readonly fn: () => void;
+  // 伝えてから changedDelayMs の間だけある
   private cancelQuiet: (() => void) | undefined;
   // その間にも届いた
   private missed = false;
 
-  constructor(d: ExchangeDeps, operations: readonly remote.Operation[]) {
+  constructor(after: ExchangeDeps["after"], fn: () => void) {
+    this.after = after;
+    this.fn = fn;
+  }
+
+  call(): void {
+    if (this.cancelQuiet !== undefined) {
+      this.missed = true;
+      return;
+    }
+    this.fn();
+    this.cancelQuiet = this.after(changedDelayMs, () => {
+      this.cancelQuiet = undefined;
+      if (!this.missed) return;
+      this.missed = false;
+      this.call();
+    });
+  }
+
+  cancel(): void {
+    this.cancelQuiet?.();
+  }
+}
+
+export class Exchange {
+  private readonly d: ExchangeDeps;
+  // この PC が許し、頼む操作
+  private readonly own: readonly remote.Operation[];
+  // 相手の tsumugi にタスクの一覧と会話を頼めるか
+  readonly canListTasks: boolean;
+  readonly canReadTimeline: boolean;
+  private closed = false;
+  private lastID = 0;
+  private asking: Asking | undefined;
+  // 送る順。一覧と会話が 1 件ずつまで
+  private readonly queue: Job[] = [];
+  private queuedTasks: Waiting<remote.SharedWorkspace[]> | undefined;
+  private queuedTimeline: Waiting<remote.SharedTimeline> | undefined;
+  // 頼みを始めてから askGapMs の間だけある
+  private cancelGap: (() => void) | undefined;
+  private answering = false;
+  // 相手が一度でも一覧を頼んできた
+  private asked = false;
+  private cancelChanged: (() => void) | undefined;
+  // 相手が最後に会話を頼んできたエージェント。無かったものは入れない
+  private watched: string | undefined;
+  private cancelTimelineChanged: (() => void) | undefined;
+  private readonly tasksNotice: Throttle;
+  // こちらが最後に会話を頼んだエージェントと、その変化の伝え方
+  private reading: { readonly agent: string; readonly notice: Throttle } | undefined;
+
+  constructor(d: ExchangeDeps, own: readonly remote.Operation[], theirs: readonly remote.Operation[]) {
     this.d = d;
-    this.canListTasks = operations.includes("tasks");
+    this.own = own;
+    this.canListTasks = own.includes("tasks") && theirs.includes("tasks");
+    this.canReadTimeline = own.includes("timeline") && theirs.includes("timeline");
+    this.tasksNotice = new Throttle(d.after, d.onChanged);
   }
 
   receive(m: ExchangeMessage): void {
     if (this.closed) return;
     switch (m.type) {
       case "request":
-        this.request(m.id, m.operation);
+        this.request(m);
         return;
       case "response":
         this.response(m.id, m.body, m.last);
         return;
       case "refused":
-        this.take(m.id)?.reject(m.reason === "unsupported" ? unsupported() : unreadable());
+        this.take(m.id)?.job.reject(refusal(m.reason));
         return;
       case "changed":
-        if (m.operation === "tasks") this.changed();
+        if (m.operation === "tasks") this.tasksNotice.call();
+        else if (m.operation === "timeline" && m.agent === this.reading?.agent) this.reading?.notice.call();
         return;
       default:
         m satisfies never;
@@ -78,7 +146,34 @@ export class Exchange {
   async tasks(): Promise<remote.SharedWorkspace[]> {
     if (this.closed) throw notConnected();
     if (!this.canListTasks) throw unsupported();
-    return this.asks.run(() => this.ask());
+    // 待っているものがあれば、その結果を一緒に待つ
+    if (this.queuedTasks !== undefined) return this.queuedTasks.result;
+    const next = waiting("tasks", undefined, remote.parseTasks);
+    this.queuedTasks = next;
+    this.queue.push(next.job);
+    this.pump();
+    return next.result;
+  }
+
+  async timeline(agent: string): Promise<remote.SharedTimeline> {
+    if (this.closed) throw notConnected();
+    if (!this.canReadTimeline) throw unsupported();
+    if (this.reading?.agent !== agent) {
+      this.reading?.notice.cancel();
+      this.reading = { agent, notice: new Throttle(this.d.after, () => this.d.onTimelineChanged(agent)) };
+    }
+    const old = this.queuedTimeline;
+    if (old?.job.agent === agent) return old.result;
+    const next = waiting("timeline", agent, remote.parseTimeline);
+    this.queuedTimeline = next;
+    if (old === undefined) this.queue.push(next.job);
+    else {
+      // まだ送っていない会話の頼みは、最後の 1 つだけ残す
+      this.queue[this.queue.indexOf(old.job)] = next.job;
+      old.job.reject(switched());
+    }
+    this.pump();
+    return next.result;
   }
 
   // この PC のタスクが変わった。一覧を頼んできた相手にだけ知らせる。
@@ -90,51 +185,56 @@ export class Exchange {
     });
   }
 
+  // この PC の会話が増えた。最後に会話を頼んできたエージェントの分だけ知らせる。
+  markTimeline(agent: string): void {
+    if (this.closed || this.watched !== agent || this.cancelTimelineChanged !== undefined) return;
+    this.cancelTimelineChanged = this.d.after(changedDelayMs, () => {
+      this.cancelTimelineChanged = undefined;
+      this.d.send({ type: "changed", operation: "timeline", agent });
+    });
+  }
+
   close(): void {
     this.closed = true;
     this.cancelChanged?.();
-    this.cancelQuiet?.();
-    if (this.asking !== undefined) this.take(this.asking.id)?.reject(notConnected());
+    this.cancelTimelineChanged?.();
+    this.cancelGap?.();
+    this.tasksNotice.cancel();
+    this.reading?.notice.cancel();
+    if (this.asking !== undefined) this.take(this.asking.id)?.job.reject(notConnected());
+    for (const job of this.queue.splice(0)) job.reject(notConnected());
   }
 
-  // 相手が続けて送っても、画面の取り直しは changedDelayMs に 1 回まで。間に届いた分は、あとで 1 回伝える。
-  private changed(): void {
-    if (this.cancelQuiet !== undefined) {
-      this.missed = true;
-      return;
-    }
-    this.d.onChanged();
-    this.cancelQuiet = this.d.after(changedDelayMs, () => {
-      this.cancelQuiet = undefined;
-      if (!this.missed) return;
-      this.missed = false;
-      this.changed();
+  // 返事を待つ頼みが無く、前の頼みから askGapMs たっていれば、次を送る。
+  private pump(): void {
+    if (this.closed || this.asking !== undefined || this.cancelGap !== undefined) return;
+    const job = this.queue.shift();
+    if (job === undefined) return;
+    if (this.queuedTasks?.job === job) this.queuedTasks = undefined;
+    if (this.queuedTimeline?.job === job) this.queuedTimeline = undefined;
+    this.cancelGap = this.d.after(askGapMs, () => {
+      this.cancelGap = undefined;
+      this.pump();
     });
-  }
-
-  private ask(): Promise<remote.SharedWorkspace[]> {
-    // 順番を待つ間に閉じられていれば、送らない
-    if (this.closed) return Promise.reject(notConnected());
-    return new Promise((resolve, reject) => {
-      const id = ++this.lastID;
-      const asking: Asking = { id, parts: new remote.Parts(), resolve, reject, cancelTimeout: () => {} };
-      this.asking = asking;
-      this.arm(asking);
-      this.d.send({ type: "request", id, operation: "tasks" });
-    });
+    const id = ++this.lastID;
+    const asking: Asking = { id, job, parts: new remote.Parts(), cancelTimeout: () => {} };
+    this.asking = asking;
+    this.arm(asking);
+    this.d.send({ type: "request", id, operation: job.operation, agent: job.agent });
   }
 
   private arm(asking: Asking): void {
     asking.cancelTimeout();
-    asking.cancelTimeout = this.d.after(silenceMs, () => this.take(asking.id)?.reject(noReply()));
+    asking.cancelTimeout = this.d.after(silenceMs, () => this.take(asking.id)?.job.reject(noReply()));
   }
 
-  // 待っている頼みが id のものなら、待つのをやめて返す。
+  // 待っている頼みが id のものなら、待つのをやめて返し、次を送る。
   private take(id: number): Asking | undefined {
     const asking = this.asking;
     if (asking?.id !== id) return undefined;
     this.asking = undefined;
     asking.cancelTimeout();
+    this.pump();
     return asking;
   }
 
@@ -144,44 +244,93 @@ export class Exchange {
     try {
       asking.parts.add(body);
     } catch {
-      this.take(id)?.reject(unreadable());
+      this.take(id)?.job.reject(unreadable());
       return;
     }
     try {
       if (!last) return this.arm(asking);
-      const tasks = remote.parseTasks(asking.parts.text());
-      this.take(id)?.resolve(tasks);
+      asking.job.finish(asking.parts.text());
+      this.take(id);
     } catch (e) {
       // parseTasks の ConflictError は、利用者に理由を出せる決まった文なのでそのまま返す。
       // ほかは届いた中身を持ちうるので、cause にもしない
-      this.take(id)?.reject(e instanceof ConflictError ? e : unreadable());
+      this.take(id)?.job.reject(e instanceof ConflictError ? e : unreadable());
     }
   }
 
-  private request(id: number, operation: string): void {
-    if (operation !== "tasks") return this.refuse(id, "unsupported");
+  private request(m: Extract<ExchangeMessage, { type: "request" }>): void {
+    const { id, agent } = m;
+    const operation = this.own.find((o) => o === m.operation);
+    if (operation === undefined) return this.refuse(id, "unsupported");
     if (this.answering) return this.refuse(id, "busy");
-    this.answering = true;
-    // 読んでいる途中の変化も知らせるので、答える前に立てる
-    this.asked = true;
-    void this.answer(id);
+    switch (operation) {
+      case "tasks":
+        // 読んでいる途中の変化も知らせるので、答える前に立てる
+        this.asked = true;
+        void this.answer(
+          id,
+          () => this.readTasks(),
+          (e) => console.warn("相手の PC にタスクの一覧を返せません", { err: errorText(e) }),
+        );
+        return;
+      case "timeline":
+        if (agent === undefined) return this.refuse(id, "failed");
+        // 読んでいる途中の変化も知らせるので、答える前に覚える
+        this.watch(agent);
+        void this.answer(
+          id,
+          () => this.readTimeline(agent),
+          // エラーの文は会話の中身を持ちうるので、種類だけを残す
+          (e) => console.warn("相手の PC に会話を返せません", { err: e instanceof Error ? e.name : typeof e }),
+        );
+        return;
+      default:
+        operation satisfies never;
+    }
   }
 
-  // 投げない。
-  private async answer(id: number): Promise<void> {
+  private watch(agent: string | undefined): void {
+    if (this.watched === agent) return;
+    // 前の会話の、まだ送っていない知らせは捨てる
+    this.cancelTimelineChanged?.();
+    this.cancelTimelineChanged = undefined;
+    this.watched = agent;
+  }
+
+  private async readTasks(): Promise<string> {
+    const { catalog } = this.d;
+    const [workspaces, tasks] = await Promise.all([catalog.workspaces(), catalog.tasks()]);
+    const text = remote.formatTasks(remote.shareTasks(workspaces, tasks, (a) => catalog.status(a)));
+    if (text.length > remote.maxBodyLength) throw new ConflictError("タスクの一覧が大きすぎます");
+    return text;
+  }
+
+  // 渡せるエージェントが無ければ undefined。
+  private async readTimeline(agent: string): Promise<string | undefined> {
+    const { catalog } = this.d;
+    const id = remote.openAgent(await catalog.tasks(), agent);
+    if (id === undefined) {
+      this.watch(undefined);
+      return undefined;
+    }
+    return remote.formatTimeline(remote.shareTimeline(await catalog.timeline(id)));
+  }
+
+  // 投げない。read の undefined は、頼まれたものが無い。
+  private async answer(id: number, read: () => Promise<string | undefined>, warn: (e: unknown) => void): Promise<void> {
+    // 最初の await より前に立てる
+    this.answering = true;
     try {
-      const { catalog } = this.d;
-      const [workspaces, tasks] = await Promise.all([catalog.workspaces(), catalog.tasks()]);
+      const text = await read();
       if (this.closed) return;
-      const text = remote.formatTasks(remote.shareTasks(workspaces, tasks, (a) => catalog.status(a)));
-      if (text.length > remote.maxBodyLength) throw new ConflictError("タスクの一覧が大きすぎます");
+      if (text === undefined) return this.refuse(id, "not_found");
       const parts = remote.split(text);
       for (const [i, body] of parts.entries()) {
         this.d.send({ type: "response", id, body, last: i === parts.length - 1 });
       }
     } catch (e) {
       if (this.closed) return;
-      console.warn("相手の PC にタスクの一覧を返せません", { err: errorText(e) });
+      warn(e);
       this.refuse(id, "failed");
     } finally {
       this.answering = false;
@@ -190,5 +339,20 @@ export class Exchange {
 
   private refuse(id: number, reason: remote.RefusedReason): void {
     this.d.send({ type: "refused", id, reason });
+  }
+}
+
+// 断られた理由を、利用者に出すエラーにする。
+function refusal(reason: remote.RefusedReason): ConflictError {
+  switch (reason) {
+    case "unsupported":
+      return unsupported();
+    case "not_found":
+      return noTask();
+    case "busy":
+    case "failed":
+      return unreadable();
+    default:
+      return reason satisfies never;
   }
 }

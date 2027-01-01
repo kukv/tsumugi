@@ -7,6 +7,7 @@ import * as fspath from "../../../domain/fspath/fspath";
 import { type Address, type Fingerprint, type KnownPeer, newFingerprint } from "../../../domain/remote/remote";
 import * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
+import type * as timeline from "../../../domain/timeline/timeline";
 import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
 import type { Catalog } from "../catalog";
@@ -229,6 +230,12 @@ export class FakeCatalog implements Catalog {
   // 開くまで tasks を返さない
   gate: Gate | undefined;
   error: Error | undefined;
+  // エージェントの ID ごとの会話
+  readonly timelines = new Map<string, timeline.Item[]>();
+  timelineReads = 0;
+  // 開くまで timeline を返さない
+  timelineGate: Gate | undefined;
+  timelineError: Error | undefined;
 
   // 表示名が title の、リードとエージェント members 体のタスクを足す。
   add(title: string, members = 0): task.Task {
@@ -263,6 +270,20 @@ export class FakeCatalog implements Catalog {
     await this.gate?.opened;
     if (this.error !== undefined) throw this.error;
     return [...this.items];
+  }
+
+  // id の会話に 1 件の発言を足す。
+  say(id: agent.ID | string, text: string): void {
+    const key = id.toString();
+    const message: timeline.Item = { kind: "message", at: new Date(0), role: "assistant", text, rewritable: false };
+    this.timelines.set(key, [...(this.timelines.get(key) ?? []), message]);
+  }
+
+  async timeline(id: agent.ID): Promise<timeline.Item[]> {
+    this.timelineReads++;
+    await this.timelineGate?.opened;
+    if (this.timelineError !== undefined) throw this.timelineError;
+    return [...(this.timelines.get(id.toString()) ?? [])];
   }
 
   status(): agent.Status {
