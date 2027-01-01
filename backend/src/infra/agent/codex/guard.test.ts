@@ -10,7 +10,16 @@ import * as model from "../../../domain/model/model";
 import { run } from "../../proc/proc";
 import { reasonFailed, reasonUnreadable } from "../guard";
 import { cleanup, noSecret, scope, tempDir, timeout } from "../helpers.test";
-import { hookCommand, type HookInfo, judgeHook, type LaunchGuard, newOpenGuard, trustHook } from "./guard";
+import {
+  hookArgs,
+  hookCommand,
+  type HookInfo,
+  judgeHook,
+  type LaunchGuard,
+  newOpenGuard,
+  type Rewrite,
+  trustHook,
+} from "./guard";
 import { unwrapCommand } from "./shell";
 
 afterEach(cleanup);
@@ -28,7 +37,7 @@ const patch = (...files: string[]) =>
   ["*** Begin Patch", ...files.flatMap((f) => [`*** Add File: ${f}`, "+x"]), "*** End Patch"].join("\n");
 
 describe("TestJudgeHook", () => {
-  const judge = (body: string, s: GuardScope, bash?: string) => judgeHook(body, s, bash);
+  const judge = (body: string, s: GuardScope, rewrite?: Rewrite) => judgeHook(body, s, rewrite);
 
   test("担当の中への編集とコマンドは通す", async () => {
     const wt = tempDir();
@@ -84,8 +93,9 @@ describe("TestJudgeHook", () => {
 
   test("Git Bash があれば、許したコマンドだけを包ませる", async () => {
     const wt = tempDir();
-    const bash = String.raw`C:\道具\bash.exe`;
-    const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), bash);
+    const bash = "C:\\道具\\bash.exe";
+    const rewrite = { bash, denial: async (c: string) => (c === "git push" ? "止める" : undefined) };
+    const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), rewrite);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^[\x20-\x7e]+$/);
     const h = outputOf(r.out);
@@ -93,8 +103,13 @@ describe("TestJudgeHook", () => {
     expect(h.updatedInput.command).toContain(bash);
     expect(unwrapCommand(h.updatedInput.command)).toBe("echo 日本語");
 
-    expect((await judge(input(wt, "Bash", { command: "git push --force" }), scope(""), bash)).out).toBe("");
-    expect((await judge(input(wt, "Bash", { command: `echo ${"a".repeat(30_000)}` }), scope(wt), bash)).err).toBe(
+    expect(await judge(input(wt, "Bash", { command: "git push" }), scope(wt), rewrite)).toEqual({
+      code: 2,
+      out: "",
+      err: "止める",
+    });
+    expect((await judge(input(wt, "Bash", { command: "git push --force" }), scope(""), rewrite)).out).toBe("");
+    expect((await judge(input(wt, "Bash", { command: `echo ${"a".repeat(30_000)}` }), scope(wt), rewrite)).err).toBe(
       "tsumugi: コマンドが長すぎます。スクリプトのファイルに書いてから実行してください。",
     );
   });
@@ -107,12 +122,10 @@ describe("TestHookCommand", () => {
     );
   });
 
-  test("Windows は二重引用符で包み、cmd が開く文字は断る", () => {
-    expect(hookCommand("C:\\a b", "C:\\bun.exe", "C:\\x.js", "\\\\.\\pipe\\x", true)).toBe(
-      String.raw`cd /d "C:\a b" && "C:\bun.exe" "C:\x.js" "\\.\pipe\x"`,
-    );
-    expect(() => hookCommand("C:\\%a%", "b", "c", "d", true)).toThrow(
-      reject('パスに使えない文字があります("C:\\\\%a%")'),
+  test("Windows は PowerShell の単引用符で包み、移れなければ止める", () => {
+    expect(hookCommand("C:\\it's", "C:\\b’n.exe", "C:\\x.js", "\\\\.\\pipe\\x", true)).toBe(
+      "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false; " +
+        "Set-Location -LiteralPath 'C:\\it''s' -ErrorAction Stop; & 'C:\\b’’n.exe' 'C:\\x.js' '\\\\.\\pipe\\x'",
     );
   });
 });
@@ -206,21 +219,19 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
     expect(hook?.onFailure).toBe("block");
     return hook?.command ?? "";
   };
-  const runHook = (command: string, cwd: string, stdin: string) =>
-    onWindows
-      ? run(process.env["COMSPEC"] ?? "cmd.exe", ["/C", `"${command}"`], { cwd, stdin, windowsVerbatimArguments: true })
-      : run("/bin/sh", ["-c", command], { cwd, stdin });
+  const runHook = (command: string, cwd: string, stdin: string, shell = "powershell") =>
+    onWindows ? run(shell, hookArgs(command), { cwd, stdin }) : run("/bin/sh", ["-c", command], { cwd, stdin });
 
-  test(
-    "許したものは 0、断ったものは 2 と理由で終わる",
-    async () => {
+  test.each(onWindows ? ["pwsh", "powershell"] : ["sh"])(
+    "%s から、許したものは 0、断ったものは 2 と理由で終わる",
+    async (shell) => {
       const wt = tempDir();
       const dir = fspath.newAbs(path.join(tempDir(false), "口 x"));
       const g = await newOpenGuard({ dir, bun })(startOptions(scope(wt), wt));
       try {
         expect(g.profile).toBeUndefined();
         const command = commandOf(g);
-        const ok = await runHook(command, wt, input(wt, "Bash", { command: "echo 日本語" }));
+        const ok = await runHook(command, wt, input(wt, "Bash", { command: "echo 日本語" }), shell);
         expect(ok).toMatchObject({ code: 0, stderr: "" });
         if (onWindows) {
           expect(unwrapCommand(outputOf(ok.stdout).updatedInput.command)).toBe("echo 日本語");
@@ -228,13 +239,10 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
           expect(ok.stdout).toBe("");
         }
         const big = patch("a.txt").replace("+x", `+${"x".repeat(1_000_000)}`);
-        expect((await runHook(command, wt, input(wt, "apply_patch", { command: big }))).code).toBe(0);
+        expect((await runHook(command, wt, input(wt, "apply_patch", { command: big }), shell)).code).toBe(0);
         const key = path.join(noSecret.toString(), "key");
-        expect(await runHook(command, wt, input(wt, "view_image", { path: key }))).toEqual({
-          code: 2,
-          stdout: "",
-          stderr: `${reasonSecret}\n`,
-        });
+        const denied = await runHook(command, wt, input(wt, "view_image", { path: key }), shell);
+        expect({ ...denied, stderr: denied.stderr.trim() }).toEqual({ code: 2, stdout: "", stderr: reasonSecret });
       } finally {
         await g.close();
       }
@@ -275,7 +283,8 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
         await first.close();
         expect(readdirSync(dir)).not.toContain(file);
         writeFileSync(path.join(dir, file), source);
-        expect(await runHook(command, wt, body)).toEqual({ code: 2, stdout: "", stderr: `${reasonFailed}\n` });
+        const closed = await runHook(command, wt, body);
+        expect({ ...closed, stderr: closed.stderr.trim() }).toEqual({ code: 2, stdout: "", stderr: reasonFailed });
         expect((await runHook(commandOf(second), wt, body)).code).toBe(0);
       } finally {
         await first.close();
@@ -319,7 +328,7 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
       try {
         const open = newOpenGuard({ dir: fspath.newAbs(dir), bun: path.join(wt, "none.exe") });
         await expect(open(startOptions(scope(wt), wt))).rejects.toThrow(
-          reject("フックが正しく動きません。コマンドプロンプトの AutoRun の設定があれば外してください"),
+          reject("フックが正しく動きません。PowerShell が動くかを確かめてください"),
         );
         expect(readdirSync(dir)).toEqual([]);
       } finally {
