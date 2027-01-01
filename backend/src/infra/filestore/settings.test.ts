@@ -67,12 +67,11 @@ describe("TestSettingsIgnoresLegacyTerminalCommand", () => {
   });
 });
 
-const savedSettings = (dir: string) =>
-  (JSON.parse(readFileSync(file(dir), "utf8")) as { settings: Record<string, unknown> }).settings;
-
 describe("AI の設定", () => {
   const def = settings.defaultAISettings;
   const file = (dir: string) => path.join(dir, "state.json");
+  const savedSettings = (dir: string) =>
+    (JSON.parse(readFileSync(file(dir), "utf8")) as { settings: Record<string, unknown> }).settings;
   const choice = (ai: model.AI, id: string, effort: model.Effort) =>
     new model.Choice({ ai, model: model.parseID(id), effort });
 
