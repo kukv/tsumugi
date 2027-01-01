@@ -472,6 +472,25 @@ test("時間がかかりすぎたあとは、作業の中の本文も書いた�
   expect(screen.getByText("作業の本文", { selector: "p" })).toBeTruthy();
 });
 
+test("開いた作業の本文は、あとで時間がかかりすぎても、整えたまま変えない", async () => {
+  const user = userEvent.setup();
+  costing((source) => (source === "遅い文" ? 2_500 : 1));
+  const work = sampleRemoteTimeline.find((i) => i.kind === "work")!;
+  const group = { ...work, tools: [{ ...work.tools[1], text: "作業の本文" }] };
+  let view = only(group);
+  const { emit } = setup({ remoteTimeline: async () => structuredClone(view) });
+  await user.click(await screen.findByRole("button", { name: /作業 1 件/ }));
+  await user.click(screen.getByRole("button", { name: /^API / }));
+  expect(shown()).toEqual(["作業の本文"]);
+  vi.mocked(ReactMarkdown).mockClear();
+
+  view = only(group, said("遅い文"));
+  emit(changed());
+  await screen.findByText("遅い文");
+  expect(shown()).toEqual(["作業の本文", "遅い文"]);
+  expect(sources()).toEqual(["遅い文"]);
+});
+
 test("取り直しでは、新しい文だけを整える。古い項目が省かれて並びがずれても同じ", async () => {
   formatWith(formatted);
   let view: RemoteTimelineView = { omitted: 0, items: ["文 1", "文 2"].map(said) };
