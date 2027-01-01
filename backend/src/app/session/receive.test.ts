@@ -222,6 +222,12 @@ async function receiveHeld(e: Env, m: Incoming, meanwhile: () => Promise<void> =
   return { done, other };
 }
 
+// fn の操作が終わるまで、あとの操作を待たせる
+function holdOp(e: Env) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  return { held: e.m.exclusively(e.id, () => promise), release: () => resolve() };
+}
+
 describe("断ったときに、起こしたエージェントを止める", () => {
   test("停止中に届いて起動のあとで断ると停止中に戻り、次の送信で起動して届く", async () => {
     const e = newEnv("");
@@ -249,6 +255,7 @@ describe("断ったときに、起こしたエージェントを止める", () =
 
     await expect(held.done).rejects.toBe(refusal);
     await held.other;
+    await settle();
     expect(e.cli.starts()).toHaveLength(1);
     expect(e.cli.last().stops()).toBe(0);
     expect(e.cli.last().sent()).toEqual([want]);
@@ -303,6 +310,103 @@ describe("断ったときに、起こしたエージェントを止める", () =
     await expect(receive(e, m)).rejects.toBe(refusal);
     expect(e.cli.last().stops()).toBe(0);
     expect(e.m.status(e.id)).toBe(want);
+  });
+
+  test("リードの ws_close が重なったら、あとで止めて、次の ws_close が通る", async () => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    let closed: boolean | undefined;
+    const held = await receiveHeld(e, m, async () => {
+      closed = await e.m.retireIdle(e.id);
+    });
+
+    await expect(held.done).rejects.toBe(refusal);
+    await held.other;
+    expect(closed).toBe(false);
+    await settle();
+    expect(e.cli.last().stops()).toBe(1);
+    expect(e.m.status(e.id)).toBe("stopped");
+    expect(await e.m.retireIdle(e.id)).toBe(true);
+  });
+
+  test.each<[string, (e: Env) => Promise<unknown>]>([
+    [
+      "別の相手の断り",
+      async (e) => {
+        const other = refusingBeforeRecord();
+        await expect(receive(e, other.m)).rejects.toBe(other.refusal);
+      },
+    ],
+    ["中断", (e) => e.m.interrupt(e.id)],
+  ])("%sが重なったら、あとで止めて停止中に戻す", async (_, other) => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    const held = await receiveHeld(e, m, async () => {
+      await other(e);
+    });
+
+    await expect(held.done).rejects.toBe(refusal);
+    await held.other;
+    await settle();
+    expect(e.cli.starts()).toHaveLength(1);
+    expect(e.cli.last().stops()).toBe(1);
+    expect(e.m.status(e.id)).toBe("stopped");
+  });
+
+  test("あとの確かめでも待ちがあれば残し、確かめ直しを繰り返さない", async () => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    let op: ReturnType<typeof holdOp> | undefined;
+    const held = await receiveHeld(e, m, () => {
+      op = holdOp(e);
+      return op.held;
+    });
+    // 待ちの操作が終わらなくても、receive は返る
+    await expect(held.done).rejects.toBe(refusal);
+    const later = e.m.interrupt(e.id);
+    op?.release();
+    await later;
+    await settle();
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.m.status(e.id)).toBe("starting");
+  });
+
+  test("待ちの間に別のプロセスに起動し直していたら、止めない", async () => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    const held = await receiveHeld(e, m, async () => {
+      await Promise.all([e.m.stop(e.id), send(e, "手元の文")]);
+    });
+
+    await expect(held.done).rejects.toBe(refusal);
+    await held.other;
+    await settle();
+    expect(e.cli.starts()).toHaveLength(2);
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.m.status(e.id)).toBe("working");
+  });
+
+  test("あとの確かめで止めるのに失敗しても、ログは種類だけ", async () => {
+    const e = newEnv("");
+    let restore = () => {};
+    const { m, refusal } = refusingBeforeRecord(() => {
+      const p = e.cli.last();
+      const stop = p.stop.bind(p);
+      p.stop = async () => {
+        throw new TypeError(`止められません ${text}`);
+      };
+      restore = () => {
+        p.stop = stop;
+      };
+    });
+
+    const { logged } = await quietly(async () => {
+      const held = await receiveHeld(e, m, () => e.m.interrupt(e.id));
+      await expect(held.done).rejects.toBe(refusal);
+      await settle();
+    });
+    restore();
+    expect(logged).toEqual([[expect.any(String), { agent: e.id.toString(), err: "TypeError" }]]);
   });
 
   test("起動済みで、まだ何も渡していないエージェントは止めない", async () => {

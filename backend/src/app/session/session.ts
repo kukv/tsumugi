@@ -209,10 +209,17 @@ export class Session {
 
   // stopUnused は、p に何も渡しておらず、待っている操作も無ければ止める。op を持って呼ぶ。
   // 待ちは送信かを区別しない。止め終わるまで op を持つので、あとから来た送信は、止まってから起動し直す。
+  // 待ちがあれば、again のときだけ、同じ確かめを op の後ろに 1 つ積む(待っていた操作が何も渡さないと、作業中のままになる)。
+  // 呼び出し元は op を持っているので、積んだ確かめは待たない。
+  // 積んだ確かめはほかの receive には待ちに見えるが、その receive も自分の確かめを積むので、取りこぼさない。
   // 止められなくても投げない(呼び出し元は断った理由を返す)。
-  private async stopUnused(p: Process): Promise<void> {
+  private async stopUnused(p: Process, again = true): Promise<void> {
     const untouched = await this.journal.mu.run(async () => this.runner.isUntouched(p));
-    if (!untouched || this.op.waiting > 0) return;
+    if (!untouched) return;
+    if (this.op.waiting > 0) {
+      if (again) void this.op.run(() => this.stopUnused(p, false));
+      return;
+    }
     try {
       await this.runner.stop();
     } catch (err) {
