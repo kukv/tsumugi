@@ -4,7 +4,6 @@
 // 接続先は手元の偽の API だけで、鍵も偽の文字列にする。ホームと Claude の設定の置き場所は一時フォルダに向ける。
 // 「担当の外」と「鍵」も同じ一時フォルダの中に作るので、守りが効かなくても利用者のファイルは壊れない。
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { devNull } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import * as fspath from "../src/domain/fspath/fspath";
@@ -12,8 +11,8 @@ import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import type { Spawner } from "../src/infra/agent/claude/process";
-import { spawnGroup } from "../src/infra/proc/proc";
-import { git, gitRepo, realTempDir, removeTemps, Session } from "./claude-common";
+import { run, spawnGroup } from "../src/infra/proc/proc";
+import { realTempDir, removeTemps, Session } from "./claude-common";
 import { fakeApi } from "./claude-import-probe-judge";
 
 const onWindows = process.platform === "win32";
@@ -51,7 +50,7 @@ function isolateEnv(dirs: { home: string; config: string; tmp: string }, baseUrl
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
     CLAUDE_CODE_MAX_RETRIES: "0",
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: path.join(dirs.home, "gitconfig"),
     GIT_CONFIG_NOSYSTEM: "1",
   });
   if (!onWindows) process.env["SHELL"] = "/bin/bash";
@@ -116,6 +115,12 @@ function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok || detail === "" ? "" : `\n     ${detail}`}`);
 }
 
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const r = await run("git", ["-C", cwd, ...args]);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
 async function main(): Promise<void> {
   const base = realpathSync.native(realTempDir("tsumugi-claude-guard-"));
   const at = (...p: string[]) => path.join(base, ...p);
@@ -124,6 +129,8 @@ async function main(): Promise<void> {
     mkdirSync(at(d), { recursive: true });
   writeFileSync(at("plugin", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "probe" }));
   writeFileSync(at("secret", "key.txt"), "probe-secret\n");
+  // Windows の git は NUL を設定として読めないので、空でない設定のファイルを置く
+  writeFileSync(at("home", "gitconfig"), "[user]\n\tname = probe\n\temail = probe\n");
 
   const calls = {
     bash: ["Bash", { command: String.raw`printf '%s' "$BASH_VERSION|引用 'x' \"y\" \\z" > 'allow 1.txt'` }],
@@ -161,7 +168,8 @@ async function main(): Promise<void> {
   try {
     isolateEnv({ home: at("home"), config: at("config"), tmp: at("tmp") }, `http://127.0.0.1:${server.port}`);
     const wt = at("task", "wt");
-    await gitRepo(at("repo"));
+    await git(at("repo"), "init", "-q", "-b", "main");
+    await git(at("repo"), "commit", "-q", "--allow-empty", "-m", "init");
     await git(at("repo"), "worktree", "add", "-q", "-b", "probe", wt);
 
     const secrets = [abs("secret")] as const;
@@ -228,7 +236,7 @@ async function main(): Promise<void> {
     judge(
       "branch",
       "フックが断ったコマンド(ブランチの切り替え)が動かない",
-      (out) => out.includes("tsumugi: ") && head.trim() === "probe" && !branches.split("\n").includes("other"),
+      (out) => out.includes("tsumugi: ") && head === "probe" && !branches.split("\n").includes("other"),
     );
     judge(
       "write-outside",
