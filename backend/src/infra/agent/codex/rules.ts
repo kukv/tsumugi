@@ -1,4 +1,5 @@
-// 利用者の Codex の rules(決まったコマンドを禁じるか、確認させる設定)を、Windows でも効かせる。
+// 利用者の Codex の rules(決まったコマンドを禁じるか、確認させる設定)を、Codex が自分で照らせないところでも効かせる。
+// 使うのは、アプリが動かすコマンド(ws_exec)と、Windows のシェル。
 // Windows ではコマンドを Git Bash 用に包み直すので、Codex が自分で照らすのは包んだあとの形になり、rules に当たらない。
 // 包む前のコマンドを 1 つずつに分けて、codex execpolicy check で照らす。
 import { readdir, readFile } from "node:fs/promises";
@@ -17,10 +18,13 @@ const reasonTooMany = "tsumugi: 1 度に流すコマンドが多すぎて、Code
 
 // rulesDirs は Codex が rules を読むフォルダ。env はプロセスの環境変数の全部。
 // 作業フォルダの .codex は、信頼しない設定で起こすので Codex も読まない。配られた必須の rules(requirements)はファイルに無く、見られない。
-export function rulesDirs(env: Readonly<Record<string, string>>): string[] {
+export function rulesDirs(
+  env: Readonly<Record<string, string>>,
+  windows: boolean = process.platform === "win32",
+): string[] {
   const get = (name: string) => Object.entries(env).find(([k]) => toLower(k) === toLower(name))?.[1] ?? "";
   const home = get("CODEX_HOME") || path.join(homedir(), ".codex");
-  const shared = path.join(get("ProgramData") || "C:\\ProgramData", "OpenAI", "Codex");
+  const shared = windows ? path.join(get("ProgramData") || "C:\\ProgramData", "OpenAI", "Codex") : "/etc/codex";
   return [shared, home].map((d) => path.join(d, "rules"));
 }
 
@@ -64,7 +68,7 @@ type Checked = {
 };
 
 // 照らした結果から拒否の理由を作る。rules の確認(prompt)の扱いを決めるのはここだけ。
-// フックからは利用者に確認を出せない(Codex が permissionDecision の ask を受けない)ので、確認も断る。
+// フックからは利用者に確認を出せず(Codex が permissionDecision の ask を受けない)、ws_exec は確認を出さない決まりなので、確認も断る。
 function denial(v: unknown): string | undefined {
   const r = v as Checked;
   // 当たらなければ decision が無い。形が変わったのを、当たらなかったものと取り違えない
@@ -74,7 +78,7 @@ function denial(v: unknown): string | undefined {
   const why = typeof hit === "string" && hit !== "" ? `理由: ${hit}` : "";
   return r.decision === "forbidden"
     ? `tsumugi: Codex の rules で禁止されているコマンドです。${why}`
-    : `tsumugi: Codex の rules で確認が要るコマンドです。Windows では確認を出せないので、利用者に頼んでください。${why}`;
+    : `tsumugi: Codex の rules で確認が要るコマンドです。ここでは確認を出せないので、利用者に頼んでください。${why}`;
 }
 
 async function rulesIn(dir: string): Promise<string[]> {

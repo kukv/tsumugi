@@ -28,6 +28,7 @@ export {
   planCheckouts,
 } from "./checkout";
 export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
+export { execDir } from "./exec";
 export { type LaunchTarget, launchTarget, launchTargets } from "./launch";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";

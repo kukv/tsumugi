@@ -32,7 +32,7 @@ paths:
 - `run` は 0 以外の終了で投げず、`code` を返す。
 - 上限は `withTimeout(signal, ms)` で付ける。`run` を呼ぶ側の共通の助けは `proc` に置き、パッケージごとに写さない。
 - 取り消されたら子を止め(`SIGKILL`、Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。
-- claude と、`ws_launch` で起動するアプリは `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
+- claude と codex、`ws_launch` で起動するアプリ、`ws_exec` のコマンドは `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
 - 孫が出力のパイプを持ったままなら、上限つきで待つのをやめ、読めた分を結果にする。
 - 実行ファイルを探すとき(`lookPath`)、作業ディレクトリと、PATH の空や相対の項目を見ない。Windows は `.exe` だけを起こし、`.cmd`/`.bat` は起こさない(claude も `claude.exe` だけ)。`cmd` が区切りを含めば、探さずにそのまま使う。
 - 標準出力と標準エラーは UTF-8 で読む。
@@ -60,7 +60,9 @@ paths:
 - 通信は許可リストの先だけに許す。Unix のソケットは SSH のエージェントのものだけを許し、全部は許さない。
 - 守る鍵の置き場所は全部、書き込みに加えて読み取りも塞ぎ、送り直すときも外さない。
 - 範囲が増えたら、動いているリードに送り直す。送り直せなくても道具の結果は変えない。
-- 道具からサンドボックスの外でコマンドを動かすのは `ws_launch` だけ。利用者が許可したリポとコマンドの組のほかは、Claude Code の許可の設定によらず、道具の処理の中で必ず利用者に確かめる。
+- 道具からサンドボックスの外でコマンドを動かすのは `ws_launch` と `ws_exec` だけ。
+- `ws_launch` は、利用者が許可したリポとコマンドの組のほかは、Claude Code の許可の設定によらず、道具の処理の中で必ず利用者に確かめる。
+- `ws_exec`(Codex だけに渡す)は、利用者の Claude の設定の `sandbox.excludedCommands` に当たる単純なコマンド 1 つだけを、確認なしで動かす。ふだんのシェルと同じガードを先に掛け、利用者が拒否か確認にしたものは断る。リポの設定はエージェントが書き換えられるので読まない。読めない設定と、シェルなら別の意味になる書き方は断る。
 - 使用率とコマンドの一覧を取るための起動には掛けない。Windows では渡さない。
 
 ### リンク・OS・fs

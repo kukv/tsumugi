@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import type { ExecHandlers } from "../app/exec/tools";
 import type { WsHandlers } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
@@ -72,6 +73,8 @@ type Opts = {
   gitDirs?: GitDirsOf;
   read?: ReadPolicy;
   findWorkspace?: FindWorkspace;
+  hasExec?: boolean; // ws_exec を渡せる OS か(省けば渡せる)
+  exec?: ExecHandlers["exec"];
   signal?: AbortSignal;
 };
 
@@ -103,6 +106,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
       secrets: secrets(),
       handlers: () => handlers(o.callers ?? []),
       launches: { launch: unused, list: unused, stop: unused },
+      execs: o.hasExec === false ? undefined : { exec: o.exec ?? unused },
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => "") },
@@ -291,6 +295,58 @@ describe("Codex", () => {
       // 会話の途中で設定が変わっても、始めに渡した道具と同じになる
       expect(toolNames(on)).toEqual(toolNames(off));
     }
+  });
+});
+
+// 外で動かす道具は Codex にだけ渡す。会話の途中で変えられないので、サンドボックスを使わないときも渡し、呼ばれたら断る。
+describe("ws_exec", () => {
+  const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
+  const env = () => {
+    const { tk, o, a } = leadTask();
+    return { tk, lead: o.withChoice(openai), a: a.withChoice(openai), claude: [o, a] };
+  };
+  const tool = (o: StartOptions) => o.tools.find((t) => t.name === "ws_exec");
+
+  test("Claude には渡さず、指示にも書かない", async () => {
+    const { tk, claude } = env();
+    for (const m of claude) {
+      const got = await build(tk, m);
+      expect(tool(got)).toBeUndefined();
+      expect(got.systemPrompt).not.toContain("ws_exec");
+    }
+  });
+
+  test("サンドボックスの無い OS では渡さない", async () => {
+    const { tk, a } = env();
+    const got = await build(tk, a, { hasExec: false });
+    expect(tool(got)).toBeUndefined();
+    expect(got.systemPrompt).not.toContain("ws_exec");
+  });
+
+  test("呼び出し元と、そのセッションのガードの範囲で動かす", async () => {
+    const { tk, lead, a } = env();
+    for (const m of [lead, a]) {
+      const calls: unknown[] = [];
+      const got = await build(tk, m, {
+        exec: async (caller, input, scope) => {
+          calls.push([caller, input.command.args, scope]);
+          return { exitCode: 0, output: "ok", isCut: false };
+        },
+      });
+      expect(got.systemPrompt).toContain("`ws_exec`");
+      expect(await tool(got)?.handle({ command: "docker ps" })).toEqual({ text: "終了コード: 0\nok", isError: false });
+      expect(calls).toEqual([[m.id, ["docker", "ps"], got.guard]]);
+    }
+  });
+
+  test("サンドボックスを使わないワークスペースでは、呼ばれたら断る", async () => {
+    const { tk, a } = env();
+    const got = await build(tk, a, { sandbox: false });
+    expect(got.systemPrompt).not.toContain("ws_exec");
+    expect(await tool(got)?.handle({ command: "docker ps" })).toEqual({
+      text: "このワークスペースではサンドボックスを使っていません。シェルで実行してください",
+      isError: true,
+    });
   });
 });
 
