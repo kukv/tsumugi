@@ -4509,3 +4509,321 @@ describe("鍵の再作成", () => {
     }
   });
 });
+
+describe("送信の許可", () => {
+  const notAllowable = "いまの状態ではできません: この相手の送信の許可は変更できません";
+  const notSaved = "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください";
+  const allow = (p: PC, other: PC, on: boolean) => p.service.setSend(fingerprintOf(other), on);
+  const accepts = (p: PC) => p.service.status().peers.map((peer) => peer.acceptsSend);
+  const recorded = (p: PC) => [...p.store.repository.peers.values()].map((peer) => peer.acceptsSend);
+
+  test("初めはオフで、オンは保存できてから効き、開き直しても残る。相手の側は変わらない", async () => {
+    const { a, b } = await connected();
+    expect([accepts(a), accepts(b), recorded(a)]).toEqual([[false], [false], [false]]);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, true);
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    const published = a.events.events().length;
+    gate.open();
+    await done;
+    expect([accepts(a), accepts(b), recorded(a)]).toEqual([[true], [false], [true]]);
+    expect(a.events.events().slice(published)).toEqual([{ type: "RemoteChanged" }]);
+    expect(accepts(await reopen(a))).toEqual([true]);
+  });
+
+  test("オフは保存を待たず、呼んだ区間で効いて知らせる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const published = a.events.events().length;
+    const done = allow(a, b, false);
+    expect(accepts(a)).toEqual([false]);
+    expect(a.events.events().slice(published)).toEqual([{ type: "RemoteChanged" }]);
+    gate.open();
+    await done;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("オンを保存できなければ、投げて、オフのまま", async () => {
+    const { a, b } = await connected();
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, true)).rejects.toThrow(notSaved);
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("オフを保存できなくても、起動の間はオフのままで、あとのオンが保存できればオンになる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
+    a.service.stop();
+    a.service.start();
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    await expect(allow(a, b, true)).rejects.toThrow(notSaved);
+    expect(accepts(a)).toEqual([false]);
+    a.store.repository.failPeer = false;
+    await allow(a, b, true);
+    expect([accepts(a), recorded(a)]).toEqual([[true], [true]]);
+  });
+
+  // 覚えた相手が新しいコードで来る。出した側と入れた側の両方が保存し直す
+  const rejoin = async (a: PC, b: PC) => {
+    await b.service.connect(a.address, await issue(a));
+    await settle();
+  };
+  const sides = (which: string, a: PC, b: PC) => (which === "出した側" ? ([a, b] as const) : ([b, a] as const));
+
+  // オンにしたあと、オフの保存に失敗する
+  async function offFailed(own: PC, other: PC) {
+    await allow(own, other, true);
+    own.store.repository.failPeer = true;
+    await expect(allow(own, other, false)).rejects.toThrow(notSaved);
+    own.store.repository.failPeer = false;
+  }
+
+  test.each<[string, string, (own: PC, other: PC, a: PC, b: PC) => Promise<void>]>([
+    ["出した側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "アドレスの変更", (own, other) => own.service.changeAddress(fingerprintOf(other), other.address)],
+  ])("オフの保存に失敗した%sは、次の%sでオフも書き、許可し直すとオンになる", async (which, _, save) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await offFailed(own, other);
+    const saves = own.store.repository.peerSaves;
+    await save(own, other, a, b);
+    expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
+    expect([accepts(own), recorded(own)]).toEqual([[false], [false]]);
+    const reopened = await reopen(own);
+    expect(accepts(reopened)).toEqual([false]);
+    await allow(reopened, other, true);
+    expect(accepts(await reopen(reopened))).toEqual([true]);
+  });
+
+  test.each<[string, string, (own: PC, other: PC, a: PC, b: PC) => Promise<void>]>([
+    ["出した側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "アドレスの変更", (own, other) => own.service.changeAddress(fingerprintOf(other), other.address)],
+  ])("%sでオンの保存を待つ間に%sをしても、オンで終わる", async (which, _, save) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await offFailed(own, other);
+    const gate = new Gate();
+    own.store.repository.saveGate = gate;
+    const on = allow(own, other, true);
+    await settle();
+    const saved = save(own, other, a, b);
+    await settle();
+    gate.open();
+    await Promise.all([on, saved]);
+    await settle();
+    expect([accepts(own), recorded(own)]).toEqual([[true], [true]]);
+    expect(accepts(await reopen(own))).toEqual([true]);
+  });
+
+  test.each<[string, boolean[], boolean]>([
+    ["変更のあとのオン", [true], true],
+    ["オン、オフ、変更", [true, false], false],
+  ])("オフの保存に失敗したあとも、最後に選んだほうで終わる(%s)", async (name, calls, last) => {
+    const { a, b } = await connected();
+    await offFailed(b, a);
+    const gate = new Gate();
+    b.store.repository.saveGate = gate;
+    const change = () => b.service.changeAddress(fingerprintOf(a), a.address);
+    const first = name === "変更のあとのオン" ? [change()] : [];
+    const chosen = calls.map((on) => allow(b, a, on));
+    const rest = name === "変更のあとのオン" ? [] : [change()];
+    await settle();
+    gate.open();
+    await Promise.all([...first, ...chosen, ...rest]);
+    expect([accepts(b), recorded(b)]).toEqual([[last], [last]]);
+  });
+
+  test.each(["出した側", "入れた側"] as const)("オンの%sは、コードを入れ直してもオンのまま", async (which) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await allow(own, other, true);
+    const saves = own.store.repository.peerSaves;
+    await rejoin(a, b);
+    expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
+    expect([accepts(own), recorded(own)]).toEqual([[true], [true]]);
+  });
+
+  test.each([true, false])("許可の保存中に鍵を再作成すると、中断し、記録が残らない(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    const renewal = a.service.renewKey();
+    await settle();
+    gate.open();
+    await renewal;
+    await fails(done, "いまの状態ではできません: 鍵を再作成したので、中断しました");
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test.each([true, false])("許可の保存中にオフにしてオンにすると、選んだほうを読み直す(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    if (!on) await allow(a, b, true);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    a.service.stop();
+    a.service.start();
+    gate.open();
+    await fails(done, off);
+    await settle();
+    expect([accepts(a), recorded(a)]).toEqual([[on], [on]]);
+  });
+
+  test("片方の相手の変更と失敗は、もう片方の許可に影響しない", async () => {
+    const { a, b } = await connected();
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    await allow(a, b, true);
+    expect(accepts(a)).toEqual([true, false]);
+    await allow(a, c, true);
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    expect(accepts(a)).toEqual([false, true]);
+    a.store.repository.failPeer = false;
+    await rejoin(a, c);
+    await rejoin(a, b);
+    expect([accepts(a), recorded(a)]).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+    expect(accepts(await reopen(a))).toEqual([false, true]);
+  });
+
+  test.each<[string, boolean[], boolean]>([
+    ["オンのあとのオフ", [true, false], false],
+    ["オフのあとのオン", [false, true], true],
+    ["オン、オフ、オン", [true, false, true], true],
+    ["オフ、オン、オフ", [false, true, false], false],
+  ])("保存を待つ間に続けて呼ぶと、最後が勝つ(%s)", async (_, calls, last) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = calls.map((on) => allow(a, b, on));
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    gate.open();
+    await Promise.all(done);
+    expect([accepts(a), recorded(a)]).toEqual([[last], [last]]);
+  });
+
+  test("オンの保存のあと、後ろのオフを保存している間も、オフのまま", async () => {
+    const { a, b } = await connected();
+    const first = new Gate();
+    a.store.repository.saveGate = first;
+    const on = allow(a, b, true);
+    const off = allow(a, b, false);
+    await settle();
+    const second = new Gate();
+    a.store.repository.saveGate = second;
+    first.open();
+    await on;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
+    second.open();
+    await off;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("覚えていない相手と、オフのときは、変えない", async () => {
+    const { a, b } = await connected();
+    const unknown = remote.newFingerprint("cd".repeat(32));
+    for (const on of [true, false]) await expect(a.service.setSend(unknown, on)).rejects.toThrow(notAllowable);
+    a.service.stop();
+    await expect(allow(a, b, true)).rejects.toThrow(off);
+  });
+
+  test("取り消した相手には変えられず、覚え直すとオフから始まる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    await revoke(a, b);
+    await expect(allow(a, b, true)).rejects.toThrow(notAllowable);
+    expect(records(a)).toBe(0);
+    await join(b, a, await issue(a));
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("取り消しを保存できなかった相手はオフで、覚え直してもオフから始まる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    a.store.repository.failRemove = true;
+    await fails(revoke(a, b), notRemovedError);
+    expect(accepts(a)).toEqual([false]);
+    await expect(allow(a, b, true)).rejects.toThrow(notAllowable);
+    await join(b, a, await issue(a));
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test.each([true, false])("許可の保存中に取り消すと、記録が戻らない(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await fails(done, gone);
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test("保存の順を待つ間に取り消すと、書かずに断る", async () => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const first = allow(a, b, false);
+    const second = allow(a, b, true);
+    first.catch(() => {});
+    second.catch(() => {});
+    await settle();
+    const saves = a.store.repository.peerSaves;
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await expect(second).rejects.toThrow(notAllowable);
+    expect([a.store.repository.peerSaves - saves, records(a)]).toEqual([1, 0]);
+  });
+});
+
+describe("相手に 1 通送る", () => {
+  const withSend: readonly remote.Operation[] = [...both, "send"];
+  const canSend = (p: PC) => p.service.status().peers.map((peer) => peer.canSend);
+
+  test("canSend は、両方の操作に send があって、つながっている間だけ", async () => {
+    const { a, b } = await pair(withSend, withSend);
+    expect(canSend(a)).toEqual([true]);
+    b.service.stop();
+    await settle();
+    expect(canSend(a)).toEqual([false]);
+  });
+
+  test("相手の操作に send が無ければ、canSend は false", async () => {
+    const { a } = await pair(withSend, both);
+    expect(canSend(a)).toEqual([false]);
+  });
+
+  test.each<[string, string, string, string]>([
+    ["エージェントの ID", "", "文", "id"],
+    ["文", "x", " ", "id"],
+    ["送信の ID", "x", "文", ""],
+  ])("%sの形が違えば、つながりを見る前に断る", async (_, agentId, text, sendId) => {
+    const p = pc("a");
+    const fingerprint = remote.newFingerprint("ab".repeat(32));
+    await expect(p.service.send(fingerprint, agentId, text, sendId)).rejects.toThrow(ValidationError);
+    await fails(p.service.send(fingerprint, "x", "文", "id"), notConnected);
+  });
+});

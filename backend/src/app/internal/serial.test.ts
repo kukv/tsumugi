@@ -61,4 +61,20 @@ describe("Serial", () => {
     expect(await third).toBe("ok");
     expect(log).toEqual(["first", "second", "third"]);
   });
+
+  test("waiting は、積んだがまだ始まっていない仕事の数を返す", async () => {
+    const s = new Serial();
+    const g = gate();
+    const first = s.run(async () => {
+      await g.promise;
+      return s.waiting;
+    });
+    const second = s.run(async () => s.waiting);
+    await Promise.resolve();
+    expect(s.waiting).toBe(1);
+    g.open();
+
+    expect(await first).toBe(1);
+    expect(await second).toBe(0);
+  });
 });

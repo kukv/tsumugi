@@ -275,6 +275,11 @@ export async function compose(
       tasks: () => store.tasks().list(),
       status: (id) => sessions.status(id),
       timeline: (id) => sessions.timeline(id),
+      send: async (id, m) => {
+        if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
+        return orchestration.sendFromPeer(id, m);
+      },
+      hasMessage: (id, messageID) => sessions.hasMessage(id, messageID),
     },
     publisher,
     now: () => new Date(),

@@ -10,6 +10,7 @@ import * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
+import type { Incoming, Received } from "../../session/session";
 import type { Catalog } from "../catalog";
 import type { Lock, Repository, Saved } from "../repository";
 import type { Conn, Identity, Transport } from "../transport";
@@ -301,6 +302,15 @@ export class FakeCatalog implements Catalog {
 
   status(): agent.Status {
     return "idle";
+  }
+
+  async send(_: agent.ID, m: Incoming): Promise<Received> {
+    m.admit("record");
+    return { kind: "accepted" };
+  }
+
+  async hasMessage(): Promise<boolean> {
+    return false;
   }
 }
 

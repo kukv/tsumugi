@@ -111,3 +111,11 @@ test("溜め置きにメッセージでない記録があれば、壊れてい�
     `state.json の溜め置き ${id.toString()}が壊れています: 入力が正しくありません: 溜め置きに入らない種類 "error" です`,
   );
 });
+
+test("別の PC から届いた文は、送った PC の名前ごと溜まる", async () => {
+  const dir = abs(tempDir());
+  const id = agent.newID();
+  const want = timelinetest.event({ kind: "message", at: new Date(0), role: "user", text: "やあ", via: "居間の PC" });
+  await open(dir).outbox().push(id, want);
+  expect(await open(dir).outbox().list(id)).toEqual([want]);
+});

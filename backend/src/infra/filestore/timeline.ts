@@ -9,6 +9,7 @@ import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
+import { cleanName } from "../../domain/remote/remote";
 import * as timeline from "../../domain/timeline/timeline";
 import { code, dirPerm, filePerm, wrap } from "./files";
 import * as schema from "./schema";
@@ -53,6 +54,7 @@ export const eventRow = schema.row({
   resumeAt: schema.optionalText,
   replyTo: schema.optionalList(schema.text),
   attachments: schema.optionalList(attachmentRow),
+  via: schema.optionalText,
 });
 export type EventRow = z.infer<typeof eventRow>;
 
@@ -76,6 +78,7 @@ function fieldsOf(ev: timeline.Event): Partial<EventRow> {
         responseId: ev.responseID,
         replyTo: ev.replyTo && [...ev.replyTo],
         attachments: ev.attachments?.map(newAttachmentRow),
+        via: ev.via,
       };
     case "tool_use":
       return {
@@ -137,6 +140,8 @@ export function eventToDomain(r: EventRow): timeline.Event {
   const role = r.role === undefined ? undefined : timeline.parseRole(r.role);
   const outcome = r.outcome === undefined ? undefined : timeline.parseOutcome(r.outcome);
   const attachments = r.attachments?.map(attachmentToDomain);
+  // 名前は、ファイルを書き換えられても見えない文字が画面に出ないように、受けたときと同じに整える。
+  const via = r.via === undefined ? undefined : cleanName(r.via);
   const { from, to, input, resumeAt, replyTo, text = "", output = "", isError = false } = r;
   const { messageId: messageID, responseId: responseID, sessionId: sessionID } = r;
   const { toolUseId: toolUseID = "", toolName = "", requestId: requestID = "" } = r;
@@ -144,7 +149,7 @@ export function eventToDomain(r: EventRow): timeline.Event {
     case "session":
       return { kind, at, sessionID: sessionID ?? "" };
     case "message":
-      return { kind, at, role, text, from, to, messageID, responseID, replyTo, attachments };
+      return { kind, at, role, text, from, to, messageID, responseID, replyTo, attachments, via };
     case "tool_use":
       return { kind, at, toolUseID, toolName, input, messageID, responseID, replyTo };
     case "tool_result":

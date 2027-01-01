@@ -238,3 +238,54 @@ test("話し手の無い古い発言も読め、書き戻しても話し手を�
   expect(ev).toMatchObject({ kind: "message", role: undefined, text: "x" });
   expect(JSON.parse(JSON.stringify(newEventRow(ev)))).toEqual(row);
 });
+
+describe("送った PC の名前", () => {
+  const row = (via?: string) => ({ kind: "message", at: "2027-01-02T03:04:05Z", role: "user", text: "やあ", via });
+  const read = (via?: string) => eventToDomain(parse(eventRow, row(via)));
+
+  test("保存して読み直しても残る", async () => {
+    const dir = abs(tempDir());
+    const id = agent.newID();
+    const want = timelinetest.event({ kind: "message", at: new Date(0), role: "user", text: "やあ", via: "居間の PC" });
+    await open(dir).timeline().append(id, want);
+    expect(await open(dir).timeline().list(id)).toEqual([want]);
+  });
+
+  test("無い行は、書き戻しても項目が増えない", () => {
+    expect(JSON.stringify(newEventRow(read()))).toBe(JSON.stringify(row()));
+  });
+
+  test("添付があっても、行の最後に書く", () => {
+    const file = new attachment.Attachment({
+      id: attachment.newID(),
+      name: attachment.newName("画面.png"),
+      path: fspathtest.abs("/att/画面.png"),
+      size: 3,
+      media: "image/png",
+      inline: true,
+    });
+    const ev = timelinetest.event({
+      kind: "message",
+      at: new Date("2027-01-02T03:04:05Z"),
+      role: "user",
+      text: "やあ",
+      attachments: [file],
+      via: "居間の PC",
+    });
+    const attachments = `[{"id":"${file.id.toString()}","name":"画面.png","path":${JSON.stringify(file.path.toString())},"size":3,"media":"image/png","inline":true}]`;
+    expect(JSON.stringify(newEventRow(ev))).toBe(
+      `{"kind":"message","at":"2027-01-02T03:04:05Z","role":"user","text":"やあ","attachments":${attachments},"via":"居間の PC"}`,
+    );
+  });
+
+  test.each([
+    ["居\u202e間\u200bの\n PC", "居間の PC"],
+    ["\u200b", "名前の分からない PC"],
+  ])("読むときに見えない文字を除く %j", (raw, want) => {
+    expect(read(raw)).toMatchObject({ via: want });
+  });
+
+  test("空の名前は、無いものとして読む", () => {
+    expect(read("")).toMatchObject({ text: "やあ", via: undefined });
+  });
+});

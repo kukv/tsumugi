@@ -49,6 +49,7 @@ export class Runner {
   private started = false; // proc がセッションを始めたか(session が届いたか)
   private unread: timeline.MessageEvent[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
   private lost = false; // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
+  private submittedTo: Process | undefined; // 最後にメッセージを渡そうとしたプロセス
 
   constructor(
     deps: Deps,
@@ -73,6 +74,11 @@ export class Runner {
   // running は mu を取って、今のプロセスを返す。動いていなければ undefined。
   running(): Promise<Process | undefined> {
     return this.journal.mu.run(async () => this.proc);
+  }
+
+  // isUntouched は、p が今のプロセスのままで、まだ何も渡しておらず、止めても記録が増えないかを返す。mu を持って呼ぶ。
+  isUntouched(p: Process): boolean {
+    return this.proc === p && this.submittedTo !== p && !this.lost && this.pending.size === 0;
   }
 
   // runningAI は動いているプロセスの AI を返す。動いていなければ undefined。op を持って呼ぶ。
@@ -131,6 +137,8 @@ export class Runner {
   // submit は ev を p に送る。messageID は claude に渡す発言の ID で、初めて送るときだけ渡す(送り直しでは空)。
   // セッションが始まるまでは、読まれずに終わったときに送り直せるよう控えておく。
   async submit(p: Process, ev: timeline.MessageEvent, messageID = ""): Promise<void> {
+    // 送るのに失敗しても、届いていないとは言い切れないので、送る前に覚える
+    this.submittedTo = p;
     // 送った直後に終わっても漏れないよう、送る前に控える
     const held = await this.journal.mu.run(async () => {
       const held = !this.started;

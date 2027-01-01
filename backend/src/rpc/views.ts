@@ -143,6 +143,7 @@ export type QuestionView = {
 // kind が "unsupported" の項目は、つないだ相手の会話にだけあり、この版の知らない種類(at だけを使う)。
 // kind が "compacted" の項目は、会話が圧縮された所の目印(at だけを使う)。"cleared" は、会話がクリアされた所の目印(同じ)。
 // messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
+// via は別の PC から届いた発言の、送った PC の名前(そうでなければ空)。相手の会話では名前が無いので「別の PC」。
 export type ItemView = {
   kind: ItemKind;
   at: string;
@@ -160,6 +161,7 @@ export type ItemView = {
   failure: string;
   messageId: string;
   rewritable: boolean;
+  via: string;
   attachments: AttachmentView[];
 };
 
@@ -423,6 +425,8 @@ export type RemoteView = {
     problem: string | null;
     canListTasks: boolean;
     canReadTimeline: boolean;
+    canSend: boolean; // 相手の版が送信に対応し、つながっている
+    acceptsSend: boolean; // この PC がこの相手からの送信を許している
   }[];
   request: { id: string; name: string; number: string } | null;
   waitingNumber: string | null;

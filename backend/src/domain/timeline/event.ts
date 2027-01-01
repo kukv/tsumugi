@@ -128,6 +128,8 @@ export type MessageEvent = {
   readonly responseID?: string; // エージェントの応答。ToolUseEvent と同じ
   readonly replyTo?: readonly string[]; // エージェントの応答。ToolUseEvent と同じ
   readonly attachments?: readonly attachment.Attachment[]; // user。利用者が付けたもの
+  // user。つないだ別の PC から届いた文の、送った PC の名前。利用者の発言として扱うので、from には入れない
+  readonly via?: string;
 };
 
 export type ToolUseEvent = {

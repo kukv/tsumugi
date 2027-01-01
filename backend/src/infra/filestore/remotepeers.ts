@@ -66,10 +66,12 @@ const identityRow = z.object({ key: z.string(), cert: z.string() });
 const peersRow = z.object({ peers: z.array(z.unknown()) });
 
 const peerFields = { fingerprint: z.string(), name: z.string() };
+// 送信の許可はオンの行にだけ書く。書き出す順を保つため、行の最後に置く
+const acceptsSend = z.boolean().optional();
 const peerRow = z.discriminatedUnion("side", [
   // host はコードを出した側の役がある行。コードを入れた役もあれば address を持つ
-  z.object({ ...peerFields, side: z.literal("host"), address: z.string().optional() }),
-  z.object({ ...peerFields, side: z.literal("joiner"), address: z.string() }),
+  z.object({ ...peerFields, side: z.literal("host"), address: z.string().optional(), acceptsSend }),
+  z.object({ ...peerFields, side: z.literal("joiner"), address: z.string(), acceptsSend }),
 ]);
 type PeerRow = z.infer<typeof peerRow>;
 const peerEntries = schema.entries(peerRow, toPeer);
@@ -79,17 +81,21 @@ type PeerEntry = schema.Entry<PeerRow>;
 function toPeer(row: PeerRow): remote.KnownPeer {
   const fingerprint = remote.newFingerprint(row.fingerprint);
   const name = remote.cleanName(row.name);
-  if (row.side === "joiner") return { fingerprint, name, issued: false, address: remote.newAddress(row.address) };
+  const allowed = row.acceptsSend === true;
+  if (row.side === "joiner") {
+    return { fingerprint, name, issued: false, address: remote.newAddress(row.address), acceptsSend: allowed };
+  }
   const address = row.address === undefined ? undefined : remote.newAddress(row.address);
-  return { fingerprint, name, issued: true, address };
+  return { fingerprint, name, issued: true, address, acceptsSend: allowed };
 }
 
 function toRow(p: remote.KnownPeer): PeerRow {
   const { fingerprint, name } = p;
-  if (!p.issued) return { fingerprint, name, side: "joiner", address: p.address };
+  const allowed = p.acceptsSend ? { acceptsSend: true } : {};
+  if (!p.issued) return { fingerprint, name, side: "joiner", address: p.address, ...allowed };
   return p.address === undefined
-    ? { fingerprint, name, side: "host" }
-    : { fingerprint, name, side: "host", address: p.address };
+    ? { fingerprint, name, side: "host", ...allowed }
+    : { fingerprint, name, side: "host", address: p.address, ...allowed };
 }
 
 // 行の指紋。読めない行も、指紋の文字列があれば返す。

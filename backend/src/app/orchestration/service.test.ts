@@ -10,6 +10,7 @@ import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
+import { settle } from "../apptest/settle";
 import * as attachmenttest from "../attachment/attachmenttest/fake";
 import type { StartOptions } from "../session/cli";
 import { isQueued } from "../session/errors";
@@ -477,6 +478,72 @@ describe("TestSendFromUserCopiesToLead", () => {
     const e = newEnv(tk);
     await e.svc.sendFromUser(leadOf(tk).id, "進めて", []);
     expect(e.log.methods()).toEqual(["Send"]);
+  });
+});
+
+describe("別の PC から届いた文", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+  const m = { text: "ここも見て", via: "書斎の PC", admit: () => {} };
+
+  test("受け付けたら、手元の送信と同じ写しをリードに届ける", async () => {
+    const e = newEnv(tk);
+    expect(await e.svc.sendFromPeer(br.id, m)).toEqual({ kind: "accepted" });
+    expect(e.log.methods()).toEqual(["Receive", "Deliver"]);
+    expect(at(e.log.calls(), 1).agent).toEqual(leadOf(tk).id);
+    expect(at(e.log.calls(), 1).event).toEqual(message(undefined, "aurora", "ここも見て"));
+  });
+
+  test("写しが終わるのを待たずに返す", async () => {
+    const e = newEnv(tk);
+    const held = Promise.withResolvers<void>();
+    e.sessions.deliverGate = held.promise;
+    expect(await e.svc.sendFromPeer(br.id, m)).toEqual({ kind: "accepted" });
+    held.resolve();
+  });
+
+  // エラーの文は届いた文を持ちうるので、種類だけを残す
+  test("写しに失敗しても、受け付けたと返し、ログには種類だけを残す", async () => {
+    const errLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv(tk);
+      e.sessions.deliverErr = new TypeError(`書けません ${m.text}`);
+      expect(await e.svc.sendFromPeer(br.id, m)).toEqual({ kind: "accepted" });
+      await settle();
+      expect(errLog.mock.calls).toEqual([
+        [
+          "リードに利用者の発言を知らせられません",
+          { agent: br.id.toString(), lead: leadOf(tk).id.toString(), err: "TypeError" },
+        ],
+      ]);
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
+  test.each([{ kind: "recorded" }, { kind: "unconfirmed", messageID: "m1" }] as const)(
+    "$kind は、リードに知らせない",
+    async (received) => {
+      const e = newEnv(tk);
+      e.sessions.received = received;
+      expect(await e.svc.sendFromPeer(br.id, m)).toEqual(received);
+      await settle();
+      expect(e.log.methods()).toEqual(["Receive"]);
+    },
+  );
+
+  test("受けられなければ投げ、知らせない", async () => {
+    const e = newEnv(tk);
+    const refused = new ConflictError("終了したタスクです");
+    e.sessions.receiveErr = refused;
+    await expect(e.svc.sendFromPeer(br.id, m)).rejects.toBe(refused);
+    expect(e.log.methods()).toEqual(["Receive"]);
+  });
+
+  test("リード本人に届いた文は、写しを作らない", async () => {
+    const e = newEnv(tk);
+    await e.svc.sendFromPeer(leadOf(tk).id, m);
+    expect(e.log.methods()).toEqual(["Receive"]);
   });
 });
 

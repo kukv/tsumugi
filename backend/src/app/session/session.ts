@@ -24,6 +24,23 @@ import { Runner } from "./runner";
 const errRetired = "削除中かアーカイブ済みのタスクです";
 const errRewriteRetired = "終了したタスクです";
 
+// Incoming は、つないだ別の PC から届いた 1 通。via は送った PC の名前。
+// admit は、受け付けてはいけなくなっていれば投げる(投げたものは、そのまま receive の呼び出し元に返る)。
+// stage が record の呼び出しを通ると、記録する。
+export type Incoming = {
+  readonly text: string;
+  readonly via: string;
+  readonly admit: (stage: "start" | "record") => void;
+};
+
+// Received は receive の結果。記録していなければ receive は投げる。
+export type Received =
+  | { readonly kind: "accepted" }
+  // 記録にはあるが、エージェントに渡せていない
+  | { readonly kind: "recorded" }
+  // 記録を読めないので、残ったか分からない
+  | { readonly kind: "unconfirmed"; readonly messageID: string };
+
 // Host は、登録簿(Manager)が全員の分を持つもの。
 export type Host = {
   readonly models: Models;
@@ -120,6 +137,106 @@ export class Session {
       await this.runner.advance();
       await this.runner.submit(p, ev, ev.messageID);
     });
+  }
+
+  // receive は別の PC から届いた文を、send と同じように起動して記録し、送る。
+  // admit は起動の前(受け付けない文で起こさないため)と、記録の直前に呼ぶ。
+  // 記録できたあとと、残ったか分からないときは投げずに返す(投げると、送った側が「届いていない」と読む)。
+  // 記録の直前で断るときは、この呼び出しで起こして使わなかったプロセスを止める(渡すものが無いと作業中のままになる)。
+  receive(m: Incoming, signal?: AbortSignal): Promise<Received> {
+    const { id, mu } = this.journal;
+    return this.op.run(async (): Promise<Received> => {
+      await this.requireSendable(signal);
+      m.admit("start");
+      const wasStopped = (await this.runner.running()) === undefined;
+      const p = await this.courier.startAndFlush(signal);
+      const messageID = this.deps.newMessageID();
+      const ev: timeline.MessageEvent = {
+        kind: "message",
+        at: this.deps.now(),
+        role: "user",
+        text: m.text,
+        messageID,
+        via: m.via,
+      };
+      const saved = await mu.run(async () => {
+        // ここから記録の呼び出しまで、await を挟まない
+        try {
+          m.admit("record");
+        } catch (err) {
+          return { refusal: err };
+        }
+        try {
+          await this.journal.recordLocked(ev, signal);
+          return "saved";
+        } catch (err) {
+          // 書き込みはエラーでも行が残ることがあるので、読み直して確かめる
+          let evs: readonly timeline.Event[];
+          try {
+            evs = await this.deps.timeline.list(id, signal);
+          } catch {
+            return "unknown";
+          }
+          if (!evs.some((e) => e.kind === "message" && e.messageID === messageID)) {
+            // 元のエラーの種類で断り方が決まらないように、包む
+            throw new Error("会話の記録を保存できません", { cause: err });
+          }
+          this.journal.publishLocked(ev);
+          return "left";
+        }
+      });
+      if (typeof saved === "object") {
+        if (wasStopped) await this.stopUnused(p);
+        throw saved.refusal;
+      }
+      if (saved === "unknown") return { kind: "unconfirmed", messageID };
+      // エラーのあとに残っていた文は、画面に出すだけにする
+      if (saved === "left") return { kind: "recorded" };
+      try {
+        await this.runner.advance();
+        await this.runner.submit(p, ev, messageID);
+      } catch (err) {
+        // エラーの文は届いた文を持ちうるので、種類だけを残す
+        console.error("別の PC から届いた文をエージェントに渡せません", {
+          agent: id.toString(),
+          err: err instanceof Error ? err.name : typeof err,
+        });
+        return { kind: "recorded" };
+      }
+      return { kind: "accepted" };
+    });
+  }
+
+  // stopUnused は、p に何も渡しておらず、待っている操作も無ければ止める。op を持って呼ぶ。
+  // 待ちは送信かを区別しない。止め終わるまで op を持つので、あとから来た送信は、止まってから起動し直す。
+  // 待ちがあれば、again のときだけ、同じ確かめを op の後ろに 1 つ積む(待っていた操作が何も渡さないと、作業中のままになる)。
+  // 呼び出し元は op を持っているので、積んだ確かめは待たない。
+  // 確かめ直しは 1 回だけで、そのときにも待ちがあれば残す。
+  // 止められなくても投げない(呼び出し元は断った理由を返す)。
+  private async stopUnused(p: Process, again = true): Promise<void> {
+    const untouched = await this.journal.mu.run(async () => this.runner.isUntouched(p));
+    if (!untouched) return;
+    if (this.op.waiting > 0) {
+      if (again) void this.op.run(() => this.stopUnused(p, false));
+      return;
+    }
+    try {
+      await this.runner.stop();
+    } catch (err) {
+      console.error("使わなかったエージェントを止められません", {
+        agent: this.journal.id.toString(),
+        err: err instanceof Error ? err.name : typeof err,
+      });
+    }
+  }
+
+  // hasMessage は記録に messageID の発言があるかを返す。記録を読めなければ投げる。
+  hasMessage(messageID: string, signal?: AbortSignal): Promise<boolean> {
+    return this.journal.mu.run(async () =>
+      (await this.deps.timeline.list(this.journal.id, signal)).some(
+        (e) => e.kind === "message" && e.messageID === messageID,
+      ),
+    );
   }
 
   // rewrite は利用者の発言を書き直し、その発言の直前までの記憶でやり直す。本体は rewrite.ts。

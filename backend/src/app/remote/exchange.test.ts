@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { ConflictError } from "../../domain/errors";
+import { ConflictError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import { settle } from "../apptest/settle";
-import { Exchange } from "./exchange";
+import { Exchange, type Sending } from "./exchange";
+import { Refused } from "./inbox";
 import { FakeCatalog, FakeClock, Gate } from "./remotetest/fake";
 
 const notConnected = "いまの状態ではできません: 相手の PC とつながっていません";
@@ -30,18 +31,27 @@ function setup(theirs: readonly remote.Operation[] = both, own: readonly remote.
   const changed = { count: 0 };
   // 会話が変わったと伝えられたエージェント
   const conversations: string[] = [];
+  // 届いた送信と、その答え(reason があれば断る。gate があれば決まるまで返さない)
+  const accepted: Sending[] = [];
+  const accepting: { reason?: remote.RefusedReason; gate?: Gate } = {};
   const exchange = new Exchange(
     {
       send: (m) => sent.push(m),
       after: clock.after,
       catalog,
+      now: clock.now,
+      accept: async (s) => {
+        accepted.push(s);
+        await accepting.gate?.opened;
+        if (accepting.reason !== undefined) throw new Refused(accepting.reason);
+      },
       onChanged: () => changed.count++,
       onTimelineChanged: (agent) => conversations.push(agent),
     },
     own,
     theirs,
   );
-  return { clock, catalog, sent, changed, conversations, exchange };
+  return { clock, catalog, sent, changed, conversations, accepted, accepting, exchange };
 }
 
 type Env = ReturnType<typeof setup>;
@@ -129,6 +139,9 @@ describe("頼む側", () => {
     ["unsupported", unsupported],
     ["busy", unreadable],
     ["failed", unreadable],
+    ["denied", unreadable],
+    ["unavailable", unreadable],
+    ["uncertain", unreadable],
   ] as const)("refused の %s は、理由の文で終わる", async (reason, message) => {
     const e = setup();
     const asked = await ask(e);
@@ -983,5 +996,284 @@ describe("答える側の間隔", () => {
     e.catalog.error = undefined;
     await e.clock.advance(500);
     expect(answered(e)).toEqual([2]);
+  });
+});
+
+const withSend: readonly remote.Operation[] = ["tasks", "timeline", "send"];
+const stillSending = "いまの状態ではできません: 前の送信の結果を待っています";
+
+const sendable = () => setup(withSend, withSend);
+
+async function post(e: Env, text = payload, sendId = "s1", agent = "a1") {
+  const done = e.exchange.send(agent, text, sendId);
+  done.catch(() => {});
+  await settle();
+  return { done };
+}
+
+const posted = (id: number) =>
+  ({ type: "request", id, operation: "send", agent: "a1", text: payload, sendId: "s1" }) as const;
+
+const accept = (e: Env, id: number) => reply(e, id, "{}");
+
+describe("送る頼み", () => {
+  test("文と送信の ID を 1 回だけ頼み、受け付けられたら sent", async () => {
+    const e = sendable();
+    expect(e.exchange.canSend).toBe(true);
+    const sending = await post(e);
+    expect(e.sent).toEqual([posted(1)]);
+    accept(e, 1);
+    expect(await sending.done).toBe("sent");
+    await e.clock.advance(30_000);
+    expect(e.sent).toHaveLength(1);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test("受け付けの返事は、本文の中身を見ない", async () => {
+    const e = sendable();
+    const sending = await post(e);
+    reply(e, 1, payload, false);
+    reply(e, 1, payload);
+    expect(await sending.done).toBe("sent");
+  });
+
+  test.each<[string, readonly remote.Operation[], readonly remote.Operation[]]>([
+    ["相手", both, withSend],
+    ["自分", withSend, both],
+  ])("%sの操作に send が無ければ、1 通も頼まない", async (_, theirs, own) => {
+    const e = setup(theirs, own);
+    expect(e.exchange.canSend).toBe(false);
+    await fails(e.exchange.send("a1", payload, "s1"), unsupported);
+    expect(e.sent).toEqual([]);
+  });
+
+  test.each([
+    ["10,001 文字", "a".repeat(10_001), "s1"],
+    ["空白だけの文", " \n\u3000", "s1"],
+    ["ID の無い送信", payload, ""],
+  ])("%s は、送る前に断る", async (_, text, sendId) => {
+    const e = sendable();
+    await expect(e.exchange.send("a1", text, sendId)).rejects.toThrow(ValidationError);
+    expect(e.sent).toEqual([]);
+  });
+
+  test("閉じたあとの送信は、つながっていないと断る", async () => {
+    const e = sendable();
+    e.exchange.close();
+    await fails(e.exchange.send("a1", payload, "s1"), notConnected);
+    expect(e.sent).toEqual([]);
+  });
+
+  test("送る前に閉じたら、つながっていないと断る", async () => {
+    const e = sendable();
+    await ask(e);
+    const sending = await post(e);
+    e.exchange.close();
+    await fails(sending.done, notConnected);
+    expect(e.sent).toHaveLength(1);
+  });
+
+  test.each<[string, (e: Env) => void | Promise<void>]>([
+    ["閉じた", (e) => e.exchange.close()],
+    ["30 秒返事が無い", (e) => e.clock.advance(30_000)],
+    ["相手が uncertain で断った", (e) => e.exchange.receive({ type: "refused", id: 1, reason: "uncertain" })],
+    ["返事が大きすぎる", (e) => reply(e, 1, "a".repeat(remote.maxBodyLength + 1))],
+  ])("頼んだあとに%sら、unknown", async (_, lose) => {
+    const e = sendable();
+    const sending = await post(e);
+    await lose(e);
+    expect(await sending.done).toBe("unknown");
+    await e.clock.advance(60_000);
+    expect(e.sent).toEqual([posted(1)]);
+  });
+
+  test("29.999 秒では諦めない", async () => {
+    const e = sendable();
+    const sending = await post(e);
+    await e.clock.advance(29_999);
+    accept(e, 1);
+    expect(await sending.done).toBe("sent");
+  });
+
+  const notAllowed =
+    "いまの状態ではできません: 相手の PC で送信が許可されていません。相手の PC の「リモート接続」で許可してください";
+
+  test.each([
+    ["unsupported", unsupported],
+    ["not_found", noTask],
+    ["busy", "いまの状態ではできません: 相手の PC が混み合っています。少し待って、もう一度送信してください"],
+    ["denied", notAllowed],
+    ["unavailable", "いまの状態ではできません: 相手の PC のこのエージェントには送信できません"],
+    ["failed", "いまの状態ではできません: 相手の PC で受け付けられませんでした"],
+  ] as const)("refused の %s は、理由の文で断る", async (reason, message) => {
+    const e = sendable();
+    const sending = await post(e);
+    e.exchange.receive({ type: "refused", id: 1, reason });
+    await fails(sending.done, message);
+    await e.clock.advance(60_000);
+    expect(e.sent).toEqual([posted(1)]);
+    expect(e.clock.pending).toBe(0);
+  });
+
+  test.each([
+    ["返事待ち", false],
+    ["送る前", true],
+  ])("前の送信が%sの間は 2 件目を断り、前の送信は変えない", async (_, queued) => {
+    const e = sendable();
+    if (queued) await ask(e);
+    const first = await post(e);
+    await fails(e.exchange.send("a1", payload, "s2"), stillSending);
+    if (queued) {
+      reply(e, 1);
+      await e.clock.advance(750);
+    }
+    const id = queued ? 2 : 1;
+    expect(e.sent.at(-1)).toEqual(posted(id));
+    await fails(e.exchange.send("a1", payload, "s2"), stillSending);
+    accept(e, id);
+    expect(await first.done).toBe("sent");
+    expect(e.sent).toHaveLength(id);
+
+    const next = await post(e, payload, "s2");
+    await e.clock.advance(750);
+    accept(e, id + 1);
+    expect(await next.done).toBe("sent");
+  });
+
+  test("待っている一覧と会話の前に送る。返事待ちの頼みと間隔は待つ", async () => {
+    const e = sendable();
+    const listing = await ask(e);
+    const reading = await open(e, "a1");
+    const sending = await post(e);
+    expect(e.sent).toHaveLength(1);
+    reply(e, 1);
+    await listing.done;
+    await e.clock.advance(749);
+    expect(e.sent).toHaveLength(1);
+    await e.clock.advance(1);
+    expect(e.sent.at(-1)).toEqual(posted(2));
+
+    accept(e, 2);
+    expect(await sending.done).toBe("sent");
+    await e.clock.advance(750);
+    expect(e.sent.at(-1)).toMatchObject({ id: 3, operation: "timeline" });
+    answerTimeline(e, 3, "本文");
+    expect(await reading.done).toEqual(conversation("本文"));
+  });
+
+  test("一覧と会話を頼み直しても、送信は置き換わらない", async () => {
+    const e = sendable();
+    await ask(e);
+    const sending = await post(e);
+    await ask(e);
+    await ask(e);
+    await open(e, "a1");
+    const old = await open(e, "a2");
+    await open(e, "a3");
+    await fails(old.done, switched);
+    reply(e, 1);
+    await e.clock.advance(750);
+    accept(e, 2);
+    expect(await sending.done).toBe("sent");
+    await e.clock.advance(5_000);
+    expect(requests(e).filter((m) => m.operation === "send")).toEqual([posted(2)]);
+  });
+});
+
+describe("送る頼みに答える側", () => {
+  const answering = () => setup(withSend, withSend);
+  const ok = (id: number) => ({ type: "response", id, body: "{}", last: true }) as const;
+
+  test("この版が send を許していなければ unsupported", async () => {
+    const e = setup(withSend, both);
+    e.exchange.receive(posted(1));
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "unsupported" }]);
+    expect(e.accepted).toEqual([]);
+  });
+
+  test("受け付けたら {} の response を 1 通返す。届いた時刻を渡す", async () => {
+    const e = answering();
+    const at = e.clock.now();
+    e.exchange.receive(posted(1));
+    await settle();
+    expect(e.sent).toEqual([ok(1)]);
+    expect(e.accepted).toMatchObject([{ agent: "a1", text: payload, sendId: "s1", receivedAt: at }]);
+  });
+
+  test("届いた時刻を指定して渡した頼みは、その時刻を持つ", async () => {
+    const e = answering();
+    const at = e.clock.now();
+    await e.clock.advance(5_000);
+    e.exchange.receive(posted(1), at);
+    await settle();
+    expect(e.accepted[0]?.receivedAt).toEqual(at);
+  });
+
+  test("待たせた頼みも、届いた時刻を持つ", async () => {
+    const e = answering();
+    e.exchange.receive(request(1));
+    const at = e.clock.now();
+    e.exchange.receive(posted(2));
+    await e.clock.advance(500);
+    expect(e.accepted[0]?.receivedAt).toEqual(at);
+  });
+
+  test.each(["denied", "unavailable", "uncertain", "busy", "failed", "not_found"] as const)(
+    "%s で断る",
+    async (reason) => {
+      const e = answering();
+      e.accepting.reason = reason;
+      e.exchange.receive(posted(1));
+      await settle();
+      expect(e.sent).toEqual([{ type: "refused", id: 1, reason }]);
+    },
+  );
+
+  test.each<[string, Partial<Record<"agent" | "text" | "sendId", string | undefined>>]>([
+    ["agent が無い", { agent: undefined }],
+    ["文が無い", { text: undefined }],
+    ["ID が無い", { sendId: undefined }],
+    ["空白だけの文", { text: " " }],
+    ["10,001 文字", { text: "a".repeat(10_001) }],
+    ["65 文字の ID", { sendId: "s".repeat(65) }],
+  ])("%s送信は failed で、受け付けない", async (_, over) => {
+    const e = answering();
+    e.exchange.receive({ ...posted(1), ...over });
+    await settle();
+    expect(e.sent).toEqual([{ type: "refused", id: 1, reason: "failed" }]);
+    expect(e.accepted).toEqual([]);
+  });
+
+  // ID の覚えを知らないので、届いていないと言い切れない
+  test("待っている頼みが 4 件あれば uncertain", async () => {
+    const e = answering();
+    for (let id = 1; id <= 5; id++) e.exchange.receive(request(id));
+    e.exchange.receive(posted(6));
+    expect(e.sent.at(-1)).toEqual({ type: "refused", id: 6, reason: "uncertain" });
+    await e.clock.advance(5_000);
+    expect(e.accepted).toEqual([]);
+  });
+
+  test("受け付ける間に閉じたら何も送らず、closed が真になる", async () => {
+    const e = answering();
+    e.accepting.gate = new Gate();
+    e.exchange.receive(posted(1));
+    await settle();
+    expect(e.accepted[0]?.closed()).toBe(false);
+    e.exchange.close();
+    expect(e.accepted[0]?.closed()).toBe(true);
+    e.accepting.gate.open();
+    await settle();
+    expect(e.sent).toEqual([]);
+  });
+
+  test("閉じたあとは、待たせた送信を受け付けない", async () => {
+    const e = answering();
+    e.exchange.receive(request(1));
+    e.exchange.receive(posted(2));
+    e.exchange.close();
+    await e.clock.advance(5_000);
+    expect(e.accepted).toEqual([]);
   });
 });

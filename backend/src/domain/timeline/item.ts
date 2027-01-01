@@ -114,6 +114,7 @@ export type MessageItem = {
   readonly messageID?: string; // 発言の ID
   readonly rewritable: boolean; // 利用者が書き直せる発言か
   readonly attachments?: readonly attachment.Attachment[]; // user。利用者が付けたもの
+  readonly via?: string; // user。別の PC から届いた文の、送った PC の名前
 };
 
 export type WorkItem = {
@@ -252,6 +253,7 @@ function assemble(
           messageID: ev.messageID,
           rewritable: ev.messageID !== undefined && rewritable.has(ev.messageID),
           attachments: ev.attachments,
+          via: ev.via,
         });
         return;
       }

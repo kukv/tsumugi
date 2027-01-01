@@ -10,7 +10,7 @@ import type * as usage from "../../domain/usage/usage";
 import type { Deps } from "./deps";
 import { Models } from "./models";
 import type { RewriteInput, Rewritten } from "./rewrite";
-import { type Host, Session } from "./session";
+import { type Host, type Incoming, type Received, Session } from "./session";
 import { PlanUsage } from "./usage";
 
 // Manager はエージェントのセッションを ID で持つ。
@@ -47,6 +47,12 @@ export class Manager {
   // 以下は、エージェント 1 体への操作。説明と本体は session.ts の同じ名前のメソッドにある。
   send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void> {
     return this.session(id).send(text, attachments, signal);
+  }
+  receive(id: agent.ID, m: Incoming, signal?: AbortSignal): Promise<Received> {
+    return this.session(id).receive(m, signal);
+  }
+  hasMessage(id: agent.ID, messageID: string, signal?: AbortSignal): Promise<boolean> {
+    return this.session(id).hasMessage(messageID, signal);
   }
   rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten> {
     return this.session(id).rewrite(input, signal);

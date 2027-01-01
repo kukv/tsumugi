@@ -30,12 +30,19 @@ const other = createIdentity();
 
 const fpA = remote.newFingerprint("a1".repeat(32));
 const fpB = remote.newFingerprint("b2".repeat(32));
-const host: remote.KnownPeer = { fingerprint: fpA, name: "windows-pc", issued: true, address: undefined };
+const host: remote.KnownPeer = {
+  fingerprint: fpA,
+  name: "windows-pc",
+  issued: true,
+  address: undefined,
+  acceptsSend: false,
+};
 const joiner: remote.KnownPeer = {
   issued: false,
   fingerprint: fpB,
   name: "mac-pc",
   address: remote.newAddress("192.0.2.10"),
+  acceptsSend: false,
 };
 
 // peers.json に書く行
@@ -584,11 +591,33 @@ test("並べて呼んだ保存と削除は、呼んだ順に効く", async () =>
 test("両方の役を持つ相手は、コードを出した側の行にアドレスを足して残す", async () => {
   const dir = remoteDir();
   const address = remote.newAddress("192.0.2.10");
-  const both: remote.KnownPeer = { fingerprint: fpA, name: "windows-pc", issued: true, address };
+  const both: remote.KnownPeer = { fingerprint: fpA, name: "windows-pc", issued: true, address, acceptsSend: false };
   await repo(dir).saveIdentity(own);
   await repo(dir).savePeer(both);
   expect(rows(dir)).toEqual([{ fingerprint: fpA, name: "windows-pc", side: "host", address }]);
   expect((await repo(dir).load()).peers).toEqual([both]);
+});
+
+test("送信の許可は、オンの行にだけ書き、無い行はオフで読む", async () => {
+  const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(joinerRow) });
+  expect((await repo(dir).load()).peers).toEqual([joiner]);
+  const allowed = [remote.allowSend(joiner, true), remote.allowSend(host, true)];
+  for (const p of allowed) await repo(dir).savePeer(p);
+  expect(rows(dir)).toEqual([
+    { ...joinerRow, acceptsSend: true },
+    { fingerprint: fpA, name: "windows-pc", side: "host", acceptsSend: true },
+  ]);
+  expect((await repo(dir).load()).peers).toEqual(allowed);
+  await repo(dir).savePeer(joiner);
+  expect(rows(dir)[0]).toEqual(joinerRow);
+});
+
+test("送信の許可が false の行は、オフで読む", async () => {
+  const dir = write({
+    "identity.json": identityJSON(),
+    "peers.json": peersJSON({ ...joinerRow, acceptsSend: false }),
+  });
+  expect((await repo(dir).load()).peers).toEqual([joiner]);
 });
 
 test("アドレスが読めないコードを出した側の行は、読まずに残す", async () => {

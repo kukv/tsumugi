@@ -190,6 +190,10 @@ export interface Api {
   remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
   // つながっている相手の会話。agentId は remoteTasks が返した相手の PC のエージェントの ID
   remoteTimeline(peerId: string, agentId: string): Promise<RemoteTimelineView>;
+  // つながっている相手のエージェントに 1 通送る。unknown は届いたか分からない。sendId は 1 通ごとの ID
+  sendRemote(peerId: string, agentId: string, text: string, sendId: string): Promise<"sent" | "unknown">;
+  // 相手からの送信の許可を変える。id は RemoteView.peers の id
+  setRemoteSend(id: string, allow: boolean): Promise<void>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

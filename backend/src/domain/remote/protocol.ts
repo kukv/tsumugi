@@ -1,15 +1,18 @@
 // つないだ相手とやり取りする 1 通と、通信の番号。
 // 1 通は JSON 1 行。届いた中身は、エラーの文と cause に入れない。
 import { ValidationError } from "../errors";
+import { trimSpace } from "../strings";
 
 // この版の知っている、相手への頼み。
-const knownOperations = ["tasks", "timeline"] as const;
+const knownOperations = ["tasks", "timeline", "send"] as const;
 export type Operation = (typeof knownOperations)[number];
 
 // この版が相手に許し、こちらからも頼む操作。
 export const operations: readonly Operation[] = ["tasks", "timeline"];
 
-const refusedReasons = ["unsupported", "busy", "failed", "not_found"] as const;
+// denied は送信の許可が無い、unavailable はそのエージェントに送れない、uncertain は届いたか分からない
+// 知らない理由は failed(届いていない)と読まれるので、届いたかもしれない意味の理由を足すときは注意する
+const refusedReasons = ["unsupported", "busy", "failed", "not_found", "denied", "unavailable", "uncertain"] as const;
 export type RefusedReason = (typeof refusedReasons)[number];
 
 export type Message =
@@ -24,8 +27,16 @@ export type Message =
   | { readonly type: "ping" }
   // 送った PC が、受けた PC を取り消した
   | { readonly type: "revoked" }
-  // operation は知らない値も通す。答える側が unsupported で断るため。agent は会話を頼むエージェントの ID
-  | { readonly type: "request"; readonly id: number; readonly operation: string; readonly agent?: string | undefined }
+  // operation は知らない値も通す。答える側が unsupported で断るため。agent は会話を頼むか、文を送るエージェントの ID。
+  // text と sendId は送信の文と、1 通を見分ける ID
+  | {
+      readonly type: "request";
+      readonly id: number;
+      readonly operation: string;
+      readonly agent?: string | undefined;
+      readonly text?: string | undefined;
+      readonly sendId?: string | undefined;
+    }
   // body は返事の JSON を split したもの。last が最後の 1 通
   | { readonly type: "response"; readonly id: number; readonly body: string; readonly last: boolean }
   | { readonly type: "refused"; readonly id: number; readonly reason: RefusedReason }
@@ -35,6 +46,9 @@ const maxNameLength = 64;
 // 届いたエージェントの ID の長さの上限(UTF-16)。
 const maxAgentLength = 128;
 const unnamed = "名前の分からない PC";
+// 送る文と送信の ID の長さの上限(コードポイント)。一番膨らんでも、1 通が通信の上限に収まる
+export const maxSendLength = 10_000;
+const maxSendIDLength = 64;
 
 function malformed(): ValidationError {
   return new ValidationError("受け取った通信の形が正しくありません");
@@ -89,6 +103,36 @@ function agentID(v: unknown): string | undefined {
   return v;
 }
 
+// コードポイントで max を超えるか。巨大な文字列は配列に展開しない。
+function longerThan(s: string, max: number): boolean {
+  return s.length > max && (s.length > max * 2 || [...s].length > max);
+}
+
+function isSendText(text: string | undefined): boolean {
+  return text !== undefined && !longerThan(text, maxSendLength) && trimSpace(text) !== "";
+}
+
+function isSendID(sendId: string | undefined): boolean {
+  return sendId !== undefined && sendId !== "" && !longerThan(sendId, maxSendIDLength);
+}
+
+// 相手に送る 1 通として正しいか。送る側と答える側で同じ判定にする。
+export function isSend(text: string | undefined, sendId: string | undefined): boolean {
+  return isSendText(text) && isSendID(sendId);
+}
+
+export function checkSend(text: string, sendId: string): void {
+  if (!isSendText(text)) {
+    throw new ValidationError(`文は 1〜${maxSendLength.toLocaleString("en-US")} 文字で入力してください`);
+  }
+  if (!isSendID(sendId)) throw new ValidationError("送信の ID が正しくありません");
+}
+
+function optionalString(v: unknown): string | undefined {
+  if (v !== undefined && typeof v !== "string") throw malformed();
+  return v;
+}
+
 // 新しい版が足した種類と項目で切れないように、知らない type は "unknown"、知らない項目は落とす。
 export function parseMessage(line: string): Message | "unknown" {
   const value = decode(line);
@@ -117,7 +161,15 @@ export function parseMessage(line: string): Message | "unknown" {
       };
     case "request":
       if (!isID(id) || typeof operation !== "string") throw malformed();
-      return { type, id, operation, agent: agentID(agent) };
+      // 長さと空は、答える側が断る。ここで切ると接続が切れる
+      return {
+        type,
+        id,
+        operation,
+        agent: agentID(agent),
+        text: optionalString(fields["text"]),
+        sendId: optionalString(fields["sendId"]),
+      };
     case "response":
       if (!isID(id) || typeof body !== "string" || typeof last !== "boolean") throw malformed();
       return { type, id, body, last };

@@ -126,7 +126,7 @@ describe("タスクと会話のやり取りの 1 通", () => {
   });
 
   test("知らない reason は failed にする", () => {
-    for (const reason of ["unsupported", "busy", "failed", "not_found"]) {
+    for (const reason of ["unsupported", "busy", "failed", "not_found", "denied", "unavailable", "uncertain"]) {
       expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason });
     }
     expect(parse({ type: "refused", id: 1, reason: "later" })).toMatchObject({ reason: "failed" });
@@ -189,6 +189,7 @@ describe("hello の operations", () => {
     // この版が相手に許していない操作も、相手が出すなら残す
     expect(operations(["timeline", "tasks"])).toMatchObject({ operations: ["tasks", "timeline"] });
     expect(operations(["later"])).toMatchObject({ operations: [] });
+    expect(operations(["send"])).toMatchObject({ operations: ["send"] });
   });
 
   // 前の版の相手は operations を送らない
@@ -206,6 +207,62 @@ describe("hello の operations", () => {
       operations: ["tasks", "timeline"] satisfies remote.Operation[],
     });
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(1024);
+  });
+});
+
+describe("相手に 1 通送る", () => {
+  const request = { type: "request", id: 1, operation: "send", agent: "a1" };
+
+  test("頼みは、文と送信の ID を持てる。長さと空は、ここでは断らない", () => {
+    for (const [text, sendId] of [
+      ["やあ", "s1"],
+      ["", ""],
+      ["a".repeat(remote.maxSendLength + 1), "s".repeat(65)],
+    ]) {
+      expect(parse({ ...request, text, sendId })).toMatchObject({ text, sendId });
+    }
+    expect(parse(request)).toMatchObject({ text: undefined, sendId: undefined });
+  });
+
+  test("文と送信の ID が文字列でなければ、形の違う行にする", () => {
+    for (const value of [1, null, true, ["x"], { x: 1 }]) {
+      expect(() => parse({ ...request, text: value })).toThrow(ValidationError);
+      expect(() => parse({ ...request, sendId: value })).toThrow(ValidationError);
+    }
+  });
+
+  // 許すのは画面と切り替えを入れる版から
+  test("この版は、相手に send を許さず、頼みもしない", () => {
+    expect(remote.operations).toEqual(["tasks", "timeline"]);
+  });
+
+  test.each([
+    ["1 文字", "a", "s"],
+    ["10,000 文字", "a".repeat(10_000), "s".repeat(64)],
+    ["絵文字 10,000 文字", "😀".repeat(10_000), "😀".repeat(64)],
+    ["前後に空白のある文", "\n a \u3000", "s"],
+  ])("%s は送れる", (_, text, sendId) => {
+    expect(remote.isSend(text, sendId)).toBe(true);
+    expect(() => remote.checkSend(text, sendId)).not.toThrow();
+  });
+
+  const badText = "入力が正しくありません: 文は 1〜10,000 文字で入力してください";
+  const badID = "入力が正しくありません: 送信の ID が正しくありません";
+
+  test.each<[string, string | undefined, string | undefined, string]>([
+    ["文が無い", undefined, "s", badText],
+    ["空の文", "", "s", badText],
+    ["空白だけの文", " \t\r\n\u3000\u00a0", "s", badText],
+    ["10,001 文字", "a".repeat(10_001), "s", badText],
+    ["絵文字 10,001 文字", "😀".repeat(10_001), "s", badText],
+    ["ID が無い", "a", undefined, badID],
+    ["空の ID", "a", "", badID],
+    ["65 文字の ID", "a", "s".repeat(65), badID],
+  ])("%sは送れない", (_, text, sendId, message) => {
+    expect(remote.isSend(text, sendId)).toBe(false);
+    if (text === undefined || sendId === undefined) return;
+    expect(() => remote.checkSend(text, sendId)).toThrow(ValidationError);
+    expect(() => remote.checkSend(text, sendId)).toThrow(message);
   });
 });
 

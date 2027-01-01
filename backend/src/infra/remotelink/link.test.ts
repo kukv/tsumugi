@@ -5,10 +5,11 @@ import { duplexPair, type Duplex } from "node:stream";
 import tls from "node:tls";
 import type { Conn } from "../../app/remote/transport";
 import { ConflictError } from "../../domain/errors";
+import * as remote from "../../domain/remote/remote";
 import { newAddress } from "../../domain/remote/remote";
 import { createIdentity, fingerprint } from "./certificate";
 import { impersonate, impersonateServer } from "./impostor.test";
-import { clientOptions, conn, serverOptions, Tls } from "./link";
+import { clientOptions, conn, serverOptions, Tls, wideLine } from "./link";
 
 const serverID = createIdentity();
 const clientID = createIdentity();
@@ -666,4 +667,21 @@ test("addresses は、この PC の外から届く IPv4 だけを、つなぎ口
   } finally {
     spy.mockRestore();
   }
+});
+
+// JSON で 1 文字が 6 バイトに膨らむ文字を、上限まで詰める
+test("一番膨らむ送信の頼みも、1 通の上限に収まる", () => {
+  const worst = "\u0001";
+  const text = worst.repeat(remote.maxSendLength);
+  const sendId = worst.repeat(64);
+  expect(remote.isSend(text, sendId)).toBe(true);
+  const request: remote.Message = {
+    type: "request",
+    id: Number.MAX_SAFE_INTEGER,
+    operation: "send",
+    agent: worst.repeat(128),
+    text,
+    sendId,
+  };
+  expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThanOrEqual(wideLine);
 });

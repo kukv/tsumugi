@@ -42,6 +42,7 @@ function question(questions: QuestionView[], permission: ItemView["permission"] 
     failure: "",
     messageId: "",
     rewritable: false,
+    via: "",
     attachments: [],
     requestId: "q1",
     toolName: "AskUserQuestion",

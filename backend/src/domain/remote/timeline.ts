@@ -25,6 +25,11 @@ const maxPermissionInputLength = 2_000;
 // コマンドや選択肢を、別のものに見せられないようにする。
 const disguising = /(?![\n\t])[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
+// 表示の向きを変える文字と、改行とタブ以外の制御文字を除く。
+export function stripDisguising(s: string): string {
+  return s.replace(disguising, "");
+}
+
 const textMark = "…（以下略）";
 const summaryMark = "…";
 
@@ -57,6 +62,8 @@ export type SharedItem =
       readonly to?: string | undefined;
       readonly failure?: string | undefined;
       readonly attachments: readonly string[];
+      // 別の PC から届いた文。送った PC(3 台目もある)の名前は渡さない
+      readonly via?: true | undefined;
     }
   | { readonly kind: "work"; readonly at: Date; readonly tools: readonly SharedTool[] }
   | {
@@ -118,6 +125,7 @@ function shareItem(item: timeline.Item): SharedItem[] {
           to: optional(item.to, shortName),
           failure: optional(item.failure, (s) => cut(s, maxTextLength)),
           attachments: (item.attachments ?? []).slice(0, maxAttachments).map((a) => shortName(a.name.toString())),
+          via: optional(item.via, () => true as const),
         },
       ];
     case "work":
@@ -266,7 +274,7 @@ function parseItem(value: unknown): SharedItem {
   const at = time(fields["at"]);
   switch (kind) {
     case "message": {
-      const { role, text, from, to, failure, attachments } = fields;
+      const { role, text, from, to, failure, attachments, via } = fields;
       return {
         kind,
         at,
@@ -276,6 +284,7 @@ function parseItem(value: unknown): SharedItem {
         to: optional(to, receivedName),
         failure: optional(failure, (v) => body(v)),
         attachments: list(attachments, maxAttachments).map(receivedName),
+        via: via === true ? true : undefined,
       };
     }
     case "work":
@@ -383,7 +392,7 @@ function time(v: unknown): Date {
 function body(v: unknown, max = maxTextLength, mark = textMark): string {
   const s = string(v);
   if (cutEnd(s, max + [...mark].length) < s.length) throw malformed();
-  return s.replace(disguising, "");
+  return stripDisguising(s);
 }
 
 function receivedName(v: unknown): string {

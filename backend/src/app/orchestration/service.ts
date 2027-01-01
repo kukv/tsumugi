@@ -15,6 +15,7 @@ import type * as usage from "../../domain/usage/usage";
 import type { Ask } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
+import type { Incoming, Received } from "../session/session";
 import { chooseAI } from "./choose";
 import * as handoffImpl from "./handoff";
 import type { Deleted, AddInput, Approved, Member, Spawned, SpawnInput, WsHandlers } from "./tools";
@@ -73,6 +74,8 @@ export interface Sessions {
   deliver(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
+  // receive は別の PC から届いた文を記録して渡す。記録していなければ投げる。
+  receive(id: agent.ID, m: Incoming, signal?: AbortSignal): Promise<Received>;
   // rewrite は利用者の発言を書き直してやり直す。書き直せなければ ConflictError。
   rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten>;
   status(id: agent.ID): agent.Status;
@@ -333,6 +336,18 @@ export class Service implements WsHandlers {
     await this.copyToLead(t, a, attachment.withNames(text, attachments), signal);
   }
 
+  // sendFromPeer はつないだ別の PC から届いた文を id に送り、受け付けたら sendFromUser と同じくリードに知らせる。
+  // 知らせは待たない(リードの起動が遅いと、送った側が返事を待ちきれず、受け付けたのに「分からない」になる)。
+  async sendFromPeer(id: agent.ID, m: Incoming, signal?: AbortSignal): Promise<Received> {
+    const t = await this.deps.tasks.findByAgent(id, signal);
+    const a = t.agent(id);
+    const got = await this.deps.sessions.receive(id, m, signal);
+    // copyToLead は届けられなくても投げない。エラーの文は届いた文を持ちうるので、種類だけを残す
+    const kindOnly = (e: unknown) => (e instanceof Error ? e.name : typeof e);
+    if (got.kind === "accepted") void this.copyToLead(t, a, m.text, signal, kindOnly);
+    return got;
+  }
+
   // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる(引き継いだ添付は名前だけ)。
   // 消えた範囲の spec の承認の依頼を取り下げたら、古い spec を承認しないよう、それも書く。
   async rewriteFromUser(id: agent.ID, messageID: string, text: string, signal?: AbortSignal): Promise<void> {
@@ -345,7 +360,13 @@ export class Service implements WsHandlers {
   }
 
   // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
-  private async copyToLead(t: task.Task, a: agent.Member, text: string, signal?: AbortSignal): Promise<void> {
+  private async copyToLead(
+    t: task.Task,
+    a: agent.Member,
+    text: string,
+    signal?: AbortSignal,
+    describe: (e: unknown) => string = errorText,
+  ): Promise<void> {
     const o = task.userCopyTo(t, a.id);
     if (o === undefined) {
       return;
@@ -356,7 +377,7 @@ export class Service implements WsHandlers {
       console.error("リードに利用者の発言を知らせられません", {
         agent: a.id.toString(),
         lead: o.id.toString(),
-        err: errorText(e),
+        err: describe(e),
       });
     }
   }

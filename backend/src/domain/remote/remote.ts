@@ -7,7 +7,10 @@ export * from "./parts";
 export * from "./peer";
 export {
   checkAgentID,
+  checkSend,
   cleanName,
+  isSend,
+  maxSendLength,
   type Message,
   type Negotiated,
   negotiate,

@@ -9,6 +9,7 @@ import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import type { RewriteInput, Rewritten } from "../../session/rewrite";
+import type { Incoming, Received } from "../../session/session";
 import type {
   Added,
   Sessions as OrchestrationSessions,
@@ -32,6 +33,7 @@ export type Call = {
     | "Deliver"
     | "Enqueue"
     | "Send"
+    | "Receive"
     | "Rewrite"
     | "RefreshSandbox"
     | "Notify";
@@ -169,6 +171,10 @@ export class Sessions implements OrchestrationSessions {
   withdrawn = false;
   kept: readonly attachment.Attachment[] = []; // rewrite が引き継いだ添付
   statuses = new Map<string, agent.Status>();
+  receiveErr: unknown;
+  received: Received = { kind: "accepted" };
+  // 決まるまで deliver を返さない
+  deliverGate: Promise<void> | undefined;
 
   constructor(log: Log) {
     this.log = log;
@@ -176,6 +182,7 @@ export class Sessions implements OrchestrationSessions {
 
   async deliver(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     this.log.add({ method: "Deliver", agent: id, event: ev });
+    await this.deliverGate;
     const err = this.deliverErrs.has(id.toString()) ? this.deliverErrs.get(id.toString()) : this.deliverErr;
     if (err !== undefined) throw err;
   }
@@ -188,6 +195,13 @@ export class Sessions implements OrchestrationSessions {
   async send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[]): Promise<void> {
     this.log.add({ method: "Send", agent: id, text, attachments });
     if (this.sendErr !== undefined) throw this.sendErr;
+  }
+
+  // receive は received を返すか、receiveErr を投げる。
+  async receive(id: agent.ID, m: Incoming): Promise<Received> {
+    this.log.add({ method: "Receive", agent: id, text: m.text });
+    if (this.receiveErr !== undefined) throw this.receiveErr;
+    return this.received;
   }
 
   // rewrite は withdrawn と kept を返すか、rewriteErr を投げる。
