@@ -215,10 +215,11 @@ export class Service implements RemoteSwitch {
   }
 
   // stop と鍵の再作成で共有する。世代を終え、途中のものと接続を全部捨てる。錠はここでは外さない。
-  // release は持っている記録を手放す。接続を閉じると maintain が呼ばれるので、end より先に呼ぶ。
+  // release は持っている記録を手放す。つなぎかけや接続を閉じると maintain が呼ばれるので、それより先に呼ぶ。
   private drop<T>(cut: () => ConflictError, release: () => T, end: (link: Link) => void): T {
     this.generation.cut = cut;
     this.generation = {};
+    const released = release();
     this.blocked = undefined;
     this.listenError = undefined;
     this.cancelLockRetry?.();
@@ -230,7 +231,6 @@ export class Service implements RemoteSwitch {
     this.rejoins.clear();
     this.problems.clear();
     this.connected.clear();
-    const released = release();
     this.dropOffer();
     this.closeUnneededListener();
     for (const cancel of this.dials) cancel();
@@ -1049,6 +1049,8 @@ export class Service implements RemoteSwitch {
   // この PC の鍵。無ければ作り、保存できてから返す。
   private async identity(generation: Generation): Promise<Identity> {
     let identity: Identity;
+    // 同じ読み込みを待つ間に再作成が始まると、下の呼び出しは消したあとの置き場所に鍵を作る
+    this.check(generation);
     try {
       identity = await this.keeper.ensureIdentity(() => this.d.transport.createIdentity());
     } catch (e) {

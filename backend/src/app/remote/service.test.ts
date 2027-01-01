@@ -3897,6 +3897,41 @@ describe("鍵の再作成", () => {
     expect([records(a), net.open]).toEqual([0, 0]);
   });
 
+  test("つなぎ直しが相手の返事を待つ間に押すと、タイマーも接続も残らない", async () => {
+    const { a, b } = await connected();
+    a.service.stop();
+    a.service.start();
+    await settle();
+    net.holdNew = true;
+    const dials = b.transport.dials;
+    await clock.advance(1000);
+    expect([b.transport.dials, net.open]).toEqual([dials + 1, 2]);
+    await b.service.renewKey();
+    await settle();
+    expect([clock.pending, net.open]).toEqual([0, 0]);
+    b.service.stop();
+    await b.service.settled();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("読み込みの途中の手の接続は、あとから押した再作成で中断になり、鍵を作らない", async () => {
+    const code = await issue(pc("c"));
+    const b = pc("b", "b", { started: false });
+    b.store.repository.identity = b.transport.createIdentity();
+    const gate = new Gate();
+    b.store.repository.loadGate = gate;
+    b.service.start();
+    const done = b.service.connect(remote.newAddress("c"), code);
+    done.catch(() => {});
+    const renewing = b.service.renewKey();
+    gate.open();
+    await renewing;
+    await fails(done, renewed);
+    await settle();
+    expect(b.store.repository.identity).toBeUndefined();
+    expect([canRenew(b), b.transport.dials]).toEqual([false, 0]);
+  });
+
   test("待ち受けを始める途中に押すと、コードの作成は中断になる", async () => {
     const a = await keyOnly();
     const gate = new Gate();
