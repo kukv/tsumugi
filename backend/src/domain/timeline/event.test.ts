@@ -46,3 +46,15 @@ describe("TestPrompt", () => {
     });
   }
 });
+
+test("別の PC から届いた文は、自分の発言のまま、本文だけを流す", () => {
+  const ev: timeline.MessageEvent = {
+    kind: "message",
+    at: new Date(0),
+    role: "user",
+    text: "やあ",
+    via: "居間の PC",
+  };
+  expect(timeline.isOwn(ev)).toBe(true);
+  expect(timeline.prompt(ev)).toBe("やあ");
+});

@@ -558,3 +558,22 @@ describe("parseTimeline", () => {
     }
   });
 });
+
+describe("別の PC から届いた文", () => {
+  test("相手に渡す会話には、送った PC の名前を入れず、印だけを入れる", () => {
+    const items = [message("やあ", { role: "user", via: `${mark}-pc` })];
+    expect(json(items)).not.toContain(mark);
+    expect(only(items[0] as timeline.Item)).toMatchObject({ via: true });
+    expect(remote.parseTimeline(json(items)).items).toMatchObject([{ via: true }]);
+  });
+
+  test("付いていない発言には、印を入れない", () => {
+    expect(json(numbered(1))).not.toContain('"via"');
+  });
+
+  test.each([false, "居間の PC", 1, null, {}])("届いた印が true でなければ、無いものとして読む %j", (via) => {
+    const item = { kind: "message", at: at.toISOString(), role: "user", text: "やあ", attachments: [], via };
+    const got = remote.parseTimeline(JSON.stringify({ omitted: 0, items: [item] })).items[0];
+    expect(got).toMatchObject({ text: "やあ", via: undefined });
+  });
+});

@@ -487,3 +487,11 @@ describe("TestBuildLeadShowsNoticeToUser", () => {
     expect(items.map((i) => i.kind === "message" && timeline.isOutgoing(i))).toEqual([false]);
   });
 });
+
+test("別の PC から届いた文は、リードの会話でも、送った PC の名前が付いた自分の吹き出しになる", () => {
+  const ev = { kind: "message", at: t0, role: "user", text: "やあ", via: "居間の PC" } as const;
+  for (const items of [build([ev], neverLive), buildLead([ev], neverLive)]) {
+    expect(items).toMatchObject([{ kind: "message", text: "やあ", via: "居間の PC" }]);
+    expect(items.map((i) => i.kind === "message" && timeline.isOutgoing(i))).toEqual([true]);
+  }
+});
