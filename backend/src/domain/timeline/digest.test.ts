@@ -58,7 +58,7 @@ describe("TestRecap", () => {
       timelinetest.event({ ...msg, to: "api", text: "写し" }),
       timelinetest.event({ ...msg, from: "api", text: "報告" }),
       use(timeline.toolWsMsg, `{"to":"api","text":"続けて"}`),
-      timelinetest.event({ ...msg, from: timeline.fromAppToUser, text: timeline.sessionRestarted }),
+      timelinetest.event({ ...msg, from: timeline.fromAppToUser, text: timeline.sessionRestarted("claude") }),
       agentMsg("終わりました"),
     ];
     const want =

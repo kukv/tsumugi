@@ -8,11 +8,12 @@
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みと読み取りの範囲を組む。
 import { type LaunchHandlers, launchTools } from "../app/launch/tools";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
-import type { StartOptions } from "../app/session/cli";
+import type { StartOptions, ToolSpec } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import { errorText } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard, Secrets } from "../domain/guard/guard";
+import type * as model from "../domain/model/model";
 import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
@@ -25,8 +26,8 @@ const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
 
 // SpecDeps は spec が使うもの。
 export type SpecDeps = {
-  // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
-  readonly pluginDir: fspath.Abs;
+  // AI ごとの、同梱のスキルのディレクトリ。
+  readonly pluginDirs: Readonly<Record<model.AI, fspath.Abs>>;
   // エージェントとリードに読ませず、書かせないフォルダ(鍵の置き場所)。
   readonly secrets: Secrets;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
@@ -53,17 +54,18 @@ export type SpecDeps = {
 export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
-  const tools = [...wsTools(a.role, a.id, d.handlers(), w.specReview), ...launchTools(a.role, a.id, d.launches)];
+  const ai = a.choice.ai;
+  const tools = [...roleTools(a, d.handlers(), w.specReview), ...launchTools(a.role, a.id, d.launches)];
   if (a.role === "lead") {
     return {
       cwd: t.dir,
-      systemPrompt: leadPrompt(t) + tail,
+      systemPrompt: leadPrompt(t, ai, w.specReview) + tail,
       choice: a.choice,
       resume: undefined,
       resumeAt: "",
       configRoot: undefined,
-      pluginDir: d.pluginDir,
-      env: w.sandbox ? [keepCwd] : [],
+      pluginDir: d.pluginDirs[ai],
+      env: w.sandbox && ai === "claude" ? [keepCwd] : [],
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
@@ -74,7 +76,8 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       tools,
     };
   }
-  const configRoot = d.configRoots.dir(a.id);
+  // 設定の写しは Claude Code だけが読む。Codex には、リポの設定を読ませない(起動の引数で信頼しないものとして渡す)
+  const configRoot = ai === "claude" ? d.configRoots.dir(a.id) : undefined;
   return {
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
@@ -82,16 +85,19 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
     resume: undefined,
     resumeAt: "",
     configRoot,
-    pluginDir: d.pluginDir,
+    pluginDir: d.pluginDirs[ai],
     env: [],
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
     // 写しのスキルなどの補足のファイルは、作業フォルダにあるときと同じく確認なしで読ませる
-    readable: [d.attachments.dir(a.id), ...["skills", "commands", "agents"].map((n) => configRoot.join(".claude", n))],
+    readable: [
+      d.attachments.dir(a.id),
+      ...(configRoot === undefined ? [] : ["skills", "commands", "agents"].map((n) => configRoot.join(".claude", n))),
+    ],
     hidden: d.secrets,
     guard: agentGuard(t, a, d, w.specReview),
-    sandbox: w.sandbox ? await agentScope(a, d, signal) : undefined,
+    sandbox: w.sandbox ? await agentScope(a, configRoot, d, signal) : undefined,
     tools,
   };
 }
@@ -139,16 +145,61 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   };
 }
 
-// agentScope はエージェントのサンドボックスの範囲を組む。写しは起動の前に用意してあるので、git の置き場を引ける。
-async function agentScope(a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
+// roleTools は役割の ws_* の道具を返す。
+// Codex は、会話の始まりに渡した道具を再開で変えられない。あとで承認の設定が変わっても使えるよう、役割の道具を全部渡し、
+// 今の設定で使わないものは呼ばれたときに断る。
+function roleTools(a: agent.Member, h: WsHandlers, review: boolean): ToolSpec[] {
+  const usable = wsTools(a.role, a.id, h, review);
+  switch (a.choice.ai) {
+    case "claude":
+      return usable;
+    case "openai":
+      return wsTools(a.role, a.id, h, true).map(
+        (t) => usable.find((u) => u.name === t.name) ?? { ...t, handle: async () => noReview },
+      );
+    default:
+      return a.choice.ai satisfies never;
+  }
+}
+
+// 承認の要らないワークスペースで ws_spec か ws_approve を呼ばれたときの答え。
+const noReview = {
+  text: "このワークスペースでは spec の承認は要りません。そのまま進めてください",
+  isError: true,
+} as const;
+
+// unusedReview は、渡してあるが使わない承認の道具を、使わせないための指示。道具を絞って渡す Claude には要らない。
+function unusedReview(ai: model.AI, review: boolean, tool: string): string {
+  return ai === "openai" && !review ? `spec の承認は要らないので、\`${tool}\` は使わないでください。` : "";
+}
+
+// skill は同梱のスキルの、AI ごとの呼び名。
+function skill(ai: model.AI, name: string): string {
+  switch (ai) {
+    case "claude":
+      return `tsumugi:${name}`;
+    case "openai":
+      return `$${name}`;
+    default:
+      return ai satisfies never;
+  }
+}
+
+// agentScope はエージェントのサンドボックスの範囲を組む。写し(configRoot)は起動の前に用意してあるので、git の置き場を引ける。
+async function agentScope(
+  a: agent.Agent,
+  configRoot: fspath.Abs | undefined,
+  d: SpecDeps,
+  signal?: AbortSignal,
+): Promise<sandbox.Scope> {
   const own = await d.gitDirs.of(a.worktree, signal);
-  const copy = await d.gitDirs.of(d.configRoots.dir(a.id), signal);
+  const copy = configRoot === undefined ? undefined : await d.gitDirs.of(configRoot, signal);
   return sandbox.forAgent({
     worktree: a.worktree,
     own,
     repoDir: a.repoDir,
     copies: d.configRoots.root,
-    copyGitDir: copy.gitDir,
+    copyGitDir: copy?.gitDir,
     secrets: d.secrets,
   });
 }
@@ -181,11 +232,13 @@ function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   } else {
     p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。`;
   }
-  p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
+  const { ai } = a.choice;
+  p += `作業を始める前に \`${skill(ai, "agent-rules")}\` スキルを使ってください。`;
   p += "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
   if (review && a.approval !== "approved") {
     p += "実装に入る前に spec を `ws_spec` でリードに送り、承認を待ってください。";
   }
+  p += unusedReview(ai, review, "ws_spec");
   return p;
 }
 
@@ -199,7 +252,7 @@ const leadRules = `
 - 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。`;
 
 // leadPrompt はリードの役割の指示。リポは「名前（フルパス、デフォルトブランチ <base>）」で並べる。
-function leadPrompt(t: task.Task): string {
+function leadPrompt(t: task.Task, ai: model.AI, review: boolean): string {
   const repos = t.checkouts.map(
     (c) => `${c.name.toString()}（${c.repo.toString()}、デフォルトブランチ ${c.base.toString()}）`,
   );
@@ -207,5 +260,5 @@ function leadPrompt(t: task.Task): string {
     repos.length === 0
       ? "リポはまだありません。要るリポは `ws_add` で足します。"
       : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
-  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。${leadRules}`;
+  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`${skill(ai, "lead")}\` スキルを使ってください。${unusedReview(ai, review, "ws_approve")}${leadRules}`;
 }

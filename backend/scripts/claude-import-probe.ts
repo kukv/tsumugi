@@ -299,7 +299,7 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
   }
   const no = { message: unused, list: unused, spawn: unused, add: unused, branch: unused };
   const start: StartOptions = await spec(tk, a, {
-    pluginDir: fspath.newAbs(w.plugin),
+    pluginDirs: { claude: fspath.newAbs(w.plugin), openai: fspath.newAbs(w.plugin) },
     secrets: [fspath.newAbs(w.remote)],
     handlers: () => ({ ...no, submitSpec: unused, approve: unused, close: unused, reopen: unused }),
     launches: { launch: unused, list: unused, stop: unused },

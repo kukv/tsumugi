@@ -97,6 +97,8 @@ export type Deps = {
   readonly orchestration: OrchestrationService;
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
+  // この OS で Codex を使えない理由。使えるなら空。
+  readonly codexUnavailable: string;
   readonly remote: RemoteService;
   readonly attachments: AttachmentService;
   readonly attention: Watcher;
@@ -424,6 +426,7 @@ export class Service {
       ready: st.ready(),
       ai: aiSettingsView(st.ai),
       remote: this.d.settings.remoteOn(),
+      codexUnavailable: this.d.codexUnavailable,
     };
   }
 
@@ -439,7 +442,7 @@ export class Service {
   }
 
   // saveAISettings は AI の設定を保存する。オフにした AI の動いている会話は止める(止まることは画面が確かめる)。
-  // 両方オフと、範囲の外の閾値は ValidationError、まだ動かせない AI のオンは ConflictError。
+  // 両方オフと、範囲の外の閾値は ValidationError、新しくオンにした AI が使えなければ ConflictError(どれも保存しない)。
   async saveAISettings(input: AISettingsView): Promise<void> {
     await this.d.settings.saveAI(
       settings.newAISettings({

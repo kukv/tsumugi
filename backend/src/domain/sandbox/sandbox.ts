@@ -40,14 +40,14 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
 }
 
 // エージェントは cwd が担当の worktree なので、開ける所は足さない。
-// repoDir はリポの本体、copies は全員の設定の写しの置き場所、copyGitDir は自分の写しの git の置き場。
+// repoDir はリポの本体、copies は全員の設定の写しの置き場所、copyGitDir は自分の写しの git の置き場(写しを作らない AI では undefined)。
 // secrets は別の PC とつなぐ鍵の置き場所。役割を問わず、どれも読ませず、書かせない。
 export function forAgent(o: {
   readonly worktree: fspath.Abs;
   readonly own: GitDirs;
   readonly repoDir: fspath.Abs;
   readonly copies: fspath.Abs;
-  readonly copyGitDir: fspath.Abs;
+  readonly copyGitDir: fspath.Abs | undefined;
   readonly secrets: readonly fspath.Abs[];
 }): Scope {
   return {
@@ -57,7 +57,7 @@ export function forAgent(o: {
       ...pointers(o.own.gitDir),
       ...project(o.worktree),
       o.copies,
-      o.copyGitDir,
+      ...(o.copyGitDir === undefined ? [] : [o.copyGitDir]),
       o.repoDir.join(".claude"),
       ...o.secrets,
     ],

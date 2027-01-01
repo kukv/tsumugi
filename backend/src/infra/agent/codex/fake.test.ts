@@ -24,6 +24,7 @@ export class FakeCodex {
   #wake: (() => void)[] = [];
   readonly #handlers: Record<string, Handler> = {
     initialize: () => ({}),
+    "account/read": () => ({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }),
     "hooks/list": (_, s) => ({ data: [{ hooks: [hookRow(s.args.includes("trust"))] }] }),
     "skills/extraRoots/set": () => ({}),
     "skills/list": () => ({

@@ -116,6 +116,30 @@ describe("start", () => {
   });
 });
 
+describe("ログインしていないとき", () => {
+  const loggedOut = (requiresOpenaiAuth: boolean) => {
+    const codex = new FakeCodex();
+    codex.on("account/read", () => ({ account: null, requiresOpenaiAuth }));
+    return codex;
+  };
+  const message = "いまの状態ではできません: Codex にログインしていません。ターミナルで codex login を実行してください";
+
+  test("一覧も会話も、ログインのしかたを伝えて断り、片づける", async () => {
+    for (const act of ["catalog", "start"] as const) {
+      const codex = loggedOut(true);
+      const err = await failure(adapter(codex)[act](startOpts()));
+      expect(err).toBeInstanceOf(ConflictError);
+      expect(err?.message).toBe(message);
+      expect(codex.servers.every((s) => s.exitCode !== null)).toBe(true);
+      expect(codex.guards.every((g) => g.closed)).toBe(true);
+    }
+  });
+
+  test("ログインの要らない接続先を使う人は断らない", async () => {
+    expect(await adapter(loggedOut(false)).catalog(startOpts())).toBeDefined();
+  });
+});
+
 describe("prepare", () => {
   test("codex が無ければ断る", async () => {
     const a = new CodexAdapter(new FakeCodex().openGuard, "tsumugi-no-such-codex");
@@ -143,6 +167,32 @@ describe("catalog", () => {
       return {};
     });
     expect(await adapter(codex).catalog(startOpts())).toBeUndefined();
+  });
+
+  test("起動できなければ、理由を添えて断る", async () => {
+    const codex = new FakeCodex();
+    codex.on("initialize", () => {
+      throw new Refusal("config.toml が壊れています");
+    });
+    const err = await failure(adapter(codex).catalog(startOpts()));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err?.message).toBe("いまの状態ではできません: Codex を起動できません: config.toml が壊れています");
+  });
+
+  test("返事が無いまま取り消されたら、どの段でも、止めて signal.reason を投げる", async () => {
+    for (const method of ["initialize", "skills/extraRoots/set", "account/read", "model/list"]) {
+      const codex = new FakeCodex();
+      const ac = new AbortController();
+      codex.on(method, (_, s) => {
+        // 返事を書かせない
+        s.write = () => {};
+        ac.abort();
+        return {};
+      });
+      const err: unknown = await failure(adapter(codex).catalog(startOpts(), ac.signal));
+      expect(err).toBe(ac.signal.reason);
+      expect(codex.last.exitCode).not.toBeNull();
+    }
   });
 });
 

@@ -6,6 +6,7 @@ import * as remotetest from "../app/remote/remotetest/fake";
 import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import type * as agent from "../domain/agent/agent";
+import { ConflictError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
@@ -108,10 +109,13 @@ const keysDir = () => path.join(dir, "local", "keys");
 // もう片方のアプリの鍵の置き場所の代わり。親ごと無い。
 const otherKeysDir = () => path.join(dir, "local-dev", "keys");
 
+// System の差し替え。cli は Claude のアダプター。
+type Over = Partial<System> & { readonly cli?: sessiontest.Adapter };
+
 // fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
-function fakeSystem(over: Partial<System> = {}) {
+function fakeSystem({ cli = new sessiontest.Adapter(new sessiontest.Watch()), ...over }: Over = {}) {
   const calls: string[] = [];
-  const cli = new sessiontest.Adapter(new sessiontest.Watch());
+  const codex = new sessiontest.Adapter(new sessiontest.Watch(), "openai");
   const sys: System = {
     startLog: () => {
       calls.push("startLog");
@@ -132,7 +136,8 @@ function fakeSystem(over: Partial<System> = {}) {
       calls.push("ghqRoot");
       throw new Error("ghq: not found");
     },
-    cli,
+    clis: () => ({ claude: cli, openai: codex }),
+    codexUnavailable: undefined,
     // リモート接続はオフなので、待ち受けも接続もしない。呼ばれたら calls に残る
     transport: unusedTransport(calls),
     checkVersion: async () => {
@@ -141,10 +146,10 @@ function fakeSystem(over: Partial<System> = {}) {
     },
     ...over,
   };
-  return { sys, calls, cli };
+  return { sys, calls, cli, codex };
 }
 
-async function build(over: Partial<System> = {}) {
+async function build(over: Over = {}) {
   const h = fakeHost();
   const s = fakeSystem(over);
   composed = await compose(h.host, s.sys);
@@ -228,6 +233,64 @@ describe("compose", () => {
     await composed.refreshed;
     expect(s.calls).not.toContain("checkVersion");
     expect(probe).not.toHaveBeenCalled();
+  });
+
+  const withAI = (claude: boolean, openai: boolean) =>
+    writeFileSync(
+      path.join(dir, "state.json"),
+      JSON.stringify({ version: 2, settings: { ai: { claude: { enabled: claude }, openai: { enabled: openai } } } }),
+      { mode: 0o600 },
+    );
+
+  test("Codex がオフなら、確かめず、何も置かない", async () => {
+    const h = fakeHost();
+    const s = fakeSystem();
+    const prepare = spyOn(s.codex, "prepare");
+    composed = await compose(h.host, s.sys);
+    await composed.refreshed;
+    expect(prepare).not.toHaveBeenCalled();
+    expect(readdirSync(dir).filter((n) => /codex|cx/.test(n))).toEqual([]);
+  });
+
+  test("Codex がオンなら、スキルを置いてから一覧を取る", async () => {
+    withAI(true, true);
+    const s = fakeSystem();
+    const skill = path.join(dir, "codex-plugin", "skills", "lead", "SKILL.md");
+    const placed: boolean[] = [];
+    spyOn(s.codex, "catalog").mockImplementation(async () => {
+      placed.push(existsSync(skill));
+      return undefined;
+    });
+    composed = await compose(fakeHost().host, s.sys);
+    await composed.refreshed;
+    expect(placed).toEqual([true]);
+    expect(await composed.handlers.warnings(undefined)).toEqual({ ok: true, value: [] });
+  });
+
+  test("オンの Codex が使えなければ警告に出し、ほかの設定の保存は止めない", async () => {
+    withAI(true, true);
+    const s = fakeSystem();
+    s.codex.failPrepare(new ConflictError("Codex にログインしていません"));
+    composed = await compose(fakeHost().host, s.sys);
+    const { handlers } = composed;
+    expect(await handlers.warnings(undefined)).toEqual({
+      ok: true,
+      value: ["いまの状態ではできません: Codex にログインしていません"],
+    });
+    const got = await handlers.settings(undefined);
+    if (!got.ok) throw new Error("settings が失敗した");
+    expect(await handlers.saveAISettings({ input: { ...got.value.ai, threshold: 50 } })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+  });
+
+  test("Codex を使えない理由を、設定に出す", async () => {
+    const { c } = await build({ codexUnavailable: "Windows ではまだ使えません" });
+    expect(await c.handlers.settings(undefined)).toMatchObject({
+      ok: true,
+      value: { codexUnavailable: "Windows ではまだ使えません" },
+    });
   });
 
   test("warnings は版の確かめを待って、その警告を返す", async () => {

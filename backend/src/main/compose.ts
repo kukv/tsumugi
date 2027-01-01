@@ -14,15 +14,16 @@ import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import { Service as RemoteService } from "../app/remote/service";
 import type { Transport } from "../app/remote/transport";
+import { Checker } from "../app/session/checker";
 import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
-import type { CommandStore, ModelStore, SettingsReader } from "../app/session/repository";
+import type { SettingsReader } from "../app/session/repository";
 import { Service as SettingsService } from "../app/settings/service";
 import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
-import { errorText } from "../domain/errors";
+import { ConflictError, errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as remote from "../domain/remote/remote";
@@ -30,6 +31,10 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
+import { CodexAdapter } from "../infra/agent/codex/adapter";
+import { unavailable as codexUnavailable } from "../infra/agent/codex/available";
+import { newOpenGuard } from "../infra/agent/codex/guard";
+import { sweepLeftovers } from "../infra/agent/codex/leftovers";
 import { Attachments } from "../infra/attachments/attachments";
 import * as config from "../infra/config/config";
 import { ConfigRoots } from "../infra/configroot/configroot";
@@ -61,8 +66,8 @@ import { spec } from "./spec";
 const claudeBin = "claude";
 // versionTimeoutMs は `claude --version` を待つ上限。
 const versionTimeoutMs = 10_000;
-// probeTimeoutMs は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
-const probeTimeoutMs = 30_000;
+// checkTimeoutMs は、AI が使えるかの確かめと、コマンドとモデルの一覧の取り直しにかけてよい時間の上限。
+const checkTimeoutMs = 30_000;
 
 // Host は Electrobun に触れるもの(実装は electrobun.ts)。
 // focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。
@@ -83,18 +88,20 @@ export interface Host {
   readonly pickSaveFolder: () => Promise<string[]>;
 }
 
-// System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
+// System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude・codex に触れないよう差し替える。
 // startLog はログを始める(始められなければ投げる。起動は止めない)。
 // appSupportDir は状態の置き場所(投げたら起動しない)。remoteDir は鍵の置き場所(投げたら起動しない。
 // 分からなくても守る場所は返し、unavailable があればリモート接続だけを使えない)。ghqRoot は `ghq root`(投げたら候補は空)。
-// cli はエージェントを起動するアダプター。transport は別の PC とつなぐ通信。checkVersion は claude の版を調べ、違えば warning を返す。
+// clis は AI ごとの、エージェントを起動するアダプター。guardDir は Codex の守りの口を置く場所。
+// codexUnavailable は、この OS で Codex を使えない理由(使えるなら undefined)。transport は別の PC とつなぐ通信。checkVersion は claude の版を調べ、違えば warning を返す。
 export type System = {
   readonly startLog: () => void;
   readonly importEnv: () => Promise<void>;
   readonly appSupportDir: () => fspath.Abs;
   readonly remoteDir: () => config.RemoteDir;
   readonly ghqRoot: () => Promise<fspath.Abs>;
-  readonly cli: Adapter;
+  readonly clis: (guardDir: fspath.Abs) => Readonly<Record<model.AI, Adapter>>;
+  readonly codexUnavailable: string | undefined;
   readonly transport: Transport;
   readonly checkVersion: (signal: AbortSignal) => Promise<{ warning: string }>;
 };
@@ -109,7 +116,11 @@ export function realSystem(): System {
     appSupportDir: () => config.appSupportDir(),
     remoteDir: () => config.remoteDir(),
     ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
-    cli: new ClaudeAdapter(claudeBin),
+    clis: (guardDir) => ({
+      claude: new ClaudeAdapter(claudeBin),
+      openai: new CodexAdapter(newOpenGuard({ dir: guardDir })),
+    }),
+    codexUnavailable: codexUnavailable(),
     transport: new Tls(),
     checkVersion: (signal) => checkVersion(claudeBin, signal),
   };
@@ -117,7 +128,7 @@ export function realSystem(): System {
 
 // Composed は組み立てたもの。
 // handlers は画面の要求の受け手(終わり始めたら断る)。start は窓を作ったあとに呼ぶ。
-// sessions と publisher はテストで見るために出す。refreshed は投げっぱなしのコマンドの一覧の取り直し(テストで待つ)。
+// sessions と publisher はテストで見るために出す。refreshed は投げっぱなしの、確かめと一覧の取り直しと片付け(テストで待つ)。
 export type Composed = {
   readonly handlers: Handlers;
   readonly shutdown: Shutdown;
@@ -131,7 +142,7 @@ export type Composed = {
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所と鍵の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
 // → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
-// → コマンドの一覧の取り直し(投げっぱなし。Claude がオフなら、版の確かめと一緒に省く) → サービスと受け手。
+// → コマンドの一覧の取り直し(投げっぱなし。オフの AI では、確かめと一緒に省く)と、Codex の守りの残りの片付け(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
 export async function compose(
   host: Host,
@@ -165,7 +176,12 @@ export async function compose(
       store.statePath(),
     ),
   );
-  const pluginDir = support.join("claude-plugin");
+  const pluginDirs = { claude: support.join("claude-plugin"), openai: support.join("codex-plugin") };
+  // ソケットのパスに上限(macOS は 103 バイト)があるので、短い名前にする
+  const guardDir = support.join("cx");
+  const clis = sys.clis(guardDir);
+  // 一覧と使用率を取るためだけの起動は、どちらも同じ指定にする
+  const probes = { claude: probeOptions(support, pluginDirs.claude), openai: probeOptions(support, pluginDirs.openai) };
 
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
@@ -194,7 +210,7 @@ export async function compose(
     programs: new Programs(),
   });
   const sessions = new Manager({
-    cli: sys.cli,
+    clis,
     agents: store.tasks(),
     settings: store.settings(),
     timeline: store.timeline(),
@@ -212,7 +228,7 @@ export async function compose(
         t,
         a,
         {
-          pluginDir,
+          pluginDirs,
           secrets: [remoteDir, ...others],
           handlers: () => {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
@@ -230,8 +246,7 @@ export async function compose(
       ),
     now: () => new Date(),
     newMessageID: () => crypto.randomUUID(),
-    // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
-    probe: probeOptions(support, pluginDir),
+    probes,
   });
   const scanner = new Scanner();
   const workspaceService = new WorkspaceService({
@@ -266,6 +281,22 @@ export async function compose(
     // 錠の実体は、終わるまで remoteService が持ち続ける(消えると、GC で錠が黙って外れる)
     lock: new RemoteDirLock(remoteDir),
   });
+  const checker = new Checker({
+    clis,
+    probes,
+    place: (ai) => {
+      // Claude のものは起動のときに置く
+      if (ai === "claude") return;
+      try {
+        plugin.installCodex(pluginDirs.openai, support.join("codex-plugin.manifest.json"));
+      } catch (cause) {
+        throw new ConflictError(`Codex に渡すスキルを置けません: ${errorText(cause)}`, { cause });
+      }
+    },
+    commands: store.commands(),
+    models: store.models(),
+    timeoutMs: checkTimeoutMs,
+  });
   const settingsService = new SettingsService({
     r: store.settings(),
     remote: store.remote(),
@@ -273,6 +304,7 @@ export async function compose(
     d: dirs,
     importer: workspaceService,
     models: store.models(),
+    checker,
     stopper: sessions,
   });
   // オフ(初期値)なら始めない。始めても、鍵は作らない(覚えた相手がいれば、待ち受けるかつなぎに行く)
@@ -315,14 +347,20 @@ export async function compose(
     warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
   }
   await migrateSolo(warnings, taskService, orchestration);
-  installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
-  // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
-  const claude = await claudeEnabled(store.settings());
-  const checked = checkWarnings(sys, warnings, claude);
-  // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
-  const refreshed = claude
-    ? refreshCatalog(sys.cli, support, pluginDir, store.commands(), store.models())
-    : Promise.resolve();
+  installPlugin(warnings, pluginDirs.claude, support.join("claude-plugin.manifest.json"));
+  // 答えない CLI を待って窓が遅れないよう、確かめは待たない(reject しない。終え方も待たない)
+  const ais = await enabledAIs(store.settings());
+  // Codex は、使えない理由を警告の欄に出す
+  const codex = ais.includes("openai") ? checker.check("openai") : Promise.resolve();
+  const checked = checkWarnings(sys, warnings, ais.includes("claude"), codex);
+  // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく。
+  // 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)
+  const claude = ais.includes("claude") ? checker.check("claude") : Promise.resolve();
+  const refreshed = Promise.all([
+    claude.catch((e: unknown) => console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) })),
+    checked,
+    sweepLeftovers(guardDir, new Date()),
+  ]).then(() => {});
 
   const service = new Service({
     workspaces: workspaceService,
@@ -337,6 +375,7 @@ export async function compose(
       now: () => new Date(),
     }),
     settings: settingsService,
+    codexUnavailable: sys.codexUnavailable ?? "",
     remote: remoteService,
     attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
     attention: watcher,
@@ -454,51 +493,32 @@ function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspa
   }
 }
 
-// claudeEnabled は設定で Claude がオンかを返す。読めなければ、起動を止めずに、ログに残してオンとして扱う。
-async function claudeEnabled(r: SettingsReader): Promise<boolean> {
+// enabledAIs は設定でオンの AI を返す。読めなければ、起動を止めずに、ログに残して Claude だけがオンとして扱う。
+async function enabledAIs(r: SettingsReader): Promise<readonly model.AI[]> {
   try {
-    return (await r.load()).ai.claude.enabled;
+    return (await r.load()).ai.enabled();
   } catch (e) {
     console.warn("AI の設定を読めないので、Claude をオンとして扱います", { err: errorText(e) });
-    return true;
+    return ["claude"];
   }
 }
 
-// checkWarnings は claude がオンなら版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
-async function checkWarnings(sys: System, warnings: string[], claude: boolean): Promise<void> {
+// checkWarnings は claude がオンなら版を確かめ、codex(Codex の確かめ)の結果も待って、問題を warnings に足してから、
+// 集めた警告をログに残す。reject しない。
+async function checkWarnings(sys: System, warnings: string[], claude: boolean, codex: Promise<void>): Promise<void> {
+  const codexWarning = codex.then(
+    () => "",
+    (e: unknown) => errorText(e),
+  );
   try {
     const { warning } = claude ? await sys.checkVersion(withTimeout(undefined, versionTimeoutMs)) : { warning: "" };
     if (warning !== "") warnings.push(warning);
   } catch (e) {
     warnings.push(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${errorText(e)}`);
   }
+  const w = await codexWarning;
+  if (w !== "") warnings.push(w);
   for (const w of warnings) console.warn(w);
-}
-
-// refreshCatalog は claude を一覧を取るためだけに起動し、取れたコマンドとモデルの一覧を最後の一覧として残す。reject しない。
-// 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)。
-async function refreshCatalog(
-  cli: Adapter,
-  cwd: fspath.Abs,
-  pluginDir: fspath.Abs,
-  commands: CommandStore,
-  models: ModelStore,
-): Promise<void> {
-  let got;
-  try {
-    got = await cli.catalog(probeOptions(cwd, pluginDir), withTimeout(undefined, probeTimeoutMs));
-  } catch (e) {
-    console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) });
-    return;
-  }
-  // 取れなかった理由はアダプターがログに残す
-  if (got === undefined) return;
-  try {
-    await commands.saveLast("claude", got.commands);
-    await models.saveLast("claude", got.models);
-  } catch (e) {
-    console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
-  }
 }
 
 // probeOptions は一覧と使用率を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。

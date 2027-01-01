@@ -47,7 +47,7 @@ describe("TestLostSessionRestartsWithRecap", () => {
       "昔の依頼",
       "指示A",
       "依頼B",
-      timeline.sessionRestarted,
+      timeline.sessionRestarted("claude"),
     ]);
   });
 });
@@ -78,7 +78,9 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
     // 残りの仕事(閉じている途中なので起動しない)を流し切ってから見る
     await e.rec.waitFor(
       (ev) =>
-        ev.type === "AgentEventAppended" && ev.event.kind === "message" && ev.event.text === timeline.sessionRestarted,
+        ev.type === "AgentEventAppended" &&
+        ev.event.kind === "message" &&
+        ev.event.text === timeline.sessionRestarted("claude"),
       5000,
     );
     await settle();

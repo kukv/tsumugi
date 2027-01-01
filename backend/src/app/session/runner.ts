@@ -199,10 +199,11 @@ export class Runner {
     let resumption = planned;
     try {
       if (resumption === undefined) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
-      // リードは作業フォルダがリポでないので、写しは無い
-      if (a.role === "agent") await this.deps.configRoots.prepare(a, signal);
-      const opts = await this.deps.cli.prepare(await this.spec(t, a, resumption, signal), signal);
-      started = { ok: true, p: await this.deps.cli.start(opts, signal) };
+      const cli = this.deps.clis[a.choice.ai];
+      // リードは作業フォルダがリポでないので、写しは無い。リポの設定を写しから読ませるのは Claude Code だけ(Codex はリポの設定を読まない)
+      if (a.role === "agent" && a.choice.ai === "claude") await this.deps.configRoots.prepare(a, signal);
+      const opts = await cli.prepare(await this.spec(t, a, resumption, signal), signal);
+      started = { ok: true, p: await cli.start(opts, signal) };
     } catch (err) {
       started = { ok: false, err };
     }
