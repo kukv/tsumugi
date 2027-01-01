@@ -305,6 +305,18 @@ describe("断ったときに、起こしたエージェントを止める", () =
     expect(e.m.status(e.id)).toBe(want);
   });
 
+  test("起動済みで、まだ何も渡していないエージェントは止めない", async () => {
+    const e = newEnv("");
+    e.tl.failAppend(new Error("書けません"));
+    await expect(receive(e)).rejects.toThrow("会話の記録を保存できません");
+    e.tl.failAppend(undefined);
+    const { m, refusal } = refusingBeforeRecord();
+
+    await expect(receive(e, m)).rejects.toBe(refusal);
+    expect(e.cli.starts()).toHaveLength(1);
+    expect(e.cli.last().stops()).toBe(0);
+  });
+
   test("起こしたプロセスが確認を待っていたら、記録を増やさないよう止めない", async () => {
     const e = newEnv("");
     const release = e.tl.holdAppend((ev) => ev.kind === "permission_request");
