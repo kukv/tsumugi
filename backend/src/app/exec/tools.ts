@@ -44,7 +44,7 @@ export function execTool(
 ): ToolSpec {
   return {
     name: "ws_exec",
-    description: `docker や kubectl のようにサンドボックスの中で動かないコマンドを、サンドボックスの外で実行し、終わるまで待って終了コードと出力を返す。実行できるのは、利用者が Claude の設定の sandbox.excludedCommands に入れたコマンドだけ。単純なコマンド 1 つだけを渡す。シェルを通さないので、&& や |、リダイレクト、変数、ワイルドカードは使えない。入力は渡せない。${limitMinutes} 分で止まる`,
+    description: `docker や kubectl のようにサンドボックスの中で動かないコマンドを、サンドボックスの外で実行し、終わるまで待って終了コードと出力を返す。実行できるのは、利用者が Claude の設定の sandbox.excludedCommands に入れたコマンドだけ。単純なコマンド 1 つだけを渡す。シェルを通さないので、&& や |、リダイレクト、変数、ワイルドカードは使えない。入力は渡せない。${limitMinutes} 分で止まる。結果を受け取る前に作業を終えると、コマンドも止まるので、終わるまで待つ`,
     input: {
       command: { description: "実行するコマンド(例: docker compose ps)", optional: false },
       ...(role === "lead"
