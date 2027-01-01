@@ -305,7 +305,7 @@ test.each([
   setPeers([peer]);
 
   expect((await within(screen.getByRole("main")).findAllByRole("progressbar")).length).toBeGreaterThan(0);
-  expect(screen.queryByText("相手の PC にこのタスクはありません")).toBeNull();
+  expect(screen.queryByText("相手の PC にこのタスクかエージェントはありません")).toBeNull();
   noFooter();
   await act(async () => answer(remoteList));
   await footer();
@@ -326,7 +326,7 @@ test("一覧を取れなければ失敗と再試行を出し、取れたあと�
   remoteTasks.mockResolvedValue([]);
   await user.click(main.getByRole("button", { name: "再試行" }));
 
-  expect(await screen.findByText("相手の PC にこのタスクはありません")).toBeTruthy();
+  expect(await screen.findByText("相手の PC にこのタスクかエージェントはありません")).toBeTruthy();
 });
 
 test("名前を渡さない版の一覧では、エージェントの行を出さない", async () => {

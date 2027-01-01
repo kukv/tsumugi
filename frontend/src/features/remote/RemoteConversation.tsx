@@ -119,7 +119,7 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
       </Centered>
     );
   }
-  if (!task || !agent) return <Centered>相手の PC にこのタスクはありません</Centered>;
+  if (!task || !agent) return <Centered>相手の PC にこのタスクかエージェントはありません</Centered>;
   return (
     // 別の会話へ移ったら、スクロールの位置と開いた作業を引き継がない
     <section key={JSON.stringify([peer.id, agent.id])} aria-label="会話" className="flex min-h-0 flex-1 flex-col">

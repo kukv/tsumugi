@@ -111,7 +111,7 @@ function flows(open: () => Promise<Net>) {
 
     // アーカイブ済みは読めない
     expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: leadOf(sa.archived) })).toEqual(
-      conflict("相手の PC にこのタスクはありません"),
+      conflict("相手の PC にこのタスクかエージェントはありません"),
     );
     await read(b, aId, leadOf(sa.shown));
     expect(lines.join("\n")).not.toContain(archivedSaid("a"));

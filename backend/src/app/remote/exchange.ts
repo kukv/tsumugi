@@ -22,7 +22,7 @@ export const notConnected = () => new ConflictError("相手の PC とつなが�
 const unsupported = () => new ConflictError("相手の tsumugi では使えません");
 const noReply = () => new ConflictError("相手の PC から返事がありません");
 const unreadable = () => new ConflictError("相手の PC で読み込めませんでした");
-const noTask = () => new ConflictError("相手の PC にこのタスクはありません");
+const noTask = () => new ConflictError("相手の PC にこのタスクかエージェントはありません");
 const switched = () => new ConflictError("別の会話を開いたので、読み込みをやめました");
 const stillSending = () => new ConflictError("前の送信の結果を待っています");
 const sendNotAllowed = () =>

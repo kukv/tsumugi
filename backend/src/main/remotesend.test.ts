@@ -199,7 +199,7 @@ describe.skipIf(!hasGit)("受信の途中でクローズして削除する", () 
     };
   }
 
-  const noTask = conflict("相手の PC にこのタスクはありません");
+  const noTask = conflict("相手の PC にこのタスクかエージェントはありません");
 
   test(
     "起動の途中: 削除のあとに記録もフォルダも作り直されず、送り直しは断る",

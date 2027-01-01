@@ -235,10 +235,10 @@ test("相手に会話の操作が無ければ、取りに行かずに文を出�
 test("タスクかエージェントが無ければ、取りに行かずに文を出す", () => {
   const remoteTimeline = vi.fn(async () => all);
   const { set } = setup({ remoteTimeline }, { task: undefined });
-  expect(screen.getByText("相手の PC にこのタスクはありません")).toBeTruthy();
+  expect(screen.getByText("相手の PC にこのタスクかエージェントはありません")).toBeTruthy();
 
   set({ task: sampleRemoteTask, agent: undefined });
-  expect(screen.getByText("相手の PC にこのタスクはありません")).toBeTruthy();
+  expect(screen.getByText("相手の PC にこのタスクかエージェントはありません")).toBeTruthy();
   expect(remoteTimeline).not.toHaveBeenCalled();
 });
 
