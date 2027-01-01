@@ -797,6 +797,7 @@ export const sampleRemote: RemoteView = {
   waitingNumber: null,
   blocked: null,
   listenError: null,
+  canRenewKey: false,
 };
 
 // 接続コードを作成し、相手が 1 台つながっている状態。コードとアドレスは形だけをそろえた架空のもの
@@ -822,6 +823,7 @@ export const sampleActiveRemote: RemoteView = {
   waitingNumber: null,
   blocked: null,
   listenError: null,
+  canRenewKey: true,
 };
 
 export const sampleSettings: SettingsView = {

@@ -82,6 +82,7 @@ export function createElectrobunApi(request: Request): Api {
     rejectRemote: (id) => call(request, "rejectRemote", { id }),
     revokeRemote: (id) => call(request, "revokeRemote", { id }),
     changeRemoteAddress: (id, address) => call(request, "changeRemoteAddress", { id, address }),
+    renewRemoteKey: () => call(request, "renewRemoteKey", undefined),
     remoteTasks: (peerId) => call(request, "remoteTasks", { peerId }),
     remoteTimeline: (peerId, agentId) => call(request, "remoteTimeline", { peerId, agentId }),
     checkLocation: (path) => call(request, "checkLocation", { path }),
