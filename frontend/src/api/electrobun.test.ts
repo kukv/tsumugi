@@ -186,6 +186,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
           id: "id",
           name: "name",
           number: "number",
+          address: "address",
           connected: true,
           problem: null,
           canListTasks: true,
@@ -203,6 +204,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   approveRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   rejectRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   revokeRemote: { args: ["id"], params: { id: "id" }, value: undefined },
+  changeRemoteAddress: { args: ["id", "address"], params: { id: "id", address: "address" }, value: undefined },
   remoteTasks: {
     args: ["peer"],
     params: { peerId: "peer" },

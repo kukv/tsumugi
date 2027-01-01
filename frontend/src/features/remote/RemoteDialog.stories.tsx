@@ -27,6 +27,7 @@ export const 通常: Story = {
             id: "peer-2",
             name: "long-pc-name-".repeat(5).slice(0, 64),
             number: "",
+            address: "192.168.1.20",
             connected: true,
             problem: null,
             canListTasks: false,
@@ -70,6 +71,7 @@ const lostPeer = {
   id: "peer-3",
   name: "mac-mini",
   number: "0000 1111 2222 3333 4444",
+  address: null,
   connected: false,
   problem: null,
   canListTasks: false,
@@ -99,6 +101,36 @@ export const 取り消しの確かめ_接続中: Story = { decorators: [remember
 export const 取り消しの確かめ_切断中: Story = {
   decorators: [remembered({ ...lostPeer, name: "long-pc-name-".repeat(5).slice(0, 64) })],
   play: askRevoke,
+};
+
+const askAddress: Story["play"] = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "アドレスを変更" }));
+};
+
+export const アドレスの変更_接続中: Story = {
+  decorators: [remembered({ ...connectedPeer, address: "192.168.1.10" })],
+  play: askAddress,
+};
+
+export const アドレスの変更_切断中: Story = {
+  decorators: [remembered({ ...lostPeer, address: "192.168.1.10" })],
+  play: askAddress,
+};
+
+export const アドレスの変更_失敗: Story = {
+  decorators: [
+    withApi({
+      remoteStatus: async () => ({ ...sampleRemote, peers: [{ ...lostPeer, address: "192.168.1.10" }] }),
+      changeRemoteAddress: () =>
+        Promise.reject(
+          new ApiError("conflict", "いまの状態ではできません: アドレスを保存できませんでした。もう一度試してください"),
+        ),
+    }),
+  ],
+  play: async (context) => {
+    await askAddress(context);
+    await userEvent.click(await screen.findByRole("button", { name: "変更" }));
+  },
 };
 
 export const 使えない: Story = {

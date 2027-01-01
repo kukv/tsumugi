@@ -14,6 +14,7 @@ const peer: Peer = {
   id: "peer-1",
   name: "WIN-PC",
   number: "",
+  address: null,
   connected: true,
   problem: null,
   canListTasks: true,

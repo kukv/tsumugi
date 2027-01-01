@@ -114,11 +114,13 @@ function flows(open: () => Promise<Net>) {
 
     // id は相手の証明書の指紋。keys は a、b の順
     const [fromA, fromB] = [await a.status(), await b.status()];
+    // アドレスは、コードを入れた b の側にだけある
     expect([...fromB.peers, ...fromA.peers]).toEqual(
-      fingerprints.map((id) => ({
+      fingerprints.map((id, i) => ({
         id,
         name,
         number: remote.confirmationNumber(id),
+        address: i === 0 ? n.address : null,
         connected: true,
         problem: null,
         canListTasks: true,
@@ -237,6 +239,43 @@ function flows(open: () => Promise<Net>) {
 
     expectNotLogged([code.secret, offered.code, other, n.address]);
     // Windows は、閉じたポートへの接続が断られるまで数秒かかる
+  }, 20_000);
+
+  test("届かないアドレスに直して切れても、正しく直せば、コードも許可もなしで戻る", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    await join(a, b, n.address, (await issue(a)).code);
+    const id = (await b.status()).peers[0]?.id ?? "";
+    // 予約された名前で、引けない
+    const wrong = "tsumugi.invalid";
+    const change = async (address: string) => {
+      const got = await b.c.handlers.changeRemoteAddress({ id, address });
+      return got.ok ? "ok" : got.error.code;
+    };
+    const url = `https://${n.address}/`;
+    expect(await change(url)).toBe("validation");
+    expect(await change(wrong)).toBe("ok");
+    expect((await b.status()).peers).toMatchObject([{ address: wrong, connected: true }]);
+
+    const dial = n.b.dial.bind(n.b);
+    const dialedWrong = new Promise<void>((resolve) => {
+      spyOn(n.b, "dial").mockImplementation((identity, to, signal) => {
+        if (to === wrong) resolve();
+        return dial(identity, to, signal);
+      });
+    });
+    await a.c.handlers.setRemote({ on: false });
+    await b.until((v) => v.peers[0]?.connected === false);
+    await a.c.handlers.setRemote({ on: true });
+    await dialedWrong;
+    expect((await b.status()).peers).toMatchObject([{ address: wrong, connected: false }]);
+
+    expect(await change(n.address)).toBe("ok");
+    const view = await b.until((v) => v.peers[0]?.connected === true);
+    expect([view.peers[0]?.address, view.request, view.waitingNumber]).toEqual([n.address, null, null]);
+    expect(a.shown).toHaveLength(1);
+    expectNotLogged([id, wrong, url, n.address, a.keyDir, b.keyDir]);
   }, 20_000);
 
   test("終了するとリモート接続が切れて相手は切断中になり、錠も外れる", async () => {

@@ -462,6 +462,11 @@ export class Service {
     await this.d.remote.revoke(remote.newFingerprint(id));
   }
 
+  // changeRemoteAddress は覚えた相手のアドレスだけを直す。id は一覧の相手の id。
+  async changeRemoteAddress(id: string, address: string): Promise<void> {
+    await this.d.remote.changeAddress(remote.newFingerprint(id), remote.newAddress(address));
+  }
+
   // remoteTasks はつないだ相手のタスクの一覧を相手に頼んで返す。peerId は remoteStatus の peers の id。
   async remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]> {
     return remoteWorkspaceViews(await this.d.remote.tasks(remote.newFingerprint(peerId)));
