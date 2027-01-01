@@ -577,3 +577,33 @@ describe("別の PC から届いた文", () => {
     expect(got).toMatchObject({ text: "やあ", via: undefined });
   });
 });
+
+describe("sentText", () => {
+  test.each([
+    "\u0000\u0007\r\u001b\u007f\u0085",
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+    "\u00ad\u034f\u115f\u180e\u200b\u2060\u2064\u206a\u3164\ufeff\uffa0\u{e0001}\u{e0041}",
+    "\ufff9\ufffa\ufffb",
+  ])("画面に出ない文字を除く %j", (hidden) => {
+    expect(remote.sentText(`a${hidden}b`)).toBe("ab");
+  });
+
+  test.each([
+    "\n\t",
+    // 表示に要るもの
+    "a\u200cb\u200dc",
+    "❤\ufe0f 葛\u{e0100} \u1820\u180b",
+    "👩\u200d👩\u200d👧 👍\u{1f3fd} 1\ufe0f\u20e3 🇯🇵",
+    // 結合する文字と、表示される書式の文字
+    "か\u3099 e\u0301",
+    "\u0600\u06dd",
+  ])("残す %j", (shown) => {
+    expect(remote.sentText(shown)).toBe(shown);
+  });
+
+  test("相手の会話の表示で除く文字は、変わらない", () => {
+    const text = "a\u200b\u3164\ufff9b";
+    const item = { kind: "error", at: at.toISOString(), text };
+    expect(remote.parseTimeline(JSON.stringify({ omitted: 0, items: [item] })).items[0]).toMatchObject({ text });
+  });
+});

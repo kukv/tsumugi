@@ -170,7 +170,23 @@ describe("相手からの送信", () => {
 
   test("除いたあとに空白だけなら failed で、起動しない", async () => {
     const e = await setup();
-    expect(await e.send("s1", { text: "\u202e \u0007" })).toBe("failed");
+    expect(await e.send("s1", { text: "\u202e \u0007\u200b\u3164" })).toBe("failed");
+    expect(e.env.cli.starts()).toEqual([]);
+    expect(await e.messages()).toEqual([]);
+  });
+
+  test("画面に出ない文字を除いてから記録して渡し、表示に要るものは残す", async () => {
+    const e = await setup();
+    const shown = "か\u3099 ❤\ufe0f 👩\u200d💻\n\t";
+    expect(await e.send("s1", { text: `a\u200bb\u{e0041}\u3164\ufff9${shown}` })).toBe("accepted");
+    expect((await e.messages())[0]?.text).toBe(`ab${shown}`);
+    expect(e.delivered()).toEqual([`ab${shown}`]);
+  });
+
+  test("長さは、除く前の受け取った文で数える", async () => {
+    const e = await setup();
+    const full = "a".repeat(remote.maxSendLength);
+    expect(await e.send("s1", { text: `${full}\u200b` })).toBe("failed");
     expect(e.env.cli.starts()).toEqual([]);
     expect(await e.messages()).toEqual([]);
   });

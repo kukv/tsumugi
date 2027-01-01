@@ -516,7 +516,7 @@ export class Service implements RemoteSwitch {
   // 相手から届いた 1 通を受け付ける。断るときは Refused を投げる。文、名前、エラーの文はログに出さない。
   private async acceptSend(fingerprint: remote.Fingerprint, s: Sending): Promise<void> {
     // 画面に出る文と、エージェントに渡る文を同じにする
-    const text = remote.stripDisguising(s.text);
+    const text = remote.sentText(s.text);
     if (trimSpace(text) === "") throw new Refused("failed");
     const elapsed = () => this.d.now().getTime() - s.receivedAt.getTime();
     const claim = new Claim();

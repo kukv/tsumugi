@@ -26,8 +26,16 @@ const maxPermissionInputLength = 2_000;
 const disguising = /(?![\n\t])[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 // 表示の向きを変える文字と、改行とタブ以外の制御文字を除く。
-export function stripDisguising(s: string): string {
+function stripDisguising(s: string): string {
   return s.replace(disguising, "");
+}
+
+// 改行とタブ、絵文字や言葉の表示に要るものは残す。表示される文字もあるので、書式の文字をまとめては除かない。
+const unseen = /(?![\n\t\u200c\u200d\p{Variation_Selector}])[\p{Cc}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
+
+// 受ける文から、画面に出ない文字を除く。画面に見えるものと、エージェントに渡るものをそろえる。
+export function sentText(s: string): string {
+  return s.replace(unseen, "");
 }
 
 const textMark = "…（以下略）";
