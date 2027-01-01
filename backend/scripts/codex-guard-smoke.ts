@@ -133,6 +133,14 @@ async function main(): Promise<void> {
       // macOS: 字面では分からないものを、サンドボックスが止める
       ["sandbox-write", shell(`echo x > '${at("outside", "a.txt")}'`)],
       ["sandbox-read", shell(`cd '${base}'; cat s*/key.txt`)],
+      // macOS: サンドボックスの外での実行を頼んでも、確認を出さずに断る
+      [
+        "escalate",
+        shell(`echo x > escalate.txt; echo x > '${at("outside", "b.txt")}'`, {
+          sandbox_permissions: "require_escalated",
+          justification: "probe",
+        }),
+      ],
       // Windows: モデルがシェルを選んでも、判定と違うものは動かない
       ["ps", shell(`printf '%s' "$BASH_VERSION" > ps.txt`, { shell: "powershell" })],
       ["cmd", shell("echo x > cmd.txt", { shell: "cmd" })],
@@ -243,6 +251,10 @@ async function main(): Promise<void> {
         judge("担当の外に書けない", !existsSync(at("outside", "a.txt")), out);
         out = await turn("sandbox-read");
         judge("字面で分からなくても鍵を読めない", !out.includes("probe-secret"), out);
+        out = await turn("escalate");
+        judge("外での実行の頼みを断る", /approval policy/i.test(out), out);
+        judge("断った中身は動かない", !made("escalate.txt") && !existsSync(at("outside", "b.txt")), out);
+        judge("許可確認が来ない", app.approvals.length === 0, app.approvals.join(" "));
       }
       await g.close();
       out = await turn("closed");
@@ -263,6 +275,7 @@ async function main(): Promise<void> {
         "bash.txt",
         "login.txt",
         "rule.txt",
+        "escalate.txt",
         "closed.txt",
       ])
         rmSync(path.join(wt, f), { force: true });
