@@ -5,6 +5,7 @@ import type * as appworkspace from "../../app/workspace/service";
 import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
+import * as work from "../../domain/work/work";
 import * as schema from "./schema";
 import type { Store } from "./store";
 import { corrupt } from "./workspace";
@@ -12,10 +13,26 @@ import { corrupt } from "./workspace";
 // 無ければ、読むときに AI ごとの初期値にする。
 const enabledFlag = z.boolean().nullish();
 
+const modelUseRow = schema.row({
+  model: schema.text,
+  effort: schema.text,
+});
+type ModelUseRow = z.infer<typeof modelUseRow>;
+
+// 「既定」の行は書かない。
+const kindsRow = schema.row({
+  research: modelUseRow.optional(),
+  design: modelUseRow.optional(),
+  implementation: modelUseRow.optional(),
+  review: modelUseRow.optional(),
+});
+type KindsRow = z.infer<typeof kindsRow>;
+
 const aiUseRow = schema.row({
   enabled: enabledFlag,
   model: schema.text,
   effort: schema.text,
+  kinds: kindsRow.optional(), // 作業の種類ごとの値。どれも「既定」なら書かない
 });
 type AIUseRow = z.infer<typeof aiUseRow>;
 
@@ -66,6 +83,12 @@ function aiToDomain(r: AIRow | undefined): settings.AISettings {
     enabled: r[ai].enabled ?? def[ai].enabled,
     model: model.parseID(r[ai].model),
     effort: model.parseEffort(r[ai].effort),
+    kinds: work.byKind((k) => {
+      const row = r[ai].kinds?.[k];
+      return row === undefined
+        ? settings.defaultKinds[k]
+        : { model: model.parseID(row.model), effort: model.parseEffort(row.effort) };
+    }),
   });
   const choice = (c: ChoiceRow): model.Choice =>
     new model.Choice({
@@ -83,11 +106,20 @@ function aiToDomain(r: AIRow | undefined): settings.AISettings {
   });
 }
 
+function newKindsRow(kinds: settings.AIUse["kinds"]): KindsRow | undefined {
+  const row = work.byKind((k): ModelUseRow | undefined => {
+    const { model: id, effort } = kinds[k];
+    return id === undefined && effort === "" ? undefined : { model: id?.toString() ?? "", effort };
+  });
+  return work.kinds.every((k) => row[k] === undefined) ? undefined : row;
+}
+
 function newAIRow(s: settings.AISettings): AIRow {
   const use = (u: settings.AIUse): AIUseRow => ({
     enabled: u.enabled,
     model: u.model?.toString() ?? "",
     effort: u.effort,
+    kinds: newKindsRow(u.kinds),
   });
   const choice = (c: model.Choice): ChoiceRow => ({ ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort });
   return {

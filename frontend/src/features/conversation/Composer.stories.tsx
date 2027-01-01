@@ -137,7 +137,7 @@ export const AIがオフの会話: Story = {
     withApi({
       settings: async () => ({
         ...sampleBothAISettings,
-        ai: { ...sampleBothAISettings.ai, claude: { enabled: false, model: "", effort: "" } },
+        ai: { ...sampleBothAISettings.ai, claude: { ...sampleBothAISettings.ai.claude, enabled: false } },
       }),
     }),
   ],

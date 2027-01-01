@@ -75,6 +75,9 @@ export const 始まった会話: Story = { args: { started: true }, play: open()
 // これから作るエージェント用。先頭の「自動」は、選ぶとすぐ決まる
 export const 自動を選べる: Story = { args: { auto: true }, play: open() };
 
+// AI が 1 つなら、自動で決まるのはモデルだけ
+export const AIが1つで自動を選べる: Story = { args: { auto: true, ais: ["claude"] }, play: open() };
+
 export const 自動を選んだ: Story = { args: { auto: true, choice: autoChoice }, play: open() };
 
 export const OpenAI: Story = { args: { choice: { ai: "openai", model: "gpt-5.5", effort: "low" } } };

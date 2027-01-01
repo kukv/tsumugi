@@ -17,8 +17,9 @@ import type { SpawnInput } from "./tools";
 
 export const now = new Date("2026-12-21T09:00:00Z");
 
-// unasked は、ws_spawn で AI もモデルもエフォートも指定していない入力の分。
-export const unasked: Pick<SpawnInput, "ai" | "model" | "effort"> = {
+// unasked は、ws_spawn で作業の種類も AI もモデルもエフォートも指定していない入力の分。
+export const unasked: Pick<SpawnInput, "kind" | "ai" | "model" | "effort"> = {
+  kind: undefined,
   ai: undefined,
   model: undefined,
   effort: undefined,

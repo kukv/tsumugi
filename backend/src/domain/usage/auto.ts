@@ -1,5 +1,6 @@
 // エージェントを作る時の、使用率による AI の自動の選び方。
 import * as model from "../model/model";
+import * as work from "../work/work";
 import type { Plan, Plans, Window } from "./usage";
 
 // 使用率が超えているとみなした理由。limit は上限に達した、threshold は window の使用率が閾値を超えた。
@@ -7,8 +8,6 @@ export type Excess = { readonly kind: "limit" } | { readonly kind: "threshold"; 
 
 // 自動で選んだ結果。
 export type AutoPick =
-  // オンの AI が 1 つなので、それを使う(使用率は見ない)
-  | { readonly kind: "only"; readonly ai: model.AI }
   // 優先する AI を使う
   | { readonly kind: "preferred"; readonly ai: model.AI }
   // 優先する AI(preferred)が excess で超えているので、もう一方(ai)を使う
@@ -16,7 +15,7 @@ export type AutoPick =
   // 全部超えているので、利用者に確かめる。許可されたら preferred を使う
   | { readonly kind: "confirm"; readonly preferred: model.AI; readonly excesses: ReadonlyMap<model.AI, Excess> };
 
-// pickAuto は使う AI を選ぶ。enabled はオンの AI(1 つ以上)、threshold は閾値(%)。
+// pickAuto は使う AI を選ぶ。enabled はオンの AI(2 つ以上。1 つなら選ぶまでもないので呼ばない)、threshold は閾値(%)。
 // AI どうしの使用率は比べない(枠の大きさが違い、同じ % でも残りの量が違うため)。使用率が取れない AI は超えていないとみなす。
 export function pickAuto(init: {
   readonly enabled: ReadonlySet<model.AI>;
@@ -26,8 +25,6 @@ export function pickAuto(init: {
   readonly now: Date;
 }): AutoPick {
   const { enabled, preferred, threshold, plans, now } = init;
-  const [first, ...rest] = enabled;
-  if (first !== undefined && rest.length === 0) return { kind: "only", ai: first };
   const excess = excessOf(plans.get(preferred), threshold, now);
   if (excess === undefined) return { kind: "preferred", ai: preferred };
   const excesses = new Map<model.AI, Excess>([[preferred, excess]]);
@@ -40,13 +37,11 @@ export function pickAuto(init: {
   return { kind: "confirm", preferred, excesses };
 }
 
-// autoReason は、自動で選んだ AI とその理由の文。会話の知らせと ws_spawn の結果に出す。
+// autoReason は、自動で選んだ AI とその理由の文。spawnNote に渡す。
 // 知らせは別の PC にも見えるので、今の使用率は書かない(閾値だけ)。
 export function autoReason(pick: AutoPick, threshold: number): string {
   const text = (ai: model.AI, why: string) => `自動で ${model.label(ai)} を選びました（${why}）`;
   switch (pick.kind) {
-    case "only":
-      return text(pick.ai, "オンの AI が 1 つのため");
     case "preferred":
       return text(pick.ai, "優先する AI");
     case "fallback": {
@@ -58,6 +53,35 @@ export function autoReason(pick: AutoPick, threshold: number): string {
       return text(pick.preferred, "どの AI も使用率が高いため、確認のうえで作成");
     default:
       return pick satisfies never;
+  }
+}
+
+// SpawnNote は、作ったエージェントについて伝える文。notice は会話の知らせ、result は ws_spawn の結果に添える文。
+// undefined は、伝えることが無い。
+export type SpawnNote = { readonly notice: string | undefined; readonly result: string | undefined };
+
+// spawnNote は、作ったエージェントについて伝える文を作る。by は AI の決まり方で、使用率で選んだなら autoReason の文を添える。
+// kind は作業の種類(渡されていなければ undefined)、lost は表のモデルが一覧に無く「既定」にしたか。
+// 知らせは、自動のときだけ残す。リードが AI を指定したときは、lost を ws_spawn の結果でだけ伝える。
+export function spawnNote(
+  by: { readonly kind: "asked" | "chosen" | "only" } | { readonly kind: "usage"; readonly reason: string },
+  kind: work.Kind | undefined,
+  lost: boolean,
+): SpawnNote {
+  const lostText = "設定したモデルが一覧に無いため、既定のモデルを使います";
+  const tail = lost ? `。${lostText}` : "";
+  const both = (text: string): SpawnNote => ({ notice: text, result: text });
+  switch (by.kind) {
+    case "asked":
+    case "chosen":
+      return { notice: undefined, result: lost ? lostText : undefined };
+    case "only":
+      if (kind === undefined) return { notice: undefined, result: undefined };
+      return both(`作業の種類「${work.label(kind)}」で作りました${tail}`);
+    case "usage":
+      return both(kind === undefined ? by.reason : `${by.reason}。作業の種類は「${work.label(kind)}」です${tail}`);
+    default:
+      return by satisfies never;
   }
 }
 

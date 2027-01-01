@@ -1,7 +1,7 @@
 // プランの使用率と、セッションのコンテキストの使用率。
 import type * as model from "../model/model";
 
-export { type AutoPick, autoReason, type Excess, excessText, pickAuto } from "./auto";
+export { type AutoPick, autoReason, type Excess, excessText, pickAuto, type SpawnNote, spawnNote } from "./auto";
 
 // コンテキストの使用率が高いとみなす割合(%)。これを超えたら高い。
 export const highContextPercent = 80;

@@ -738,23 +738,25 @@ test("リードの会話の「エージェント」だけで、自動を選べ�
   await waitFor(() => expect(setSpawnModel).toHaveBeenCalledWith(sampleTask.id, { ai: "auto", model: "", effort: "" }));
 });
 
-test("オンの AI が 1 つなら自動を出さない。もう選んであれば残す", async () => {
+test("オンの AI が 1 つでも自動を選べ、モデルの決まり方を添える", async () => {
   const user = userEvent.setup();
+  const setSpawnModel = vi.fn(async () => {});
   const appliedModel = vi.fn(async () => ({ model: "", effort: "" }));
-  const api = fakeApi({ appliedModel });
+  const api = fakeApi({ appliedModel, setSpawnModel });
+  const auto = { ai: "auto" as const, model: "", effort: "" };
   const one = renderWithApi(<Written agent={sampleLead} />, { api });
   await opened();
   await user.click(await picker("エージェント: Claude 既定"));
   await row("Claude");
-  expect(rows()).toEqual(["Claude"]);
+  expect(rows()).toEqual(["自動作業の種類でモデルを選択", "Claude"]);
+  fireEvent.click(await row("自動作業の種類でモデルを選択"));
+  await waitFor(() => expect(setSpawnModel).toHaveBeenCalledWith(sampleTask.id, auto));
   one.unmount();
 
-  const auto = { ai: "auto" as const, model: "", effort: "" };
   renderWithApi(<Written agent={sampleLead} task={{ ...sampleTask, spawnChoice: auto }} />, { api });
   await opened();
   await user.click(await picker("エージェント: 自動"));
-  expect((await row("自動")).getAttribute("aria-current")).toBe("true");
-  expect(rows()).toEqual(["自動", "Claude"]);
+  expect((await row("自動作業の種類でモデルを選択")).getAttribute("aria-current")).toBe("true");
   expect(appliedModel).not.toHaveBeenCalledWith(sampleLead.id, auto);
 });
 
@@ -781,7 +783,7 @@ test("始まった会話では、もう一方の AI を選べない。始まっ�
 test("オフの AI の会話は送れず、理由を出す", async () => {
   const off = {
     ...sampleBothAISettings,
-    ai: { ...sampleBothAISettings.ai, claude: { enabled: false, model: "", effort: "" } },
+    ai: { ...sampleBothAISettings.ai, claude: { ...sampleBothAISettings.ai.claude, enabled: false } },
   };
   renderWithApi(<Written agent={{ ...idle, started: true }} initial="直して" />, {
     api: fakeApi({ settings: async () => off }),

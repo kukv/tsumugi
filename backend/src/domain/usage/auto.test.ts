@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type * as model from "../model/model";
-import { type AutoPick, autoReason, type Excess, excessText, Plan, pickAuto, Window } from "./usage";
+import * as model from "../model/model";
+import { type AutoPick, autoReason, type Excess, excessText, Plan, pickAuto, spawnNote, Window } from "./usage";
 
 const now = new Date("2027-01-02T09:00:00Z");
 const past = now;
@@ -10,18 +10,14 @@ const win = (percent: number, resetsAt?: Date) => new Window({ minutes: 300, per
 const plan = (windows: readonly Window[], limitReached = false) =>
   new Plan({ windows, limitReached, takenAt: new Date(0) });
 
-function pick(claude: Plan | undefined, openai: Plan | undefined, enabled: readonly model.AI[] = ["claude", "openai"]) {
+function pick(claude: Plan | undefined, openai: Plan | undefined) {
   const plans = new Map<model.AI, Plan>();
   if (claude !== undefined) plans.set("claude", claude);
   if (openai !== undefined) plans.set("openai", openai);
-  return pickAuto({ enabled: new Set(enabled), preferred: "claude", threshold: 80, plans, now });
+  return pickAuto({ enabled: new Set(model.ais), preferred: "claude", threshold: 80, plans, now });
 }
 
 describe("pickAuto", () => {
-  test("オンの AI が 1 つなら、優先でなくても、超えていても、それを使う", () => {
-    expect(pick(undefined, plan([win(100)]), ["openai"])).toEqual({ kind: "only", ai: "openai" });
-  });
-
   test("優先する AI が超えていなければ、もう一方のほうが空いていても優先する AI を使う", () => {
     expect(pick(plan([win(80)]), plan([win(1)]))).toEqual({ kind: "preferred", ai: "claude" });
     expect(pick(undefined, plan([win(1)]))).toEqual({ kind: "preferred", ai: "claude" });
@@ -64,6 +60,32 @@ describe("pickAuto", () => {
   });
 });
 
+describe("spawnNote", () => {
+  const lost = "設定したモデルが一覧に無いため、既定のモデルを使います";
+
+  test("使用率で選んだら、理由に作業の種類を足す", () => {
+    const by = { kind: "usage", reason: "理由" } as const;
+    const both = (text: string) => ({ notice: text, result: text });
+    expect(spawnNote(by, undefined, false)).toEqual(both("理由"));
+    expect(spawnNote(by, "design", false)).toEqual(both("理由。作業の種類は「設計」です"));
+    expect(spawnNote(by, "design", true)).toEqual(both(`理由。作業の種類は「設計」です。${lost}`));
+  });
+
+  test("オンの AI が 1 つなら、作業の種類だけを伝え、種類が無ければ何も伝えない", () => {
+    const by = { kind: "only" } as const;
+    const text = "作業の種類「レビュー」で作りました";
+    expect(spawnNote(by, "review", false)).toEqual({ notice: text, result: text });
+    expect(spawnNote(by, "review", true).notice).toBe(`${text}。${lost}`);
+    expect(spawnNote(by, undefined, false)).toEqual({ notice: undefined, result: undefined });
+  });
+
+  test("リードが AI を指定したら、表のモデルを使えなかったことを結果でだけ伝える", () => {
+    const by = { kind: "asked" } as const;
+    expect(spawnNote(by, "design", false)).toEqual({ notice: undefined, result: undefined });
+    expect(spawnNote(by, "design", true)).toEqual({ notice: undefined, result: lost });
+  });
+});
+
 describe("文", () => {
   const over = (percent: number, minutes: number): Excess => ({
     kind: "threshold",
@@ -71,9 +93,6 @@ describe("文", () => {
   });
 
   test("選んだ AI と理由。今の使用率は書かない", () => {
-    expect(autoReason(pick(undefined, undefined, ["openai"]), 80)).toBe(
-      "自動で OpenAI を選びました（オンの AI が 1 つのため）",
-    );
     expect(autoReason(pick(undefined, undefined), 80)).toBe("自動で Claude を選びました（優先する AI）");
     expect(autoReason(pick(plan([win(92)]), undefined), 80)).toBe(
       "自動で OpenAI を選びました（Claude の使用率が 80% を超えたため）",

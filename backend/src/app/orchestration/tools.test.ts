@@ -161,7 +161,7 @@ describe("TestToolsByRole", () => {
       expect([msg["to"]?.optional, msg["text"]?.optional]).toEqual([false, false]);
       expect(props["ws_ls"]).toEqual([]);
       if (props["ws_spawn"] !== undefined) {
-        expect(props["ws_spawn"]).toEqual(["ai", "branch", "effort", "instruction", "model", "repo", "title"]);
+        expect(props["ws_spawn"]).toEqual(["ai", "branch", "effort", "instruction", "kind", "model", "repo", "title"]);
         const spawn = find(tools, "ws_spawn").input;
         const optional = ["repo", "title", "branch", "instruction"].map((k) => spawn[k]?.optional);
         expect(optional).toEqual([false, false, true, false]);
@@ -358,7 +358,7 @@ describe("TestSpawnForwardsToSocket", () => {
   test("SpawnForwardsToSocket", async () => {
     const caller = agent.newID();
     const spawned = lsMember("aurora", "acme", "idle").agent;
-    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, reason: undefined } });
+    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, note: undefined } });
     const tools = wsTools("lead", caller, h, false);
     const res = await callTool(tools, "ws_spawn", {
       repo: "/src/aurora",
@@ -396,7 +396,7 @@ describe("TestSpawnForwardsToSocket", () => {
   test("承認を求めるリードの ws_spawn は、review を真で h.spawn に渡す", async () => {
     const caller = agent.newID();
     const spawned = lsMember("aurora", "acme", "idle").agent;
-    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, reason: undefined } });
+    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, note: undefined } });
     const res = await callTool(wsTools("lead", caller, h, true), "ws_spawn", {
       repo: "aurora",
       title: "修正",
@@ -418,20 +418,24 @@ describe("ws_spawn の AI の指定", () => {
   const spawned = lsMember("aurora", "acme", "idle").agent;
   const args = { repo: "aurora", title: "修正", instruction: "直して" };
 
-  test("渡した ai・model・effort を読んで渡す。空は渡していないとみなす", async () => {
-    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, reason: undefined } });
+  test("渡した kind・ai・model・effort を読んで渡す。空は渡していないとみなす", async () => {
+    const { h, calls } = fakeHandlers({ spawned: { agent: spawned, note: undefined } });
     const tools = wsTools("lead", agent.newID(), h, false);
-    await callTool(tools, "ws_spawn", { ...args, ai: "openai", model: "gpt-5.5", effort: "high" });
-    await callTool(tools, "ws_spawn", { ...args, ai: "", model: "", effort: "" });
-    expect(calls.map((c) => c.op === "spawn" && [c.input.ai, c.input.model, c.input.effort])).toEqual([
-      ["openai", model.newID("gpt-5.5"), "high"],
-      [undefined, undefined, undefined],
+    await callTool(tools, "ws_spawn", { ...args, kind: "design", ai: "openai", model: "gpt-5.5", effort: "high" });
+    await callTool(tools, "ws_spawn", { ...args, kind: "", ai: "", model: "", effort: "" });
+    expect(calls.map((c) => c.op === "spawn" && [c.input.kind, c.input.ai, c.input.model, c.input.effort])).toEqual([
+      ["design", "openai", model.newID("gpt-5.5"), "high"],
+      [undefined, undefined, undefined, undefined],
     ]);
   });
 
   test.each([
     [{ ai: "gemini" }, '入力が正しくありません: AI "gemini" が正しくありません'],
     [{ model: "opus" }, "入力が正しくありません: model は ai と一緒に渡してください"],
+    [
+      { kind: "調査" },
+      '入力が正しくありません: 作業の種類 "調査" が正しくありません。選べるのは research、design、implementation、review です',
+    ],
     [{ effort: "ultra" }, '入力が正しくありません: エフォート "ultra" が正しくありません'],
   ])("%j は作らずに断る", async (extra, text) => {
     const { h, calls } = fakeHandlers();
@@ -441,11 +445,11 @@ describe("ws_spawn の AI の指定", () => {
   });
 
   test("自動で選んだときだけ、2 行目に理由を返す", async () => {
-    for (const [reason, text] of [
+    for (const [note, text] of [
       [undefined, "aurora"],
       ["自動で Claude を選びました（優先する AI）", "aurora\n自動で Claude を選びました（優先する AI）"],
     ] as const) {
-      const { h } = fakeHandlers({ spawned: { agent: spawned, reason } });
+      const { h } = fakeHandlers({ spawned: { agent: spawned, note } });
       const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_spawn", args);
       expect(res).toEqual({ text, isError: false });
     }

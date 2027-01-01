@@ -1,6 +1,7 @@
 import type {
   AgentRemainsView,
   AgentView,
+  AIUseView,
   BlockerView,
   ChangesView,
   ChoiceView,
@@ -686,14 +687,14 @@ export const sampleRestartedTimeline: ItemView[] = [
 ];
 
 // リードが「自動」でエージェントを作ったとき。リードの会話に残る、利用者への知らせ。
-// 本文はバックエンドの usage.autoReason に、エージェントの表示名を付けたもの
+// 本文はバックエンドの usage.spawnNote に、エージェントの表示名を付けたもの
 export const sampleAutoPickedTimeline: ItemView[] = [
   item({ at: "2027-01-02T10:00:00Z", role: "user", text: "通知の文言を直して", outgoing: true }),
   item({
     at: "2027-01-02T10:00:20Z",
     role: "user",
     from: "@tsumugi:user",
-    text: "「通知の文言を修正」は自動で OpenAI を選びました（Claude の使用率が 80% を超えたため）",
+    text: "「通知の文言を修正」は自動で OpenAI を選びました（Claude の使用率が 80% を超えたため）。作業の種類は「実装」です",
     messageId: "n1",
   }),
   item({ at: "2027-01-02T10:00:30Z", role: "assistant", text: "エージェントに任せました。", messageId: "a1" }),
@@ -868,13 +869,21 @@ export const sampleActiveRemote: RemoteView = {
   canRenewKey: true,
 };
 
+// 作業の種類ごとの値が、どれも「既定」の表
+export const sampleKinds: AIUseView["kinds"] = {
+  research: { model: "", effort: "" },
+  design: { model: "", effort: "" },
+  implementation: { model: "", effort: "" },
+  review: { model: "", effort: "" },
+};
+
 export const sampleSettings: SettingsView = {
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],
   workspaceRoot: "/Users/me/dev/workspaces",
   ready: true,
   ai: {
-    claude: { enabled: true, model: "", effort: "" },
-    openai: { enabled: false, model: "", effort: "" },
+    claude: { enabled: true, model: "", effort: "", kinds: sampleKinds },
+    openai: { enabled: false, model: "", effort: "", kinds: sampleKinds },
     lead: defaultChoice,
     agent: defaultChoice,
     preferred: "claude",
@@ -888,7 +897,7 @@ export const sampleSettings: SettingsView = {
 // Claude も Codex もオンの設定
 export const sampleBothAISettings: SettingsView = {
   ...sampleSettings,
-  ai: { ...sampleSettings.ai, openai: { enabled: true, model: "", effort: "" } },
+  ai: { ...sampleSettings.ai, openai: { enabled: true, model: "", effort: "", kinds: sampleKinds } },
 };
 
 // 置き場所がまだ決まっていない(初回の設定画面を出す)
