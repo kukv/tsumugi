@@ -11,6 +11,7 @@ import { run } from "../../proc/proc";
 import { reasonFailed, reasonUnreadable } from "../guard";
 import { cleanup, noSecret, scope, tempDir, timeout } from "../helpers.test";
 import {
+  type Denied,
   hookArgs,
   hookCommand,
   type HookInfo,
@@ -241,7 +242,13 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
         const big = patch("a.txt").replace("+x", `+${"x".repeat(1_000_000)}`);
         expect((await runHook(command, wt, input(wt, "apply_patch", { command: big }), shell)).code).toBe(0);
         const key = path.join(noSecret.toString(), "key");
-        const denied = await runHook(command, wt, input(wt, "view_image", { path: key }), shell);
+        const got: Denied[] = [];
+        g.onDenied((d) => got.push(d));
+        const ids = { turn_id: "t1", tool_use_id: "c1" };
+        const denied = await runHook(command, wt, input(wt, "view_image", { path: key }, ids), shell);
+        expect(got).toEqual([
+          { turnID: "t1", toolUseID: "c1", tool: "view_image", input: { path: key }, reason: reasonSecret },
+        ]);
         expect({ ...denied, stderr: denied.stderr.trim() }).toEqual({ code: 2, stdout: "", stderr: reasonSecret });
       } finally {
         await g.close();

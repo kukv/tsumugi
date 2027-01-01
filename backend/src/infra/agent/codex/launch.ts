@@ -17,6 +17,7 @@ export type Spawner = (cmd: string, args: readonly string[], opts: GroupOptions)
 export type Launched = {
   readonly server: AppServer;
   readonly profile: string | undefined;
+  readonly onDenied: LaunchGuard["onDenied"];
   readonly closed: Promise<void>;
 };
 
@@ -63,7 +64,7 @@ export async function launch(
     throw e;
   }
   const closed = server.exited.then(() => closeGuard(guard));
-  return { server, profile: guard.profile, closed };
+  return { server, profile: guard.profile, onDenied: (listener) => guard.onDenied(listener), closed };
 }
 
 // launchBare は、会話を始めずに一覧を取るためだけの app-server を、守りなしで起こす。取り消されたら止めて signal.reason で投げる。

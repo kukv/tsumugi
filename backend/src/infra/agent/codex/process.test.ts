@@ -47,6 +47,31 @@ describe("送信", () => {
     await p.stop(1000);
   });
 
+  test("守りが断った道具を、本筋のターンの分だけ失敗として記録にする", async () => {
+    const { codex, p, it } = await start();
+    await p.sendUser("やって", [], "m1", "r1");
+    await until(it, (e) => e.kind === "session");
+    const deny = codex.guards[0]?.deny;
+    const command = "*** Begin Patch\n*** Delete File: ../a.txt\n*** End Patch";
+    const of = { toolUseID: "c1", tool: "apply_patch", input: { command }, reason: "担当の外です" };
+    deny?.({ ...of, turnID: "turn-sub", toolUseID: "c0" });
+    deny?.({ ...of, turnID: "turn-1" });
+    codex.last.end("turn-1");
+    const evs = await until(it, (e) => e.kind === "turn_end");
+    expect(evs.slice(0, -1)).toEqual([
+      {
+        kind: "tool_use",
+        at: expect.any(Date),
+        toolUseID: "c1",
+        toolName: "apply_patch",
+        input: { file_path: "../a.txt", patch: command },
+        replyTo: ["r1"],
+      },
+      { kind: "tool_result", at: expect.any(Date), toolUseID: "c1", output: "担当の外です", isError: true },
+    ]);
+    await p.stop(1000);
+  });
+
   test("作業中はそのターンに渡す。中断で捨てられた発言は、次のターンで送り直す", async () => {
     const { codex, p } = await start();
     await p.sendUser("1", [], "m1");

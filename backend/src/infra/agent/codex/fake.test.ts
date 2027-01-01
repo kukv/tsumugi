@@ -1,7 +1,7 @@
 // 偽の codex app-server(テストを持たない)。プロセスを起こさず、標準入出力の行だけをまねる。
 import { PassThrough } from "node:stream";
 import type { StartOptions } from "../../../app/session/cli";
-import type { LaunchGuard, OpenGuard } from "./guard";
+import type { Denied, LaunchGuard, OpenGuard } from "./guard";
 import { type Obj, obj, str } from "./json";
 import type { Spawner } from "./launch";
 import type { Spawned } from "./server";
@@ -19,7 +19,7 @@ export const threadID = "th-1";
 export class FakeCodex {
   readonly servers: FakeServer[] = [];
   readonly received: Received[] = [];
-  readonly guards: { readonly opts: StartOptions; closed: boolean }[] = [];
+  readonly guards: { readonly opts: StartOptions; closed: boolean; deny: (d: Denied) => void }[] = [];
   turns = 0;
   #wake: (() => void)[] = [];
   readonly #handlers: Record<string, Handler> = {
@@ -69,12 +69,15 @@ export class FakeCodex {
 
   // openGuard は、フックを信頼済みにする引数が trust だけの守りを開く。
   readonly openGuard: OpenGuard = (opts) => {
-    const row = { opts, closed: false };
+    const row = { opts, closed: false, deny: (_: Denied): void => {} };
     this.guards.push(row);
     const guard: LaunchGuard = {
       args: ["guard"],
       profile: "tsumugi",
       trustArgs: () => ["trust"],
+      onDenied: (listener) => {
+        row.deny = listener;
+      },
       close: () => {
         row.closed = true;
         return Promise.resolve();
