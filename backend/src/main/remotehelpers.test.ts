@@ -163,6 +163,8 @@ export type PC = {
   readonly keyDir: string;
   readonly c: Composed;
   readonly transport: Transport;
+  // この PC のエージェントが使う偽の CLI(Claude と Codex で 1 つ)
+  readonly cli: sessiontest.Adapter;
   // 出した OS の通知と、それを押す口、窓を前に出した回数、画面に送ったものの名前
   readonly shown: NotificationOptions[];
   readonly click: (o: NotificationOptions) => void;
@@ -199,6 +201,7 @@ export async function boot(
   let fronted = 0;
   let changes = 0;
   const waiting: (() => void)[] = [];
+  const cli = new sessiontest.Adapter(new sessiontest.Watch());
   const host: Host = {
     notifications: {
       showNotification: (o) => {
@@ -239,10 +242,7 @@ export async function boot(
     ghqRoot: async () => {
       throw new Error("ghq: not found");
     },
-    clis: () => {
-      const cli = new sessiontest.Adapter(new sessiontest.Watch());
-      return { claude: cli, openai: cli };
-    },
+    clis: () => ({ claude: cli, openai: cli }),
     codexUnavailable: undefined,
     transport,
     checkVersion: async () => ({ warning: "" }),
@@ -260,6 +260,7 @@ export async function boot(
     keyDir,
     c,
     transport,
+    cli,
     shown,
     click: (o) => {
       for (const cb of clicks) cb({ id: o.id, data: o.data, actionIdentifier: "default" });

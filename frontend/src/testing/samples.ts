@@ -646,7 +646,6 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     failure: "入力が正しくありません: エージェントが送れる宛先は lead だけです",
     messageId: "",
     rewritable: false,
-    via: "",
     attachments: [],
   }),
   item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
@@ -695,7 +694,6 @@ export const sampleRewritableTimeline: ItemView[] = [
     outgoing: true,
     messageId: "m1",
     rewritable: true,
-    via: "",
   }),
   item({ at: "2026-12-27T10:01:00Z", role: "assistant", text: "足しました。", messageId: "a1" }),
   item({
@@ -705,7 +703,6 @@ export const sampleRewritableTimeline: ItemView[] = [
     outgoing: true,
     messageId: "m2",
     rewritable: true,
-    via: "",
   }),
   item({ at: "2026-12-27T10:03:00Z", role: "user", text: "テストも流して", outgoing: true }),
 ];
@@ -749,7 +746,6 @@ export const sampleCompactedTimeline: ItemView[] = [
     outgoing: true,
     messageId: "m2",
     rewritable: true,
-    via: "",
   }),
 ];
 
