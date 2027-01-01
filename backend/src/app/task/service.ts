@@ -86,10 +86,22 @@ export class Service {
 
   // chooseModel は id のエージェント(かリード)だけの選択を変えて保存し、TaskChanged を発行する。
   // モデルが対応しないエフォートは既定に戻す。動いていれば、次にメッセージを渡すときに効く(session.Manager)。
+  // 始まった会話の AI は変えられない(ConflictError)。確かめてから保存するまでに会話が始まらないよう、送信と重ねない。
   async chooseModel(id: agent.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
     const fitted = await this.fitChoice(choice, signal);
     const t = await this.deps.tasks.findByAgent(id, signal);
-    await this.deps.tasks.update(t.id, (cur) => cur.choose(id, fitted), signal);
+    const { talks, tasks } = this.deps;
+    const save = () =>
+      tasks.update(
+        t.id,
+        (cur) => {
+          agent.requireSameAI(cur.agent(id), talks.status(id), fitted);
+          return cur.choose(id, fitted);
+        },
+        signal,
+      );
+    // AI が同じなら、起動の途中でも待たせない
+    await (t.agent(id).choice.ai === fitted.ai ? save() : talks.exclusively(id, save));
     this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
   }
 
@@ -101,11 +113,10 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
-  // fitChoice は保存してよい選択にする。
-  // OpenAI を動かすアダプターがまだ無く、通すと OpenAI のモデル名で claude を起動してしまうので、ここで断る。
-  // Codex のアダプターを足すとき(docs/superpowers/specs/2027-01-02-codex-support-design.md の 7 節の手順 4)に外す。
+  // fitChoice は保存してよい選択にする。まだ動かせない AI と、オフの AI は ConflictError。
   private async fitChoice(choice: model.Choice, signal?: AbortSignal): Promise<model.Choice> {
-    if (choice.ai === "openai") throw new ConflictError("OpenAI はまだ使えません");
+    model.requireUsable(choice.ai);
+    (await this.deps.settings.load(signal)).ai.requireEnabled(choice.ai);
     return model.fit(choice, await this.deps.models.last(choice.ai, signal));
   }
 
@@ -165,15 +176,16 @@ export class Service {
     }
   }
 
-  // createTask はタスクを組んで保存し、TaskListChanged を発行する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
+  // createTask は設定の初期値を選んだタスクを組んで保存し、TaskListChanged を発行する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
   private async createTask(
     ws: workspace.Workspace,
     name: task.Name,
     cs: readonly task.Checkout[],
     signal?: AbortSignal,
   ): Promise<task.Task> {
-    const o = agent.newLead(this.deps.newAgentID(), task.dirFor(ws, name));
-    const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs);
+    const { ai } = await this.deps.settings.load(signal);
+    const o = agent.newLead(this.deps.newAgentID(), task.dirFor(ws, name)).withChoice(ai.lead);
+    const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs).chooseSpawn(ai.agent);
     await this.deps.tasks.save(t, signal);
     this.deps.publisher.publish({ type: "TaskListChanged" });
     return t;

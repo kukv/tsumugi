@@ -155,6 +155,8 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
         remoteSwitch: { start: () => {}, stop: () => {}, isOn: () => false },
         d: noDirs,
         importer: noImporter,
+        models: { last: async () => [] },
+        stopper: { stopAI: async () => {} },
       }),
     );
     const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")), []);

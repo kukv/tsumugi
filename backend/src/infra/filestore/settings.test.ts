@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { DomainError } from "../../domain/errors";
+import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { abs, jsonPaths, open, setup, tempDir } from "./helpers.test";
@@ -62,5 +64,52 @@ describe("TestSettingsIgnoresLegacyTerminalCommand", () => {
     expect(got.locations?.repoRoots).toEqual([fspathtest.abs("/src")]);
     expect(got.locations?.workspaceRoot).toEqual(fspathtest.abs("/w"));
     await repo.save(got);
+  });
+});
+
+describe("AI の設定", () => {
+  const def = settings.defaultAISettings;
+  const file = (dir: string) => path.join(dir, "state.json");
+  const choice = (ai: model.AI, id: string, effort: model.Effort) =>
+    new model.Choice({ ai, model: model.parseID(id), effort });
+
+  test("変えた設定を読み戻せる。初期値なら ai を書かない", async () => {
+    const dir = tempDir();
+    const ai = settings.newAISettings({
+      claude: { enabled: true, model: model.newID("sonnet"), effort: "low" },
+      openai: { enabled: true, model: undefined, effort: "" },
+      lead: choice("claude", "opus", "high"),
+      agent: choice("openai", "", ""),
+      preferred: "openai",
+      threshold: 50,
+    });
+    await open(abs(dir))
+      .settings()
+      .save(new settings.Settings({ locations: undefined, ai }));
+    expect((await open(abs(dir)).settings().load()).ai).toEqual(ai);
+    expect(JSON.parse(readFileSync(file(dir), "utf8")).settings.ai).toEqual({
+      claude: { enabled: true, model: "sonnet", effort: "low" },
+      openai: { enabled: true, model: "", effort: "" },
+      lead: { ai: "claude", model: "opus", effort: "high" },
+      agent: { ai: "openai", model: "", effort: "" },
+      preferred: "openai",
+      threshold: 50,
+    });
+    await open(abs(dir))
+      .settings()
+      .save(new settings.Settings({ locations: undefined }));
+    expect(Object.keys(JSON.parse(readFileSync(file(dir), "utf8")).settings)).toEqual(["repoRoots", "workspaceRoot"]);
+  });
+
+  test("無い項目は初期値と読む", async () => {
+    for (const [row, want] of [
+      ["{}", def],
+      [`{"threshold":50}`, settings.newAISettings({ ...def, threshold: 50 })],
+      [`{"openai":{"enabled":true}}`, settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } })],
+    ] as const) {
+      const dir = tempDir();
+      writeFileSync(file(dir), `{"version":2,"settings":{"ai":${row}}}`, { mode: 0o600 });
+      expect((await open(abs(dir)).settings().load()).ai).toEqual(want);
+    }
   });
 });

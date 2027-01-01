@@ -16,7 +16,7 @@ import { Service as RemoteService } from "../app/remote/service";
 import type { Transport } from "../app/remote/transport";
 import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
-import type { CommandStore, ModelStore } from "../app/session/repository";
+import type { CommandStore, ModelStore, SettingsReader } from "../app/session/repository";
 import { Service as SettingsService } from "../app/settings/service";
 import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
@@ -131,7 +131,7 @@ export type Composed = {
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所と鍵の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
 // → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
-// → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
+// → コマンドの一覧の取り直し(投げっぱなし。Claude がオフなら、版の確かめと一緒に省く) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
 export async function compose(
   host: Host,
@@ -196,6 +196,7 @@ export async function compose(
   const sessions = new Manager({
     cli: sys.cli,
     agents: store.tasks(),
+    settings: store.settings(),
     timeline: store.timeline(),
     outbox: store.outbox(),
     // remoteService は sessions を読むので後で作る。発行はエージェントが動いてからなので、呼ぶ時点ではもうある
@@ -271,6 +272,8 @@ export async function compose(
     remoteSwitch: remoteService,
     d: dirs,
     importer: workspaceService,
+    models: store.models(),
+    stopper: sessions,
   });
   // オフ(初期値)なら始めない。始めても、鍵は作らない(覚えた相手がいれば、待ち受けるかつなぎに行く)
   if (await settingsService.remoteEnabled()) remoteService.start();
@@ -280,6 +283,8 @@ export async function compose(
     git,
     dirs,
     stopper: sessions,
+    talks: sessions,
+    settings: store.settings(),
     launches,
     sender: sessions,
     specReviews: workspaceService,
@@ -312,9 +317,12 @@ export async function compose(
   await migrateSolo(warnings, taskService, orchestration);
   installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
   // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
-  const checked = checkClaude(sys, warnings);
+  const claude = await claudeEnabled(store.settings());
+  const checked = checkWarnings(sys, warnings, claude);
   // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
-  const refreshed = refreshCatalog(sys.cli, support, pluginDir, store.commands(), store.models());
+  const refreshed = claude
+    ? refreshCatalog(sys.cli, support, pluginDir, store.commands(), store.models())
+    : Promise.resolve();
 
   const service = new Service({
     workspaces: workspaceService,
@@ -446,10 +454,20 @@ function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspa
   }
 }
 
-// checkClaude は claude の版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
-async function checkClaude(sys: System, warnings: string[]): Promise<void> {
+// claudeEnabled は設定で Claude がオンかを返す。読めなければ、起動を止めずに、ログに残してオンとして扱う。
+async function claudeEnabled(r: SettingsReader): Promise<boolean> {
   try {
-    const { warning } = await sys.checkVersion(withTimeout(undefined, versionTimeoutMs));
+    return (await r.load()).ai.claude.enabled;
+  } catch (e) {
+    console.warn("AI の設定を読めないので、Claude をオンとして扱います", { err: errorText(e) });
+    return true;
+  }
+}
+
+// checkWarnings は claude がオンなら版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
+async function checkWarnings(sys: System, warnings: string[], claude: boolean): Promise<void> {
+  try {
+    const { warning } = claude ? await sys.checkVersion(withTimeout(undefined, versionTimeoutMs)) : { warning: "" };
     if (warning !== "") warnings.push(warning);
   } catch (e) {
     warnings.push(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${errorText(e)}`);

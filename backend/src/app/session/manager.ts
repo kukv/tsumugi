@@ -57,8 +57,11 @@ export class Manager {
   enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void> {
     return this.session(id).enqueue(ev, signal);
   }
-  appliedModel(id: agent.ID, signal?: AbortSignal): Promise<model.Applied | undefined> {
-    return this.session(id).appliedModel(signal);
+  exclusively<T>(id: agent.ID, fn: () => Promise<T>): Promise<T> {
+    return this.session(id).exclusively(fn);
+  }
+  appliedModel(id: agent.ID, choice: model.Choice, signal?: AbortSignal): Promise<model.Applied | undefined> {
+    return this.session(id).appliedModel(choice, signal);
   }
   commands(id: agent.ID, signal?: AbortSignal): Promise<readonly command.Command[]> {
     return this.session(id).commands(signal);
@@ -112,8 +115,15 @@ export class Manager {
     return this.host.models.list(ai, signal);
   }
 
+  // stopAI は ai で動いている会話を並行して全部止め、終わるまで待つ。起動の途中のものは、起動を待ってから止める。
+  async stopAI(ai: model.AI): Promise<void> {
+    await Promise.all([...this.sessions.values()].map((s) => s.stopAI(ai)));
+  }
+
   // planUsage はプランの使用率を返す。動いているプロセスに登録順に問い合わせる。本体は usage.ts。
-  planUsage(signal?: AbortSignal): Promise<usage.Plan | undefined> {
+  // Claude がオフなら、問い合わせも起動もせずに undefined。
+  async planUsage(signal?: AbortSignal): Promise<usage.Plan | undefined> {
+    if (!(await this.deps.settings.load(signal)).ai.claude.enabled) return undefined;
     // 待つ間に sessions が変わっても、始めたときの一覧で回す
     return this.usage.get([...this.sessions.values()], signal);
   }

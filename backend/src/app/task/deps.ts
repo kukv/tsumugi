@@ -4,6 +4,7 @@ import type * as attachment from "../../domain/attachment/attachment";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as model from "../../domain/model/model";
 import type * as repo from "../../domain/repo/repo";
+import type * as settings from "../../domain/settings/settings";
 import type * as task from "../../domain/task/task";
 import type * as workspace from "../../domain/workspace/workspace";
 import type { Publisher } from "../events";
@@ -26,6 +27,18 @@ export interface Stopper {
   // ロック(op)を取るので、空くのを待つ Promise を返す。失敗しない(reject しない)。
   // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
   reinstate(id: agent.ID): Promise<void>;
+}
+
+// Talks はエージェントの会話。実装は session.Manager。
+export interface Talks {
+  status(id: agent.ID): agent.Status;
+  // exclusively は、id の会話の起動と送信に重ならないように fn を流す。
+  exclusively<T>(id: agent.ID, fn: () => Promise<T>): Promise<T>;
+}
+
+// SettingsReader は今の設定を返す。実装は infra/filestore。
+export interface SettingsReader {
+  load(signal?: AbortSignal): Promise<settings.Settings>;
 }
 
 // Launches は、タスクの worktree で起動したアプリを止める。実装は launch.Service。
@@ -80,6 +93,8 @@ export type Deps = {
   readonly git: Git;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
+  readonly talks: Talks;
+  readonly settings: SettingsReader;
   readonly launches: Launches;
   readonly sender: Sender;
   readonly specReviews: SpecReviews;

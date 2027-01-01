@@ -19,6 +19,8 @@ export type Env = {
   git: tasktest.Git;
   dirs: tasktest.Dirs;
   stopper: tasktest.Stopper;
+  talks: tasktest.Talks;
+  settings: tasktest.Settings;
   launches: tasktest.Launches;
   sender: tasktest.Sender;
   timeline: tasktest.Timeline;
@@ -56,6 +58,8 @@ export function newEnv(): Env {
   const tasks = new tasktest.Repository();
   const git = new tasktest.Git({ dirs, defaultBranch: branch.newName("main") });
   const stopper = new tasktest.Stopper();
+  const talks = new tasktest.Talks();
+  const saved = new tasktest.Settings();
   const launches = new tasktest.Launches();
   const sender = new tasktest.Sender();
   const timeline = new tasktest.Timeline();
@@ -71,6 +75,8 @@ export function newEnv(): Env {
     git,
     dirs,
     stopper,
+    talks,
+    settings: saved,
     launches,
     sender,
     specReviews: new tasktest.SpecReviews([ws]),
@@ -91,6 +97,8 @@ export function newEnv(): Env {
     git,
     dirs,
     stopper,
+    talks,
+    settings: saved,
     launches,
     sender,
     timeline,

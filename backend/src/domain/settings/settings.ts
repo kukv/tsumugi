@@ -2,6 +2,9 @@
 import { ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { equalFold } from "../strings";
+import { type AISettings, defaultAISettings } from "./ai";
+
+export * from "./ai";
 
 // リポジトリとワークスペースの置き場所。
 export type Locations = {
@@ -27,13 +30,15 @@ export function newLocations(repoRoots: readonly fspath.Abs[], workspaceRoot: fs
   return { repoRoots: roots, workspaceRoot };
 }
 
-// 利用者の設定。
+// 利用者の設定。ai を省けば、何も変えていない設定。
 export class Settings {
   // undefined は「未設定」。
   readonly locations: Locations | undefined;
+  readonly ai: AISettings;
 
-  constructor(init: { readonly locations: Locations | undefined }) {
+  constructor(init: { readonly locations: Locations | undefined; readonly ai?: AISettings }) {
     this.locations = init.locations;
+    this.ai = init.ai ?? defaultAISettings;
   }
 
   // 置き場所が決まっていて、ワークスペースとタスクを作れるかを返す。

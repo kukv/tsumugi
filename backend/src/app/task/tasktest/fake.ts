@@ -5,6 +5,7 @@ import * as branch from "../../../domain/branch/branch";
 import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import type * as repo from "../../../domain/repo/repo";
+import * as settings from "../../../domain/settings/settings";
 import * as task from "../../../domain/task/task";
 import * as workspace from "../../../domain/workspace/workspace";
 import type {
@@ -15,7 +16,9 @@ import type {
   Sender as TaskSender,
   SpecReviews as TaskSpecReviews,
   ConfigRootRemover,
+  SettingsReader as TaskSettings,
   Stopper as TaskStopper,
+  Talks as TaskTalks,
   WorkspaceFinder,
 } from "../deps";
 import type { Git as TaskGit } from "../git";
@@ -391,6 +394,34 @@ export class Stopper implements TaskStopper {
 
   async reinstate(id: agent.ID): Promise<void> {
     this.reinstated.push(id);
+  }
+}
+
+// Talks は Talks のフェイク。status はどの会話も同じ。log には exclusively の始まりと終わりを残す。
+export class Talks implements TaskTalks {
+  current: agent.Status = "stopped";
+  readonly log: string[] = [];
+
+  status(): agent.Status {
+    return this.current;
+  }
+
+  async exclusively<T>(_id: agent.ID, fn: () => Promise<T>): Promise<T> {
+    this.log.push("start");
+    try {
+      return await fn();
+    } finally {
+      this.log.push("end");
+    }
+  }
+}
+
+// Settings は SettingsReader のフェイク。
+export class Settings implements TaskSettings {
+  ai: settings.AISettings = settings.defaultAISettings;
+
+  async load(): Promise<settings.Settings> {
+    return new settings.Settings({ locations: undefined, ai: this.ai });
   }
 }
 

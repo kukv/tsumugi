@@ -10,6 +10,7 @@ import type * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
 import type * as remote from "../domain/remote/remote";
 import * as repo from "../domain/repo/repo";
+import type * as settings from "../domain/settings/settings";
 import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
 import * as timeline from "../domain/timeline/timeline";
@@ -18,6 +19,8 @@ import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
   AgentView,
+  AISettingsView,
+  AIUseView,
   AnswerInput,
   AttachmentView,
   BlockerView,
@@ -65,6 +68,22 @@ function choiceView(c: model.Choice): ChoiceView {
   return { ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort };
 }
 
+export function aiSettingsView(s: settings.AISettings): AISettingsView {
+  const use = (u: settings.AIUse): AIUseView => ({
+    enabled: u.enabled,
+    model: u.model?.toString() ?? "",
+    effort: u.effort,
+  });
+  return {
+    claude: use(s.claude),
+    openai: use(s.openai),
+    lead: choiceView(s.lead),
+    agent: choiceView(s.agent),
+    preferred: s.preferred,
+    threshold: s.threshold,
+  };
+}
+
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a): AgentView => {
     // リードはリポとブランチを持たないので、空にする
@@ -80,6 +99,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       worktree: a.worktree.toString(),
       status: status(a.id),
       closed: isAgent && a.closed,
+      started: agent.isStarted(a, status(a.id)),
       choice: choiceView(a.choice),
     };
   });

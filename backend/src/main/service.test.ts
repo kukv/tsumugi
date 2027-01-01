@@ -143,6 +143,8 @@ describe("setRemote", () => {
       remoteSwitch: e.deps.remote,
       d: new EnsureDirs(),
       importer: e.deps.workspaces,
+      models: { last: async () => [] },
+      stopper: e.deps.sessions,
     });
     const s = new Service({ ...e.deps, settings: st });
     await s.setRemote(true);
@@ -430,9 +432,24 @@ describe("TestServiceSettings", () => {
         remoteSwitch: deps.remote,
         d: new EnsureDirs(),
         importer: deps.workspaces,
+        models: { last: async () => [] },
+        stopper: deps.sessions,
       }),
     });
-    expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false, remote: false });
+    expect(await s.settings()).toEqual({
+      repoRoots: [],
+      workspaceRoot: "",
+      ready: false,
+      remote: false,
+      ai: {
+        claude: { enabled: true, model: "", effort: "" },
+        openai: { enabled: false, model: "", effort: "" },
+        lead: { ai: "claude", model: "", effort: "" },
+        agent: { ai: "claude", model: "", effort: "" },
+        preferred: "claude",
+        threshold: 80,
+      },
+    });
   });
 });
 
