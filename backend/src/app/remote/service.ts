@@ -1,8 +1,8 @@
-// 別の PC の tsumugi とつなぐ。接続コード、許可を待つ要求、相手の一覧、つなぎ直し、オンとオフを持つ。
+// 別の PC の tsumugi とつなぐ。接続コード、許可を待つ要求、相手の一覧、つなぎ直し、鍵の再作成、オンとオフを持つ。
 // 鍵と覚えた相手は keeper.ts が持つ。ログに、鍵、合言葉、コード、名前、アドレス、指紋を出さない。
 //
 // 状態は同期の区間で変える。
-// 待ちから戻ったら世代を見て、止められていれば、開いたものを閉じて投げる。
+// 待ちから戻ったら世代を見て、終わっていれば(オフか鍵の再作成)、開いたものを閉じて、終わった理由を投げる。
 import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Event, Publisher } from "../events";
@@ -20,6 +20,9 @@ import type { Conn, Identity, Transport } from "./transport";
 const dialMs = 10_000;
 
 const off = () => new ConflictError("リモート接続がオフです");
+const renewed = () => new ConflictError("鍵を再作成したので、中断しました");
+const renewFailed = "鍵を再作成できませんでした。もう一度試してください";
+const noKey = "この PC の鍵はまだありません";
 const unreachable = () =>
   new ConflictError("相手の PC に届きません。アドレスと、相手の PC の接続コードがまだ有効かを確かめてください");
 const mismatched = () => new ConflictError("接続コードを作成した PC と違います。アドレスを確かめてください");
@@ -34,7 +37,7 @@ const notSavedOnConnect = "相手を保存できなかったので、切断し�
 const rejectedHere = () => new ConflictError("この相手の許可を断ったので、つなぎません");
 const notRemoved = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
 const moved =
-  "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは「アドレスを変更」で直してください";
+  "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは「アドレスを変更」で直してください。相手が鍵を再作成したときは、取り消してから新しい接続コードでつないでください";
 const notChangeable = () => new ConflictError("この相手のアドレスは変更できません");
 const addressNotSaved = "アドレスを保存できませんでした。もう一度試してください";
 
@@ -77,6 +80,8 @@ export type Status = {
   readonly blocked: string | undefined;
   // 覚えた相手を待ち受けられない理由
   readonly listenError: string | undefined;
+  // 鍵を再作成できる(鍵があるか、記録を読めない)
+  readonly canRenewKey: boolean;
 };
 
 const idle: Status = {
@@ -87,7 +92,11 @@ const idle: Status = {
   waitingNumber: undefined,
   blocked: undefined,
   listenError: undefined,
+  canRenewKey: false,
 };
+
+// オンからオフか鍵の再作成まで。cut は終わった理由で、続いている間は無い
+type Generation = { cut?: () => ConflictError };
 
 // 出しているコードと、その期限のタイマー。
 type Offering = {
@@ -137,8 +146,10 @@ export class Service implements RemoteSwitch {
   private on = false;
   // close のあとは、start しても動かさない
   private closed = false;
-  // stop のたびに進める
-  private generation = 0;
+  // stop と鍵の再作成のたびに取り替える
+  private generation: Generation = {};
+  // 走っている鍵の再作成。stop で忘れる(オンにし直したあとの呼び出しは、前の結果を待たない)
+  private renewal: Promise<void> | undefined;
   // 錠を取って読み込む仕事。reject しない
   private loading: Promise<void> = Promise.resolve();
   private blocked: string | undefined;
@@ -199,7 +210,20 @@ export class Service implements RemoteSwitch {
   // 待ち受け、接続、タイマー、コード、つなぎ直しをこの場で全部捨てる。錠は、保存が終わってから外す。
   stop(): void {
     this.on = false;
-    this.generation++;
+    this.renewal = undefined;
+    this.drop(
+      off,
+      () => this.keeper.close(),
+      (link) => link.close(off()),
+    );
+  }
+
+  // stop と鍵の再作成で共有する。世代を終え、途中のものと接続を全部捨てる。錠はここでは外さない。
+  // release は持っている記録を手放す。つなぎかけや接続を閉じると maintain が呼ばれるので、それより先に呼ぶ。
+  private drop<T>(cut: () => ConflictError, release: () => T, end: (link: Link) => void): T {
+    this.generation.cut = cut;
+    this.generation = {};
+    const released = release();
     this.blocked = undefined;
     this.listenError = undefined;
     this.cancelLockRetry?.();
@@ -212,12 +236,12 @@ export class Service implements RemoteSwitch {
     this.problems.clear();
     this.reading.clear();
     this.connected.clear();
-    this.keeper.close();
     this.dropOffer();
     this.closeUnneededListener();
     for (const cancel of this.dials) cancel();
-    for (const link of this.links.keys()) link.close(off());
+    for (const link of this.links.keys()) end(link);
     this.changed();
+    return released;
   }
 
   // アプリを終えるときの stop。
@@ -263,7 +287,52 @@ export class Service implements RemoteSwitch {
           : remote.confirmationNumber(this.d.transport.fingerprint(identity)),
       blocked: this.blocked,
       listenError: this.listenError,
+      canRenewKey: this.canRenewKey,
     };
+  }
+
+  private get canRenewKey(): boolean {
+    return this.keeper.identity !== undefined || this.blocked === unreadable;
+  }
+
+  // この PC の鍵と覚えた相手を消して、空から始める。新しい鍵は、次に接続コードを作るか入れるときにできる。
+  // 走っている間の呼び出しは、同じ結果を待つ。
+  // 消せなかった失敗は ConflictError に包む。素通しすると internal になり、もう一度試せばよいことが画面に出ない。
+  renewKey(): Promise<void> {
+    if (this.renewal !== undefined) return this.renewal;
+    const renewal = this.renew(this.generation).finally(() => {
+      if (this.renewal === renewal) this.renewal = undefined;
+    });
+    this.renewal = renewal;
+    return renewal;
+  }
+
+  private async renew(generation: Generation): Promise<void> {
+    if (!this.on) throw off();
+    await this.loading;
+    this.check(generation);
+    if (!this.canRenewKey) throw new ConflictError(this.blocked ?? noKey);
+    // ここから loading に入れるまで await を挟まない
+    const reset = this.drop(
+      renewed,
+      () => this.keeper.reset(),
+      (link) => link.revoke(renewed()),
+    );
+    const next = this.generation;
+    let cleared = false;
+    this.loading = reset
+      .then(
+        (result) => {
+          cleared = result === "cleared";
+        },
+        (e: unknown) => console.warn("リモート接続の鍵と相手の記録を消せません", { err: errorText(e) }),
+      )
+      // オフになっていたら読まない(オフなのに錠を取ってしまう)。消せなくても、残ったものを読み直す
+      .then(() => (next === this.generation ? this.load(next) : undefined));
+    await this.loading;
+    if (cleared) return;
+    // 途中でオフになっていても、世代は見ない。オフの文で終わると、鍵と記録が残ったことが分からない
+    throw new ConflictError(this.blocked === usedByOther ? usedByOther : renewFailed);
   }
 
   // つながっている相手のタスクの一覧を頼む。
@@ -380,7 +449,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 保存できてから hello を返す。
-  private async accepted(pending: Pending, generation: number): Promise<void> {
+  private async accepted(pending: Pending, generation: Generation): Promise<void> {
     const request = pending.request;
     if (request === undefined) throw gone();
     const fingerprint = pending.fingerprint;
@@ -486,7 +555,7 @@ export class Service implements RemoteSwitch {
       this.dropOffer();
       // 前のコードでつなぎに来た相手も閉じる(待てる要求は 1 つ)
       this.pending?.link.close();
-      await this.listen(generation, identity, () => {
+      const opened = () => {
         const code = remote.newCode(this.d.transport.fingerprint(identity), this.d.random(16));
         const expiresAt = new Date(this.d.now().getTime() + remote.codeLifetimeMs);
         this.offering = {
@@ -494,7 +563,9 @@ export class Service implements RemoteSwitch {
           cancelExpiry: this.d.after(remote.codeLifetimeMs, () => this.dropOffer()),
         };
         this.changed();
-      });
+      };
+      // 鍵ができて待ち受けに失敗しても、再作成できるようになったことは知らせる
+      await this.listen(generation, identity, opened).finally(() => this.changed());
     });
   }
 
@@ -503,6 +574,8 @@ export class Service implements RemoteSwitch {
     const before = this.distrusts.get(code.fingerprint);
     const generation = await this.ready();
     const identity = await this.identity(generation);
+    // 鍵ができると、再作成できるようになる
+    this.changed();
     const fingerprint = code.fingerprint;
     if (fingerprint === this.d.transport.fingerprint(identity)) {
       throw new ValidationError("この PC で作成した接続コードです。相手の PC で入力してください");
@@ -522,7 +595,7 @@ export class Service implements RemoteSwitch {
 
   // before は、connect を始めたときの、相手を断るか取り消した印
   private async pair(
-    generation: number,
+    generation: Generation,
     identity: Identity,
     to: remote.Address,
     code: remote.Code,
@@ -530,10 +603,8 @@ export class Service implements RemoteSwitch {
   ): Promise<void> {
     const conn = await this.dial(generation, identity, to, new AbortController());
     // dial が返ってからここまでに止められると、この接続は stop が閉じられないので、open と同じ同期の区間で確かめる
-    if (generation !== this.generation) {
-      conn.close();
-      throw off();
-    }
+    if (generation !== this.generation) conn.close();
+    this.check(generation);
     const fingerprint = code.fingerprint;
     if (conn.peer !== fingerprint) {
       conn.close();
@@ -573,7 +644,7 @@ export class Service implements RemoteSwitch {
 
   // コードを入れた側で hello を受けた。覚えてから、接続中にする。
   private async paired(
-    generation: number,
+    generation: Generation,
     link: Link,
     peer: {
       readonly fingerprint: remote.Fingerprint;
@@ -607,7 +678,7 @@ export class Service implements RemoteSwitch {
   }
 
   private async dial(
-    generation: number,
+    generation: Generation,
     identity: Identity,
     to: remote.Address,
     abort: AbortController,
@@ -636,7 +707,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 出した側が受けた接続。
-  private accept(generation: number, identity: Identity, conn: Conn): void {
+  private accept(generation: Generation, identity: Identity, conn: Conn): void {
     const fingerprint = conn.peer;
     if (generation !== this.generation || fingerprint === undefined) {
       conn.close();
@@ -746,7 +817,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 覚えている相手が新しいコードで来た。許可は聞かず、覚え直してからつなぐ。
-  private async welcome(pending: Pending, name: string, generation: number): Promise<void> {
+  private async welcome(pending: Pending, name: string, generation: Generation): Promise<void> {
     const fingerprint = pending.fingerprint;
     const before = this.distrusts.get(fingerprint);
     try {
@@ -792,7 +863,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 錠を取って読み込み、覚えた相手を待ち受け、つなぎに行く。reject しない。
-  private async load(generation: number): Promise<void> {
+  private async load(generation: Generation): Promise<void> {
     let got: "open" | "busy";
     try {
       got = await this.keeper.open();
@@ -942,7 +1013,7 @@ export class Service implements RemoteSwitch {
 
   // 開いていなければ開く。opened は、開いたのと同じ同期の区間で呼ぶ(間に入ると、要らない待ち受けとして閉じられる)。
   // listening の中で呼ぶ。
-  private async listen(generation: number, identity: Identity, opened: () => void): Promise<void> {
+  private async listen(generation: Generation, identity: Identity, opened: () => void): Promise<void> {
     if (this.listener === undefined) {
       const listener = await this.d.transport
         .listen(identity, (conn) => this.accept(generation, identity, conn))
@@ -950,10 +1021,8 @@ export class Service implements RemoteSwitch {
           this.check(generation);
           throw e;
         });
-      if (generation !== this.generation) {
-        listener.close();
-        throw off();
-      }
+      if (generation !== this.generation) listener.close();
+      this.check(generation);
       this.listener = listener;
     }
     this.listenError = undefined;
@@ -988,7 +1057,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 読み込みを待ち、使えるならいまの世代を返す。
-  private async ready(): Promise<number> {
+  private async ready(): Promise<Generation> {
     if (!this.on) throw off();
     const generation = this.generation;
     await this.loading;
@@ -997,13 +1066,16 @@ export class Service implements RemoteSwitch {
     return generation;
   }
 
-  private check(generation: number): void {
-    if (generation !== this.generation) throw off();
+  // 終わった世代なら、終わった理由を投げる
+  private check(generation: Generation): void {
+    if (generation.cut !== undefined) throw generation.cut();
   }
 
   // この PC の鍵。無ければ作り、保存できてから返す。
-  private async identity(generation: number): Promise<Identity> {
+  private async identity(generation: Generation): Promise<Identity> {
     let identity: Identity;
+    // 同じ読み込みを待つ間に再作成が始まると、下の呼び出しは消したあとの置き場所に鍵を作る
+    this.check(generation);
     try {
       identity = await this.keeper.ensureIdentity(() => this.d.transport.createIdentity());
     } catch (e) {

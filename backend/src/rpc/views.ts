@@ -361,6 +361,7 @@ export type RemoteAgentView = {
 // 待っていなければ null。number は確認番号で、許可する前に両方の画面で見比べる。
 // canListTasks は相手のタスクの一覧を、canReadTimeline は相手の会話を頼めるか。
 // address はつなぎに行くアドレスで、この PC がコードを入れた相手だけにある(ほかは null)。
+// canRenewKey はこの PC の鍵を作り直せるか。
 export type RemoteView = {
   code: string;
   addresses: { name: string; address: string }[];
@@ -378,4 +379,5 @@ export type RemoteView = {
   waitingNumber: string | null;
   blocked: string | null;
   listenError: string | null;
+  canRenewKey: boolean;
 };

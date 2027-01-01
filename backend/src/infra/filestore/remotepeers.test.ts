@@ -407,12 +407,13 @@ const stored = () => ({
 });
 const toStored = { fingerprint: fpA, name: "windows-pc", side: "host" };
 
-// 4 つの操作。
+// 5 つの操作。
 const operations = (r: ReturnType<typeof repo>) => [
   () => r.load(),
   () => r.saveIdentity(other),
   () => r.savePeer(joiner),
   () => r.removePeer(fpA),
+  () => r.clear(),
 ];
 
 async function allRefuse(r: ReturnType<typeof repo>, message: string) {
@@ -605,4 +606,53 @@ test("番号 1 の peers.json を読んで書き戻しても、中身が同じ",
   expect(peers).toHaveLength(2);
   for (const p of peers) await repo(dir).savePeer(p);
   expect(readFileSync(path.join(dir, "peers.json"), "utf8")).toBe(sample);
+});
+
+describe("鍵と相手を消す", () => {
+  const good = { "identity.json": identityJSON(), "peers.json": peersJSON(toStored) };
+  const cases: [string, Record<string, string>][] = [
+    ["正常", good],
+    ["鍵だけ", { "identity.json": identityJSON() }],
+    ["相手だけ", { "peers.json": peersJSON(toStored) }],
+    ["壊れた JSON", { "identity.json": "{", "peers.json": "{" }],
+    ["知らない番号", { "identity.json": '{"version":2}', "peers.json": '{"version":2}' }],
+    ["鍵と証明書の組違い", { ...good, "identity.json": identityJSON({ key: own.key, cert: other.cert }) }],
+    ["書きかけが残っている", stored()],
+  ];
+
+  test.each(cases)("%s: 消えて、空を読み、新しい鍵を保存できる", async (_, files) => {
+    const dir = write({ ...files, "lock.db": "" });
+    const r = repo(dir);
+    await r.clear();
+    expect(readdirSync(dir)).toEqual(["lock.db"]);
+    expect(await r.load()).toEqual({ identity: undefined, peers: [] });
+    await r.saveIdentity(other);
+    expect(await r.load()).toEqual({ identity: other, peers: [] });
+  });
+
+  test("何も無ければ何もせず、フォルダを作らない", async () => {
+    const dir = remoteDir();
+    await repo(dir).clear();
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  // ファイルの位置にフォルダを置くと、消せない
+  test("peers.json を消せなければ identity.json を残し、文にパスと中身を入れない", async () => {
+    const dir = write({ "identity.json": identityJSON() });
+    mkdirSync(path.join(dir, "peers.json"));
+    const err = await failure(repo(dir).clear());
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(DomainError);
+    const { message, cause } = err as Error;
+    expect(message).toBe(`peers.json を消せません: ${String((cause as NodeJS.ErrnoException).code)}`);
+    for (const needle of [dir, own.key]) expect(message).not.toContain(needle);
+    expect(existsSync(path.join(dir, "identity.json"))).toBe(true);
+  });
+
+  test("identity.json.tmp を消せなければ、peers.json と identity.json を残す", async () => {
+    const dir = write(good);
+    mkdirSync(path.join(dir, "identity.json.tmp"));
+    await expect(repo(dir).clear()).rejects.toThrow("identity.json.tmp を消せません");
+    expect(readdirSync(dir).toSorted()).toEqual(["identity.json", "identity.json.tmp", "peers.json"]);
+  });
 });

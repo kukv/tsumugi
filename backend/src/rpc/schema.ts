@@ -103,6 +103,7 @@ export type TsumugiRPC = {
       rejectRemote: Request<{ id: string }, void>;
       revokeRemote: Request<{ id: string }, void>;
       changeRemoteAddress: Request<{ id: string; address: string }, void>;
+      renewRemoteKey: Request<undefined, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       remoteTimeline: Request<{ peerId: string; agentId: string }, RemoteTimelineView>;
       checkLocation: Request<{ path: string }, LocationView>;

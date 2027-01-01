@@ -168,6 +168,8 @@ export interface Api {
   revokeRemote(id: string): Promise<void>;
   // この PC がコードを入れた相手のアドレスだけを直す。id は RemoteView.peers の id
   changeRemoteAddress(id: string, address: string): Promise<void>;
+  // この PC の鍵と覚えた相手を消す。新しい鍵は、次に接続コードを作るか入れるときにできる
+  renewRemoteKey(): Promise<void>;
   // つながっている相手のタスクの一覧。peerId は RemoteView.peers の id で、返る id は相手の PC のもの
   remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
   // つながっている相手の会話。agentId は remoteTasks が返した相手の PC のエージェントの ID
