@@ -1,5 +1,5 @@
 import { ListPlus } from "lucide-react";
-import { memo, type ReactNode, useRef } from "react";
+import { memo, type ReactNode, useRef, useState } from "react";
 import {
   errorMessage,
   type ItemView,
@@ -17,13 +17,13 @@ import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { AttachmentList } from "../conversation/AttachmentList";
 import { clock, Divider, Inset } from "../conversation/itemParts";
-import { Markdown } from "../conversation/Markdown";
 import { PermissionSummary, permissionStatusLabels } from "../conversation/PermissionCard";
 import { Answers, questionStatusLabels } from "../conversation/QuestionCard";
 import { Scroller } from "../conversation/Scroller";
 import { WorkGroup } from "../conversation/WorkGroup";
 import { appSender, appToUserSender, displayName, isLeadName, leadLabel } from "../workspace/agentStatus";
 import { ItemBoundary } from "./ItemBoundary";
+import { FormatterContext, newFormatter, RemoteMarkdown } from "./RemoteMarkdown";
 import { useRemoteTimeline } from "./useRemoteTimeline";
 
 // つないだ相手の会話。表示だけで、相手の PC への操作は無い。
@@ -144,6 +144,7 @@ const Conversation = memo(function Conversation({
   agents: RemoteAgentView[];
 }) {
   const timeline = useRemoteTimeline(peer.id, agent.id);
+  const [formatter] = useState(newFormatter);
   // 通知から開くことは無いので、置き先は無い
   const focusTarget = useRef<HTMLDivElement>(null);
   if (timeline.isPending) {
@@ -167,28 +168,33 @@ const Conversation = memo(function Conversation({
   }
   const { omitted, items } = timeline.data;
   if (omitted === 0 && items.length === 0) return <Centered>まだやり取りはありません</Centered>;
+  formatter.keep(new Set(items.flatMap((item) => [item.text, ...item.tools.map((t) => t.text)])));
+  // 上限を超えたときに、新しい文ほど整って出るよう、新しいほうから先に整える
+  for (const item of [...items].reverse()) if (isFormatted(item)) formatter.format(item.text);
   return (
-    <Scroller
-      items={items}
-      // 古い項目が省かれて件数が変わらなくても、新しい項目が来たら下へ送る
-      count={omitted + items.length}
-      fetching={timeline.isFetching}
-      editorOpen={false}
-      focusTarget={focusTarget}
-      focusable
-    >
-      {omitted > 0 && (
-        <p className="m-0 text-center text-xs text-ink-sub">
-          これより前の {omitted} 項目は相手の PC で確かめてください
-        </p>
-      )}
-      {items.map((item, i) => (
-        // 省いた分を足すと、古い項目が省かれても同じ行が同じ key になる
-        <ItemBoundary key={omitted + i} source={item} fallback={<Unsupported />}>
-          <RemoteItem peer={peer} agent={agent} agents={agents} item={item} />
-        </ItemBoundary>
-      ))}
-    </Scroller>
+    <FormatterContext.Provider value={formatter}>
+      <Scroller
+        items={items}
+        // 古い項目が省かれて件数が変わらなくても、新しい項目が来たら下へ送る
+        count={omitted + items.length}
+        fetching={timeline.isFetching}
+        editorOpen={false}
+        focusTarget={focusTarget}
+        focusable
+      >
+        {omitted > 0 && (
+          <p className="m-0 text-center text-xs text-ink-sub">
+            これより前の {omitted} 項目は相手の PC で確かめてください
+          </p>
+        )}
+        {items.map((item, i) => (
+          // 省いた分を足すと、古い項目が省かれても同じ行が同じ key になる
+          <ItemBoundary key={omitted + i} source={item} fallback={<Unsupported />}>
+            <RemoteItem peer={peer} agent={agent} agents={agents} item={item} />
+          </ItemBoundary>
+        ))}
+      </Scroller>
+    </FormatterContext.Provider>
   );
 });
 
@@ -223,7 +229,7 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
         <Inset>
           <WorkGroup
             tools={item.tools.map((t) => (t.peer === "" ? t : { ...t, peer: displayName(t.peer, agents) }))}
-            diagrams={false}
+            Body={RemoteMarkdown}
           />
         </Inset>
       );
@@ -265,6 +271,11 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
 
 const waitingOnPeer = "相手の PC で対応待ち";
 
+// 本文を整えて出す項目か。相手の PC の人の発言と、利用者への知らせは、書いたまま出す
+function isFormatted(item: ItemView): boolean {
+  return item.kind === "message" && item.from !== appToUserSender && !(item.role === "user" && item.from === "");
+}
+
 function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
   // 相手の PC のアプリからの知らせ。この PC のアプリの案内に見えないようにする
   if (item.from === appSender || item.from === appToUserSender) {
@@ -272,7 +283,7 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
       <Inset>
         <Banner tone="info">
           <p className="mb-1 font-semibold">相手の PC の tsumugi からの通知</p>
-          {item.from === appSender ? <Markdown source={item.text} diagrams={false} /> : item.text}
+          {isFormatted(item) ? <RemoteMarkdown source={item.text} /> : item.text}
         </Banner>
       </Inset>
     );
@@ -291,7 +302,7 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
       time={clock(item.at)}
       failure={item.failure || undefined}
     >
-      {fromUser && item.from === "" ? item.text : <Markdown source={item.text} diagrams={false} />}
+      {isFormatted(item) ? <RemoteMarkdown source={item.text} /> : item.text}
       {item.attachments.length > 0 && (
         <div className={cx(item.text !== "" && "mt-2")}>
           {/* ID は届かないので、key は並びの番号。agentId を渡さず、中身は取りに行かない */}

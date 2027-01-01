@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type JSX, useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
   type Api,
@@ -21,9 +22,9 @@ import { drawDiagram } from "../conversation/diagram";
 import { Markdown } from "../conversation/Markdown";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
 
-// 図を描いたかと、本文を描いた回数を見る(中身はそのまま)
+// 図を描いたかと、本文を整えた回数を見る(中身はそのまま)
 vi.mock("../conversation/diagram", { spy: true });
-vi.mock("../conversation/Markdown", { spy: true });
+vi.mock("react-markdown", { spy: true });
 
 type Peer = RemoteView["peers"][number];
 const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true };
@@ -48,7 +49,9 @@ function setup(overrides: Partial<Api> = {}, initial: Partial<Props> = {}) {
   let update: (p: Partial<Props>) => void = () => {};
   function Screen() {
     const [props, setProps] = useState<Props>({ peer, task: sampleRemoteTask, agent: lead, ...initial });
-    update = (p) => setProps((cur) => ({ ...cur, ...p }));
+    useEffect(() => {
+      update = (p) => setProps((cur) => ({ ...cur, ...p }));
+    }, []);
     useAgentEvents(() => {});
     return <RemoteConversation {...props} peerName="WIN-PC" onLeave={onLeave} />;
   }
@@ -63,6 +66,34 @@ function deferredTimeline() {
   const resolves: ((v: RemoteTimelineView) => void)[] = [];
   const remoteTimeline = vi.fn<Api["remoteTimeline"]>(() => new Promise((resolve) => resolves.push(resolve)));
   return { remoteTimeline, resolves };
+}
+
+// 本文を整える代わりに f を呼ぶ
+function formatWith(f: (source: string) => JSX.Element) {
+  const original = vi.mocked(ReactMarkdown).getMockImplementation();
+  vi.mocked(ReactMarkdown).mockImplementation((props) => f(props.children ?? ""));
+  onTestFinished(
+    () =>
+      void (original ? vi.mocked(ReactMarkdown).mockImplementation(original) : vi.mocked(ReactMarkdown).mockReset()),
+  );
+}
+const formatted = (source: string) => <b data-testid="formatted">{source}</b>;
+const shown = () => screen.queryAllByTestId("formatted").map((e) => e.textContent);
+
+// 整えるたびに cost(文)だけ進む時計にする。実際の速さに頼らない
+function costing(cost: (source: string) => number) {
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  onTestFinished(() => clock.mockRestore());
+  formatWith((source) => {
+    now += cost(source);
+    return formatted(source);
+  });
+}
+
+const broken = "HIMITSU";
+function Broken(): never {
+  throw new Error("描けない");
 }
 
 const changed = (peerId = peer.id, agentId = lead.id): AgentEvent => ({ type: "remoteTimeline", peerId, agentId });
@@ -328,6 +359,42 @@ test("別のエージェントを開くと、開いた作業を引き継がな�
   expect(article("API → API")).toBeTruthy();
 });
 
+test("描けない項目だけを「この版では表示できません」にして、ほかは出す", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  formatWith((source) => (source === broken ? <Broken /> : formatted(source)));
+  let view = only(text("前の文"), { ...message, role: "assistant", text: broken }, text("後の文"));
+  const { emit } = setup({ remoteTimeline: async () => view });
+
+  await screen.findByText("この版では表示できません");
+  expect(screen.getByText("前の文")).toBeTruthy();
+  expect(screen.getByText("後の文")).toBeTruthy();
+  expect(screen.getByText("WIN-PC の会話です。表示だけできます")).toBeTruthy();
+  expect(errors.mock.calls.flat().map(String).join("\n")).not.toContain(broken);
+
+  // 同じ場所に描ける中身が届けば、また出す
+  view = only(text("前の文"), text("直った文"), text("後の文"));
+  emit(changed());
+  expect(await screen.findByText("直った文")).toBeTruthy();
+  expect(screen.queryByText("この版では表示できません")).toBeNull();
+});
+
+test("作業の中の本文が描けなくても、その項目だけを差し替える", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  formatWith((source) => (source === broken ? <Broken /> : formatted(source)));
+  const user = userEvent.setup();
+  const work = sampleRemoteTimeline.find((i) => i.kind === "work")!;
+  const tools = [{ ...work.tools[1], text: broken }];
+  setup({ remoteTimeline: async () => only({ ...work, tools }, text("後の文")) });
+
+  await user.click(await screen.findByRole("button", { name: /作業 1 件/ }));
+  await user.click(screen.getByRole("button", { name: /^API / }));
+
+  expect(await screen.findByText("この版では表示できません")).toBeTruthy();
+  expect(screen.getByText("後の文")).toBeTruthy();
+});
+
 const mermaid = "```mermaid\nflowchart LR\n  A --> B\n```";
 
 test("相手の会話では図を描かず、コードのまま出す", async () => {
@@ -361,11 +428,97 @@ test("手元の本文は、今までどおり図を描く", async () => {
 test("描き直されても、相手とエージェントと会話が変わらなければ、項目を描き直さない", async () => {
   const { set } = setup({ remoteTimeline: async () => only({ ...message, role: "assistant", text: "本文" }) });
   await screen.findByText("本文");
-  const rendered = vi.mocked(Markdown).mock.calls.length;
+  const rendered = vi.mocked(ReactMarkdown).mock.calls.length;
 
   set({});
 
-  expect(vi.mocked(Markdown).mock.calls.length).toBe(rendered);
+  expect(vi.mocked(ReactMarkdown).mock.calls.length).toBe(rendered);
+});
+
+const said = (t: string): ItemView => ({ ...message, role: "assistant", text: t });
+const sources = () => vi.mocked(ReactMarkdown).mock.calls.map(([p]) => p.children);
+
+test("整えるのに時間がかかりすぎたら、残りの古い文は書いたまま全文を出し、あとから変えない", async () => {
+  costing((source) => (source.startsWith("遅い") ? 1_500 : 1));
+  const old = "**古い**\n文";
+  let view: RemoteTimelineView = { omitted: 0, items: [old, "遅い 1", "遅い 2", "新しい"].map(said) };
+  const { emit } = setup({ remoteTimeline: async () => structuredClone(view) });
+  await screen.findByText("新しい");
+
+  // 新しい文から整える。2 つ目の遅い文で上限を超える
+  expect(shown()).toEqual(["遅い 1", "遅い 2", "新しい"]);
+  const raw = screen.getByText((_, e) => e?.textContent === old && e.tagName === "P");
+  expect(raw.className).toContain("whitespace-pre-wrap");
+
+  // 取り直しで並びがずれても、整えた文はそのままで、あとの文は書いたまま出す
+  vi.mocked(ReactMarkdown).mockClear();
+  view = { omitted: 1, items: ["遅い 1", "遅い 2", "新しい", "次の文"].map(said) };
+  emit(changed());
+  await screen.findByText("次の文");
+  expect(shown()).toEqual(["遅い 1", "遅い 2", "新しい"]);
+  expect(ReactMarkdown).not.toHaveBeenCalled();
+});
+
+test("時間がかかりすぎたあとは、作業の中の本文も書いたまま出す", async () => {
+  const user = userEvent.setup();
+  costing(() => 2_500);
+  const work = sampleRemoteTimeline.find((i) => i.kind === "work")!;
+  const tools = [{ ...work.tools[1], text: "作業の本文" }];
+  setup({ remoteTimeline: async () => only({ ...work, tools }, said("遅い文")) });
+  await user.click(await screen.findByRole("button", { name: /作業 1 件/ }));
+  await user.click(screen.getByRole("button", { name: /^API / }));
+
+  expect(shown()).toEqual(["遅い文"]);
+  expect(screen.getByText("作業の本文", { selector: "p" })).toBeTruthy();
+});
+
+test("取り直しでは、新しい文だけを整える。古い項目が省かれて並びがずれても同じ", async () => {
+  formatWith(formatted);
+  let view: RemoteTimelineView = { omitted: 0, items: ["文 1", "文 2"].map(said) };
+  const { emit } = setup({ remoteTimeline: async () => structuredClone(view) });
+  await screen.findByText("文 2");
+  expect(sources()).toEqual(["文 2", "文 1"]);
+  vi.mocked(ReactMarkdown).mockClear();
+
+  view = { omitted: 1, items: ["文 2", "文 3"].map(said) };
+  emit(changed());
+  await screen.findByText("文 3");
+  expect(sources()).toEqual(["文 3"]);
+});
+
+test("ふつうの速さで整う長い報告は、会話が長く続いても整えて出す", async () => {
+  // 計測した 1 字 0.002 ms の倍の遅さ。上限いっぱいの 2 万字を 10 通ずつ、100 回取り直す
+  costing((source) => 0.5 + source.length * 0.004);
+  const page = (n: number) => Array.from({ length: 10 }, (_, i) => said(`${n}-${i} ${"報告".repeat(9_990)}`));
+  let view: RemoteTimelineView = { omitted: 0, items: page(0) };
+  const { emit } = setup({ remoteTimeline: async () => view });
+  await waitFor(() => expect(shown()).toHaveLength(10));
+  for (let n = 1; n <= 100; n++) {
+    view = { omitted: n * 10, items: page(n) };
+    emit(changed());
+    await waitFor(() => expect(shown()[0]).toContain(`${n}-0 `));
+  }
+  expect(shown()).toHaveLength(10);
+});
+
+test("表、箇条書き、コードのある長い報告は、Markdown で出す", async () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  onTestFinished(() => clock.mockRestore());
+  const section = "## 結果\n\n- **直した**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst a = 1;\n```\n\n";
+  const { container } = setup({ remoteTimeline: async () => only(said(section.repeat(200))) });
+  await screen.findAllByRole("table");
+
+  for (const tag of ["h2", "li strong", "table", "pre code"]) expect(container.querySelectorAll(tag)).toHaveLength(200);
+});
+
+test("整えられない文は、書いたまま出す", async () => {
+  formatWith((source) => {
+    if (source === "整えられない文") throw new Error("整えられない");
+    return formatted(source);
+  });
+  setup({ remoteTimeline: async () => only(said("整えられない文"), said("後の文")) });
+  expect(await screen.findByText("整えられない文", { selector: "p" })).toBeTruthy();
+  expect(shown()).toEqual(["後の文"]);
 });
 
 test("見出しのエージェントの名前は、切れても確かめられる", () => {

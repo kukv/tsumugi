@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -82,23 +82,16 @@ const withoutDiagrams: Components = {
   },
 };
 
-type MarkdownProps = {
-  source: string;
-  className?: string;
-  // 偽なら、mermaid と SVG を図にしない
-  diagrams?: boolean;
-};
+// 図にするかを選んで整える。部品でなく関数なので、呼んだ側が結果を持っておける
+export function formatMarkdown(source: string, diagrams: boolean): ReactElement {
+  return ReactMarkdown({
+    remarkPlugins: [remarkGfm, remarkBreaks],
+    urlTransform,
+    components: diagrams ? components : withoutDiagrams,
+    children: source,
+  });
+}
 
-export function Markdown({ source, className, diagrams = true }: MarkdownProps) {
-  return (
-    <Prose className={className}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        urlTransform={urlTransform}
-        components={diagrams ? components : withoutDiagrams}
-      >
-        {source}
-      </ReactMarkdown>
-    </Prose>
-  );
+export function Markdown({ source, className }: { source: string; className?: string }) {
+  return <Prose className={className}>{formatMarkdown(source, true)}</Prose>;
 }

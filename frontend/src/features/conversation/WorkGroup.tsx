@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import type { ToolView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { Disclosure } from "../../ui/Disclosure";
 import { Markdown } from "./Markdown";
 import { toolHead, workSummary } from "./summary";
+
+type Body = ComponentType<{ source: string; className?: string }>;
 
 // 結果の頭の 1 行
 function firstLine(output: string): string {
@@ -14,11 +16,11 @@ function firstLine(output: string): string {
 // リードの会話では、エージェントとのやり取りも行になる。失敗したやり取り(作れなかった、送れなかった)は、たたんでいても件数を出す
 export function WorkGroup({
   tools,
-  diagrams,
+  Body = Markdown,
 }: {
   tools: ToolView[];
-  // やり取りの本文の図を描くか(Markdown と同じ。省くと描く)
-  diagrams?: boolean;
+  // やり取りの本文を出す部品
+  Body?: Body;
 }) {
   const failedRelays = tools.filter((t) => t.peer !== "" && t.isError).length;
   return (
@@ -44,7 +46,7 @@ export function WorkGroup({
                   {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
                 </div>
               ) : (
-                <RelayText tool={tool} diagrams={diagrams} />
+                <RelayText tool={tool} Body={Body} />
               )}
               {tool.output !== "" && (
                 <div className={cx("min-w-0 truncate", tool.isError ? "text-danger" : "text-ink-sub")}>
@@ -60,7 +62,7 @@ export function WorkGroup({
 }
 
 // エージェントとのやり取りの行。頭の 1 行を押すと、本文の全体を Markdown で出す(開いている間、頭は相手の名前だけ)
-function RelayText({ tool, diagrams }: { tool: ToolView; diagrams: boolean | undefined }) {
+function RelayText({ tool, Body }: { tool: ToolView; Body: Body }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -74,9 +76,8 @@ function RelayText({ tool, diagrams }: { tool: ToolView; diagrams: boolean | und
         {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
       </button>
       {open && (
-        <Markdown
+        <Body
           source={tool.text}
-          diagrams={diagrams}
           className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink"
         />
       )}
