@@ -42,12 +42,16 @@ const meta: Meta<typeof Sidebar> = {
     ),
     // プランの使用率の段(PlanUsage)が読む
     withApi({
-      planUsage: async () => ({
-        known: true,
-        fiveHour: { known: true, percent: 42, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() },
-        weekly: { known: true, percent: 63, resetsAt: new Date(Date.now() + 72 * 3_600_000).toISOString() },
-        takenAt: new Date().toISOString(),
-      }),
+      planUsage: async () => [
+        {
+          ai: "claude",
+          windows: [
+            { name: "5h", percent: 42, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() },
+            { name: "週", percent: 63, resetsAt: new Date(Date.now() + 72 * 3_600_000).toISOString() },
+          ],
+          takenAt: new Date().toISOString(),
+        },
+      ],
     }),
   ],
 };

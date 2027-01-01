@@ -283,19 +283,20 @@ export function pullRequestView(pr: outcome.PullRequest | undefined, presence: o
   };
 }
 
-// planUsageView はプランの使用率を画面向けにする。値が無ければ known が false。
-export function planUsageView(p: usage.Plan | undefined): PlanUsageView {
-  if (p === undefined) {
-    return { known: false, fiveHour: windowView(undefined), weekly: windowView(undefined), takenAt: "" };
-  }
-  const { fiveHour, weekly, takenAt } = p;
-  return { known: true, fiveHour: windowView(fiveHour), weekly: windowView(weekly), takenAt: takenAt.toISOString() };
+// 使用率を並べる順。
+const planOrder: readonly model.AI[] = ["claude", "openai"];
+
+// planUsageViews は AI ごとのプランの使用率を、決まった順で画面向けにする。枠が無い AI は入れない。
+export function planUsageViews(ps: usage.Plans): PlanUsageView[] {
+  return planOrder.flatMap((ai) => {
+    const p = ps.get(ai);
+    if (p === undefined || p.windows.length === 0) return [];
+    return [{ ai, windows: p.windows.map(windowView), takenAt: p.takenAt.toISOString() }];
+  });
 }
 
-function windowView(w: usage.Window | undefined): WindowView {
-  if (w === undefined) return { known: false, percent: 0, resetsAt: "" };
-  const { percent, resetsAt } = w;
-  return { known: true, percent, resetsAt: resetsAt?.toISOString() ?? "" };
+function windowView(w: usage.Window): WindowView {
+  return { name: w.name(), percent: w.percent, resetsAt: w.resetsAt?.toISOString() ?? "" };
 }
 
 // activityViews は動かしているものを画面向けにする。

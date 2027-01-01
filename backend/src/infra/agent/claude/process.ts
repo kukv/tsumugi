@@ -183,6 +183,7 @@ class Channel<T> implements AsyncIterable<T> {
 
 // ClaudeProcess は query() で動かす claude。build に、許可確認と起動の部品を差し込んだ Options を作らせる。
 export class ClaudeProcess implements Process {
+  readonly ai = "claude";
   readonly #events = new Channel<timeline.Event>();
   readonly #input = new Channel<SDKUserMessage>();
   readonly #recordIDs = new Map<string, string>(); // claude に渡した ID → 記録での発言の ID
