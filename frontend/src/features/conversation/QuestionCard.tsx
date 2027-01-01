@@ -122,8 +122,9 @@ export function Answers({ item }: { item: ItemView }) {
   if (item.permission !== "allow") {
     return (
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {item.questions.map((q) => (
-          <li key={q.text} className="text-xs text-ink-sub">
+        {item.questions.map((q, i) => (
+          // 相手の会話では同じ文の質問が並ぶことがあるので、key は並びの番号
+          <li key={i} className="text-xs text-ink-sub">
             {q.text}
           </li>
         ))}
@@ -132,8 +133,8 @@ export function Answers({ item }: { item: ItemView }) {
   }
   return (
     <dl className="m-0 flex flex-col gap-2">
-      {item.questions.map((q) => (
-        <div key={q.text} className="flex flex-col gap-0.5">
+      {item.questions.map((q, i) => (
+        <div key={i} className="flex flex-col gap-0.5">
           <dt className="text-xs text-ink-sub">{q.text}</dt>
           <dd className="m-0 text-ui break-all text-ink">{q.answer}</dd>
         </div>

@@ -43,6 +43,7 @@ export function PermissionSummary({
     <Card tone="warning">
       <div className="flex flex-col gap-2.5">
         <p className="m-0 text-xs text-waiting">{status}</p>
+        {/* 要約は入力の最初の文字列の値だけなので、切らずに出す */}
         <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${known[toolName]?.label ?? toolName} ${summary}`}</p>
         {children}
       </div>
@@ -63,7 +64,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
       toolName={item.toolName}
       summary={inputText(item.input)}
     >
-      {/* 要約は入力の最初の文字列の値だけなので、切らずに出し、入力の全体も開いて見られるようにする */}
+      {/* 要約だけでは分からないので、入力の全体も開いて見られるようにする */}
       <Disclosure summary={<span>入力の全体</span>}>
         <pre className="m-0 font-mono text-xs break-all whitespace-pre-wrap text-ink">{inputPretty(item.input)}</pre>
       </Disclosure>

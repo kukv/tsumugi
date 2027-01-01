@@ -20,6 +20,8 @@ type ScrollerProps = {
   fetching: boolean;
   // 発言の編集の欄を開いているか。開いているあいだは、項目が増えても動かさない(欄が画面の外へ出る)
   editorOpen: boolean;
+  // 下へ送るかを見る件数。items の長さで分からないとき(相手の会話は 200 項目で頭打ちになる)に渡す
+  count?: number;
   // focusRequestId の確認の枠。時系列に無ければ空
   focusTarget: RefObject<HTMLDivElement>;
   children: ReactNode;
@@ -31,6 +33,7 @@ export function Scroller({
   items,
   fetching,
   editorOpen,
+  count = items.length,
   focusTarget,
   focusRequestId,
   onFocused,
@@ -38,7 +41,6 @@ export function Scroller({
   children,
 }: ScrollerProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const count = items.length;
   const scrolledCount = useRef(0);
 
   // 通知の確認へ送るあいだは動かさない。focusRequestId が null に戻っただけでも動かさないよう、件数が変わったときだけにする
