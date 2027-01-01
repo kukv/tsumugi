@@ -78,6 +78,9 @@ test("オンならサイドバーのボタンからダイアログが開き、�
   await user.click(open);
   const dialog = await screen.findByRole("dialog", { name: "リモート接続" });
   expect(within(dialog).getByText(/ほかの人からもらった接続コードは入れないでください/)).toBeTruthy();
+  expect(
+    within(dialog).getByText(/つなぐと、互いのタスクと会話が見えます。会話に書かれた内容は、そのまま見えます/),
+  ).toBeTruthy();
 
   remote = false;
   await act(() => queryClient.invalidateQueries({ queryKey: ["settings"] }));

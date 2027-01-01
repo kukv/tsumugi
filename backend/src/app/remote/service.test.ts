@@ -295,7 +295,7 @@ describe("つなぐ", () => {
     expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
       { type: "paired" },
       // 許可していないので、この PC の名前は渡さない
-      { type: "hello", protocols: [1], name: "", operations: ["tasks"] },
+      { type: "hello", protocols: [1], name: "", operations: ["tasks", "timeline"] },
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
@@ -3464,12 +3464,14 @@ const timelineChanged = (p: PC) => p.events.events().filter((e) => e.type === "R
 
 const messages = (sent: readonly string[]) => sent.map((line) => JSON.parse(line) as remote.Message);
 
+// 会話を扱わない版の操作
+const tasksOnly: readonly remote.Operation[] = ["tasks"];
+
 describe("相手の会話", () => {
-  test("この版の hello の操作は tasks だけ", async () => {
-    expect(remote.operations).toEqual(["tasks"]);
+  test("この版の hello の操作は tasks と timeline", async () => {
     await connected();
     const hello = messages(lastLink().dialed.sent).find((m) => m.type === "hello");
-    expect(hello).toMatchObject({ operations: ["tasks"] });
+    expect(hello).toMatchObject({ operations: ["tasks", "timeline"] });
   });
 
   test("会話が届き、大きい会話は分かれて届いてもつながる", async () => {
@@ -3493,8 +3495,8 @@ describe("相手の会話", () => {
   });
 
   test.each<[string, readonly remote.Operation[], readonly remote.Operation[]]>([
-    ["相手", both, remote.operations],
-    ["自分", remote.operations, both],
+    ["相手", both, tasksOnly],
+    ["自分", tasksOnly, both],
   ])("%sの操作に timeline が無ければ、1 通も頼まない", async (_, own, theirs) => {
     const { a, b } = await pair(own, theirs);
     const id = member(b);
@@ -3504,8 +3506,8 @@ describe("相手の会話", () => {
     expect(lastLink().dialed.sent.length + lastLink().accepted.sent.length).toBe(sent);
   });
 
-  test("この版は、頼まれても unsupported だけで記録を読まず、会話が増えても知らせない", async () => {
-    const a = pc("a");
+  test("timeline を扱わないと、頼まれても unsupported だけで記録を読まず、会話が増えても知らせない", async () => {
+    const a = pc("a", "a の名前", { operations: tasksOnly });
     const id = member(a);
     const code = await issue(a);
     const peer = await raw(a);
@@ -3581,7 +3583,7 @@ describe("相手の会話", () => {
   });
 
   test("この PC の操作に timeline が無ければ、頼んだあとのつなぎ直しでも取り直しを促さない", async () => {
-    const { a, b } = await pair(remote.operations, both);
+    const { a, b } = await pair(tasksOnly, both);
     const id = member(b);
     await fails(askTimeline(a, id).done, "いまの状態ではできません: 相手の tsumugi では使えません");
     lastLink().dialed.close();

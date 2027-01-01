@@ -136,7 +136,7 @@ export type Composed = {
 export async function compose(
   host: Host,
   sys: System,
-  // テストだけが渡す
+  // テストだけが渡す(一覧だけを扱う版の相手をまねる)
   operations: readonly remote.Operation[] = remote.operations,
 ): Promise<Composed> {
   // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)

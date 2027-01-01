@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
+import type { Conn } from "../app/remote/transport";
 import { Manager } from "../app/session/manager";
 import * as fspath from "../domain/fspath/fspath";
 import * as filestore from "../infra/filestore/filestore";
@@ -7,22 +8,23 @@ import type { RemoteTimelineView } from "../rpc/views";
 import * as timelinetest from "../timelinetest/timelinetest";
 import {
   cannotListen,
+  boot,
   connected,
   dirs,
+  issue,
   memory,
   type Net,
   type PC,
   pcs,
   real,
+  recording,
   type Seeded,
+  seeded,
   snapshot,
   title,
 } from "./remotehelpers.test";
 
 // 2 台分を compose で組み立て、相手の会話を読む要求を確かめる。
-// 会話を渡し始める前の版なので、compose の既定の値では 1 文字も渡らないことも確かめる。
-
-const both = ["tasks", "timeline"] as const;
 
 const conflict = (message: string) => ({
   ok: false as const,
@@ -52,6 +54,8 @@ const said = (label: string) => `said-marker-${label}`;
 const commanded = (label: string) => `command-marker-${label}`;
 const added = (label: string) => `added-marker-${label}`;
 const markers = (label: string) => [said(label), commanded(label), added(label)];
+const archivedSaid = (label: string) => `archived-marker-${label}`;
+const parsed = (lines: readonly string[]) => lines.map((l) => JSON.parse(l) as Record<string, unknown>);
 
 const leadOf = (t: Seeded["shown"]) => t.members()[0]?.id.toString() ?? "";
 
@@ -73,6 +77,11 @@ async function talked(sa: Seeded, sb: Seeded): Promise<void> {
         input: { command: commanded(label) },
       }),
     ]);
+    await store
+      .timeline()
+      .appendAll(s.archived.members()[0]?.id ?? lead.id, [
+        timelinetest.event({ kind: "message", role: "assistant", text: archivedSaid(label) }),
+      ]);
   }
 }
 
@@ -85,7 +94,12 @@ async function read(pc: PC, peerId: string, agentId: string): Promise<RemoteTime
 function flows(open: () => Promise<Net>) {
   test("会話が読め、増えると知らせが届いて取り直せ、切ると読めない。届いた会話は、知らせにもログにもファイルにも出ない", async () => {
     const n = await open();
-    const { a, b, sa, sb, aId, bId } = await connected(n, { a: both, b: both }, talked);
+    // 操作を渡さず、compose の既定の値で組み立てる
+    const { a, b, sa, sb, aId, bId, lines } = await connected(n, {}, talked);
+    expect(parsed(lines).filter((m) => m["type"] === "hello")).toMatchObject([
+      { operations: ["tasks", "timeline"] },
+      { operations: ["tasks", "timeline"] },
+    ]);
     expect((await b.status()).peers[0]?.canReadTimeline).toBe(true);
 
     const first = await read(b, aId, leadOf(sa.shown));
@@ -100,6 +114,7 @@ function flows(open: () => Promise<Net>) {
       conflict("相手の PC にこのタスクはありません"),
     );
     await read(b, aId, leadOf(sa.shown));
+    expect(lines.join("\n")).not.toContain(archivedSaid("a"));
 
     const seen = b.timelineChanged.length;
     expect(await a.c.handlers.send({ agentId: leadOf(sa.shown), text: added("a"), attachments: [] })).toMatchObject({
@@ -135,77 +150,119 @@ function flows(open: () => Promise<Net>) {
 describe("偽の Transport", () => {
   flows(memory);
 
-  // 渡さない文字列
-  const hidden = ["a", "b"].flatMap((l) => markers(l));
-  const parsed = (lines: readonly string[]) => lines.map((l) => JSON.parse(l) as Record<string, unknown>);
-  const hello = (lines: readonly string[]) => parsed(lines).find((m) => m["type"] === "hello")?.["operations"];
+  const everything = ["a", "b"].flatMap((l) => [...markers(l), archivedSaid(l)]);
+  const silent = (lines: readonly string[]) => {
+    for (const m of everything) expect(lines.join("\n")).not.toContain(m);
+  };
 
-  test("既定の組み立てでは、会話を頼まず、頼まれても unsupported だけを返し、変化も知らせない", async () => {
+  test("許可する前、断ったとき、取り消したあと、オフのとき、切断のあとは、会話を送らず、記録も読まない", async () => {
     const reads = spyOn(Manager.prototype, "timeline");
     try {
-      const { a, b, sa, sb, aId, bId, lines, fromA, fromB, wire } = await connected(await memory(), {}, talked);
-
-      expect(hello(fromA.sent)).toEqual(["tasks"]);
-      expect(hello(fromB.sent)).toEqual(["tasks"]);
-      for (const pc of [a, b]) expect((await pc.status()).peers[0]?.canReadTimeline).toBe(false);
-      expect((await b.c.handlers.remoteTasks({ peerId: aId })).ok).toBe(true);
-      expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: leadOf(sa.shown) })).toEqual(unsupported);
-      expect(await a.c.handlers.remoteTimeline({ peerId: bId, agentId: leadOf(sb.shown) })).toEqual(unsupported);
-      expect(parsed(lines).filter((m) => m["operation"] === "timeline")).toEqual([]);
-
-      // 画面を通さずに、相手が生の頼みを送る
-      const start = fromA.sent.length;
-      const answers = () =>
-        parsed(fromA.sent.slice(start)).filter((m) => m["type"] === "response" || m["type"] === "refused");
-      fromB.conns
-        .at(-1)
-        ?.send(JSON.stringify({ type: "request", id: 99, operation: "timeline", agent: leadOf(sa.shown) }));
-      await wire.until("生の頼みへの返事", () => answers().length > 0);
-
-      const events = () => a.sent.filter((name) => name === "agentEvent").length;
-      const before = events();
-      expect(await a.c.handlers.send({ agentId: leadOf(sa.shown), text: added("a"), attachments: [] })).toMatchObject({
-        ok: true,
-      });
-      await a.messages.until("会話の記録の追加", () => events() > before);
-      // 知らせは 1 秒ぶんをまとめて送る。記録が増えたあとに出た一覧の知らせを 1 通待ち、もう一度変化を起こして次の 1 通を待つ。
-      // 次の 1 通のタイマーは記録の追加より後に始まるので、会話の知らせがあればそれより先に出ている
-      const tasksChanges = () =>
-        parsed(fromA.sent).filter((m) => m["type"] === "changed" && m["operation"] === "tasks").length;
-      for (const renamed of ["改名 1", "改名 2"]) {
-        const count = tasksChanges();
-        expect(await a.c.handlers.renameTask({ taskId: sa.shown.id.toString(), title: renamed })).toMatchObject({
+      const n = await memory();
+      const [sa, sb] = [await seeded("a"), await seeded("b")];
+      await talked(sa, sb);
+      const lines: string[] = [];
+      let joinerConn: Conn | undefined;
+      const a = await boot(
+        sa.dir,
+        recording(n.a, (line) => lines.push(line)),
+      );
+      const b = await boot(
+        sb.dir,
+        recording(n.b, (line, conn) => {
+          lines.push(line);
+          joinerConn = conn;
+        }),
+      );
+      const lead = leadOf(sa.shown);
+      const request = (id: number) => JSON.stringify({ type: "request", id, operation: "timeline", agent: lead });
+      // 記録を増やし、手元の画面に届くまで待つ
+      const talk = async () => {
+        const events = () => a.sent.filter((name) => name === "agentEvent").length;
+        const before = events();
+        expect(await a.c.handlers.send({ agentId: lead, text: added("a"), attachments: [] })).toMatchObject({
           ok: true,
         });
-        await wire.until("一覧の知らせ", () => tasksChanges() > count);
-      }
+        await a.messages.until("会話の記録の追加", () => events() > before);
+      };
+      const ask = async (code: string) => {
+        const connecting = b.c.handlers.connectRemote({ address: n.address, code });
+        const id = (await a.until((v) => v.request !== null)).request?.id ?? "";
+        // 画面を通さずに、許可の前に相手が生の頼みを送る
+        joinerConn?.send(request(99));
+        return { id, connecting };
+      };
 
-      expect(answers()).toEqual([{ type: "refused", id: 99, reason: "unsupported" }]);
-      const changed = parsed(lines).filter((m) => m["type"] === "changed");
-      expect(changed.map((m) => m["operation"])).not.toContain("timeline");
+      const denied = await ask((await issue(a)).code);
+      await talk();
+      expect(await a.c.handlers.rejectRemote({ id: denied.id })).toMatchObject({ ok: true });
+      expect(await denied.connecting).toMatchObject({ ok: false });
       expect(reads).not.toHaveBeenCalled();
+      silent(lines);
 
-      // 送った行を拾えている
-      expect(lines.join("\n")).toContain(title("a"));
-      for (const m of hidden) expect(lines.join("\n")).not.toContain(m);
+      const approved = await ask((await issue(a)).code);
+      await talk();
+      expect(reads).not.toHaveBeenCalled();
+      silent(lines);
+      expect(await a.c.handlers.approveRemote({ id: approved.id })).toMatchObject({ ok: true });
+      expect(await approved.connecting).toMatchObject({ ok: true });
+      const aId = (await b.status()).peers[0]?.id ?? "";
+      const bId = (await a.status()).peers[0]?.id ?? "";
+
+      // 読めることを確かめてから、cut のあとに 1 行も出ないことと、記録を読まないことを確かめる
+      const afterCut = async (cut: () => Promise<unknown>) => {
+        expect(JSON.stringify(await read(b, aId, lead))).toContain(said("a"));
+        await cut();
+        for (const pc of [a, b]) await pc.until((v) => v.peers.every((p) => !p.connected));
+        const start = lines.length;
+        reads.mockClear();
+        joinerConn?.send(request(100));
+        await talk();
+        expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: lead })).toMatchObject({ ok: false });
+        expect(reads).not.toHaveBeenCalled();
+        silent(lines.slice(start));
+      };
+      const reconnected = async () => {
+        for (const pc of [a, b]) await pc.until((v) => v.peers[0]?.connected === true);
+      };
+
+      // 切断
+      await afterCut(() => b.c.handlers.setRemote({ on: false }));
+      await b.c.handlers.setRemote({ on: true });
+      await reconnected();
+
+      // この PC がオフ
+      await afterCut(() => a.c.handlers.setRemote({ on: false }));
+      await a.c.handlers.setRemote({ on: true });
+      await reconnected();
+
+      // 取り消し
+      await afterCut(() => a.c.handlers.revokeRemote({ id: bId }));
     } finally {
       reads.mockRestore();
     }
-  }, 20_000);
+  }, 30_000);
 
-  test("会話の操作を持つ版とつないでも、既定の側は会話を頼まず、どちらからも読めない", async () => {
-    const { a, b, sa, sb, aId, bId, lines, fromA, fromB } = await connected(await memory(), { b: both }, talked);
+  // 一覧だけを扱う版(3-1 と 3-2a)の相手は、既定の値の代わりに操作を渡してまねる
+  test("一覧だけを扱う版の相手とは、一覧は読め、会話は頼まず、頼まれもしない", async () => {
+    const reads = spyOn(Manager.prototype, "timeline");
+    try {
+      const older = ["tasks"] as const;
+      const { a, b, sa, sb, aId, bId, lines } = await connected(await memory(), { b: older }, talked);
+      for (const pc of [a, b]) expect((await pc.status()).peers[0]?.canReadTimeline).toBe(false);
+      expect((await a.c.handlers.remoteTasks({ peerId: bId })).ok).toBe(true);
+      expect((await b.c.handlers.remoteTasks({ peerId: aId })).ok).toBe(true);
+      expect(await a.c.handlers.remoteTimeline({ peerId: bId, agentId: leadOf(sb.shown) })).toEqual(unsupported);
+      expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: leadOf(sa.shown) })).toEqual(unsupported);
 
-    expect(hello(fromA.sent)).toEqual(["tasks"]);
-    expect(hello(fromB.sent)).toEqual(["tasks", "timeline"]);
-    for (const pc of [a, b]) expect((await pc.status()).peers[0]?.canReadTimeline).toBe(false);
-    expect((await a.c.handlers.remoteTasks({ peerId: bId })).ok).toBe(true);
-    expect((await b.c.handlers.remoteTasks({ peerId: aId })).ok).toBe(true);
-    expect(await a.c.handlers.remoteTimeline({ peerId: bId, agentId: leadOf(sb.shown) })).toEqual(unsupported);
-    expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: leadOf(sa.shown) })).toEqual(unsupported);
-
-    expect(parsed(lines).filter((m) => m["operation"] === "timeline")).toEqual([]);
-    for (const m of hidden) expect(lines.join("\n")).not.toContain(m);
+      expect(parsed(lines).filter((m) => m["operation"] === "timeline")).toEqual([]);
+      expect(reads).not.toHaveBeenCalled();
+      // 送った行を拾えている
+      expect(lines.join("\n")).toContain(title("a"));
+      silent(lines);
+    } finally {
+      reads.mockRestore();
+    }
   }, 20_000);
 });
 

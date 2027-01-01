@@ -122,7 +122,7 @@ function flows(open: () => Promise<Net>) {
         connected: true,
         problem: null,
         canListTasks: true,
-        canReadTimeline: false,
+        canReadTimeline: true,
       })),
     );
     expect(asked.request?.number).toBe(remote.confirmationNumber(fingerprints[1]));
@@ -159,7 +159,10 @@ function flows(open: () => Promise<Net>) {
     expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
     expect(await a.status()).toEqual(empty);
     const left = await b.until((v) => v.peers[0]?.connected === false);
-    expect(left).toEqual({ ...empty, peers: [{ ...fromB.peers[0], connected: false, canListTasks: false }] });
+    expect(left).toEqual({
+      ...empty,
+      peers: [{ ...fromB.peers[0], connected: false, canListTasks: false, canReadTimeline: false }],
+    });
     unchanged(a, beforeA, false);
     unchanged(b, beforeB, true);
     expectNotLogged([...secrets, a.keyDir, b.keyDir, ...(name === "" ? [] : [name])]);
