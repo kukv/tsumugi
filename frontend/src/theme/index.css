@@ -42,6 +42,8 @@
   --color-agent: #9ecbff;
   /* リードの名前と頭文字 */
   --color-lead: #d2bfff;
+  /* Claude の印 */
+  --color-claude: #d97757;
   /* 選んでいる行に重ねる明るさ。ground と surface-3 の上では ink-sub の字の比が 4.5:1 を割るので、ink にする */
   --color-selected: rgba(255, 255, 255, 0.11);
   /* 危険は字の色と地の色を組で使う */

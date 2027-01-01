@@ -27,7 +27,7 @@ const CountContext = createContext<(delta: 1 | -1) => void>(() => {});
 export const PopoverCounter = CountContext.Provider;
 
 // 開いているあいだだけ描く。開いたまま置き場所ごと消えたときも数え漏らさないよう、onOpenChange でなくここで数える
-function CountOpen() {
+export function CountOpen() {
   const count = useContext(CountContext);
   useEffect(() => {
     count(1);

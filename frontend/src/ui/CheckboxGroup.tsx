@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-export type CheckboxOption = { value: string; label: string; description?: string };
+export type CheckboxOption = { value: string; label: string; description?: string; disabled?: boolean };
 
 type Props = {
   // 何を選ぶかの名前(group の名前)
@@ -35,7 +35,7 @@ export function CheckboxGroup({ label, options, value, onValueChange, disabled }
                 id={itemId}
                 checked={value.includes(option.value)}
                 onChange={(e) => toggle(option.value, e.target.checked)}
-                disabled={disabled}
+                disabled={disabled || option.disabled}
                 aria-describedby={option.description ? descriptionId : undefined}
                 className="peer size-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               />

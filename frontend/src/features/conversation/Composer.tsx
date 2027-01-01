@@ -7,6 +7,8 @@ import { GrowingTextArea } from "../../ui/GrowingTextArea";
 import { IconButton } from "../../ui/IconButton";
 import { isComposing, isPlainEnter } from "../../ui/keys";
 import { Spinner } from "../../ui/Spinner";
+import { aiNames } from "../model/labels";
+import { useSettings } from "../settings/useSettings";
 import { agentLabel } from "../workspace/agentStatus";
 import { AttachmentList } from "./AttachmentList";
 import { type Drafts, useDraft } from "./drafts";
@@ -18,7 +20,7 @@ import { useSlashCommands } from "./useSlashCommands";
 
 type Props = {
   agent: AgentView;
-  // エージェントのタスク(モデルとエフォートを持つ)
+  // エージェントのタスク(これから作るエージェント用の選択を持つ)
   task: TaskView;
   // 書きかけの文と添付。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
@@ -31,11 +33,11 @@ const round =
 // 閉じたダイアログは、元のボタンへフォーカスを戻す。それが済んでから移す
 const focusDelay = 80;
 
-// ほかの入力欄を使っているときと、通知から開いた確認にフォーカスがあるとき、ダイアログを開いているあいだは、フォーカスを奪わない
+// ほかの入力欄を使っているときと、通知から開いた確認にフォーカスがあるとき、ダイアログかメニューを開いているあいだは、フォーカスを奪わない
 function canTakeFocus(): boolean {
   return (
     !document.activeElement?.matches("input, textarea, [data-request]") &&
-    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+    document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') === null
   );
 }
 
@@ -47,6 +49,9 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
   const send = useSend(agent.id, drafts);
   const sending = useSending(agent.id);
   const stop = useInterrupt(agent.id);
+  // 判定の正本はバックエンド。設定を読めるまでは、送れるものとして扱う
+  const { ai } = agent.choice;
+  const aiOff = useSettings().data?.ai[ai].enabled === false;
 
   // 会話を開いたとき、すぐ書けるようにする
   useEffect(() => {
@@ -72,7 +77,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
   const active = agent.status !== "idle" && agent.status !== "stopped";
   const hasContent = text.trim() !== "" || files.length > 0;
   // 添付のコピーを置き終わるまでは送れない
-  const ready = hasContent && files.every((f) => f.view !== null) && !sending;
+  const ready = hasContent && !aiOff && files.every((f) => f.view !== null) && !sending;
   const submit = () => {
     if (ready) send.mutate({ text, files });
   };
@@ -150,11 +155,17 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
           }}
         />
         <div id={noteId} className="min-w-0 flex-1 text-2xs break-words text-ink-sub">
-          {!send.isError && <p className="m-0">Enter で送信</p>}
+          {!send.isError && (
+            <p className="m-0">
+              {aiOff
+                ? `${aiNames[ai]} はオフです。設定でオンにする${agent.started ? "" : "か、ほかの AI を選ぶ"}と送れます`
+                : "Enter で送信"}
+            </p>
+          )}
           {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
           {send.isError && <ErrorText size="2xs">{errorMessage(send.error)}</ErrorText>}
         </div>
-        <ModelPicker agent={agent} taskId={task.id} />
+        <ModelPicker agent={agent} task={task} />
         {active && (
           <button
             type="button"

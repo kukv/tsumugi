@@ -29,6 +29,7 @@ const colors = [
   ["waiting-soft", "許可確認の地", "bg-waiting-soft"],
   ["agent", "会話の相手", "bg-agent"],
   ["lead", "リード", "bg-lead"],
+  ["claude", "Claude の印", "bg-claude"],
   ["selected", "選んでいる行", "bg-selected"],
   ["danger", "危険", "bg-danger"],
   ["danger-soft", "危険の地", "bg-danger-soft"],

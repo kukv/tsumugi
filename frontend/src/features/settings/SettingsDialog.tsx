@@ -1,18 +1,23 @@
 import { useId, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { type AISettingsView, errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
+import { enabledAIs } from "../model/enabledAIs";
+import { aiNames } from "../model/labels";
+import { useTree } from "../workspace/useTree";
+import { AIFields, isThresholdValid } from "./AIFields";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
-import { useSaveLocations, useSetRemote, useSettings } from "./useSettings";
+import { useSaveAISettings, useSaveLocations, useSetRemote, useSettings } from "./useSettings";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
-// 設定(置き場所とリモート接続)。保存の失敗は欄の下に出す。
+// 設定(置き場所、AI、リモート接続)。保存の失敗は欄の下に出す。
 // 置き場所は変えたときだけ保存する(置き場所は変えても、すでにあるワークスペースやタスクのファイルは動かさない)。
+// AI の設定も変えたときだけ保存する。動いている会話がある AI をオフにするときは、止めてよいかを確かめてから保存する。
 // リモート接続はチェックを触ったら保存する。失敗のあとに取り直すと画面の値が選んだ値と同じになりうるので、比べない。
 // オフは置き場所より先に送り(置き場所の保存に失敗しても切れるように)、オンは置き場所のあとに送る
 export function SettingsDialog({ open, onOpenChange }: Props) {
@@ -35,17 +40,31 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const [editedRemote, setEditedRemote] = useState<boolean | null>(null);
   const remote = editedRemote ?? settings.data?.remote ?? false;
   const setRemote = useSetRemote();
-  const pending = saveLocations.isPending || setRemote.isPending;
-  const error = saveLocations.error ?? setRemote.error;
+  // AI の設定も、変えるまでは null で、保存されている値を出す
+  const [editedAI, setEditedAI] = useState<AISettingsView | null>(null);
+  const ai = editedAI ?? settings.data?.ai;
+  const saveAI = useSaveAISettings();
+  const stopping = useStopping(settings.data?.ai, editedAI);
+  // 会話を止めてよいかを確かめているか
+  const [confirming, setConfirming] = useState(false);
+  const pending = saveLocations.isPending || setRemote.isPending || saveAI.isPending;
+  const error = saveAI.error ?? saveLocations.error ?? setRemote.error;
   // 欄を変えたときと保存を押し直したときは、前の保存の失敗は消す
   const resetErrors = () => {
     if (saveLocations.isError) saveLocations.reset();
     if (setRemote.isError) setRemote.reset();
+    if (saveAI.isError) saveAI.reset();
   };
   const submit = async () => {
+    if (stopping !== "" && !confirming) {
+      setConfirming(true);
+      return;
+    }
+    setConfirming(false);
     resetErrors();
     try {
       if (editedRemote === false) await setRemote.mutateAsync(false);
+      if (editedAI) await saveAI.mutateAsync(editedAI);
       if (editedLocations) await saveLocations.mutateAsync(editedLocations);
       if (editedRemote === true) await setRemote.mutateAsync(true);
       onOpenChange(false);
@@ -55,6 +74,10 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   };
   const changeLocations = (next: Locations) => {
     setEditedLocations(next);
+    resetErrors();
+  };
+  const changeAI = (next: AISettingsView) => {
+    setEditedAI(next);
     resetErrors();
   };
   const changeRemote = (next: boolean) => {
@@ -81,7 +104,8 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
     body = (
       <form
         id={formId}
-        className="flex flex-col gap-5"
+        // 確かめているあいだも、書きかけの欄を残す
+        className={confirming ? "hidden" : "flex flex-col gap-5"}
         onSubmit={(e) => {
           e.preventDefault();
           if (!pending) void submit();
@@ -93,6 +117,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
+        {ai && <AIFields value={ai} onChange={changeAI} disabled={pending} />}
         <CheckboxGroup
           label="開発中の機能"
           options={[
@@ -116,25 +141,54 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title="設定"
+      title={confirming ? "AI をオフ" : "設定"}
       footer={
-        <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            キャンセル
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form={formId}
-            disabled={!settings.isSuccess || (editedLocations !== null && !locationsReady)}
-            loading={pending}
-          >
-            保存
-          </Button>
-        </>
+        confirming ? (
+          <>
+            <Button variant="ghost" autoFocus onClick={() => setConfirming(false)}>
+              キャンセル
+            </Button>
+            <Button key="stop" variant="primary" type="submit" form={formId}>
+              オフにして保存
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              キャンセル
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form={formId}
+              disabled={
+                !settings.isSuccess ||
+                (editedLocations !== null && !locationsReady) ||
+                (editedAI !== null && !isThresholdValid(editedAI))
+              }
+              loading={pending}
+            >
+              保存
+            </Button>
+          </>
+        )
       }
     >
+      {confirming && <p className="m-0">{stopping}</p>}
       {body}
     </Dialog>
   );
+}
+
+// next にするとオフになる AI に、動いている会話があれば、止まることを伝える文を返す。無ければ空
+function useStopping(saved: AISettingsView | undefined, next: AISettingsView | null): string {
+  const tree = useTree();
+  if (!saved || !next) return "";
+  const agents = (tree.data ?? []).flatMap((w) => w.tasks.flatMap((t) => t.agents));
+  return enabledAIs(saved)
+    .filter((ai) => !next[ai].enabled)
+    .map((ai) => ({ ai, count: agents.filter((a) => a.choice.ai === ai && a.status !== "stopped").length }))
+    .filter(({ count }) => count > 0)
+    .map(({ ai, count }) => `${aiNames[ai]} の会話が ${count} 件動いています。オフにすると停止します。`)
+    .join("");
 }

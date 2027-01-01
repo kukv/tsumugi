@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { AgentView, ChoiceView, CreateTaskInput } from "../../api/client";
+import type { ChoiceView, CreateTaskInput } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { useRefreshTree } from "../workspace/useTree";
@@ -51,20 +51,22 @@ export function useRenameTask(taskId: string) {
   });
 }
 
-// 会話のモデルとエフォートを変える。これから作るエージェント用を選ぶところがまだ無いので、リードの会話ではそちらも同じにする
-export function useSetModel(agent: AgentView, taskId: string) {
+// 会話の AI とモデルとエフォートを変える。その会話だけに効く
+export function useSetModel(agentId: string) {
   const { api } = useApp();
+  return useChoose((choice) => api.setModel(agentId, choice));
+}
+
+// タスクの、これから作るエージェント用の AI とモデルとエフォートを変える
+export function useSetSpawnModel(taskId: string) {
+  const { api } = useApp();
+  return useChoose((choice) => api.setSpawnModel(taskId, choice));
+}
+
+function useChoose(mutationFn: (choice: ChoiceView) => Promise<void>) {
   const refresh = useRefreshTree();
-  return useMutation({
-    mutationFn: async (choice: ChoiceView) => {
-      await api.setModel(agent.id, choice);
-      if (agent.role === "lead") await api.setSpawnModel(taskId, choice);
-    },
-    // 取り直すまで待つ。待たずに続けて選ぶと、古いもう片方の値で上書きする。
-    // 途中で失敗しても、変わった分を出すために取り直す
-    onSettled: refresh,
-    onError: showErrorNotice,
-  });
+  // 新しい値が出るまで待つ。断られたのは画面の値が古いときなので、失敗しても取り直す
+  return useMutation({ mutationFn, onSettled: refresh, onError: showErrorNotice });
 }
 
 // タスクを消す。mutate には、未コミット・未 push の変更ごと破棄するかを渡す。onClosed はツリーを取り直してから呼ぶ
