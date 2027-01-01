@@ -256,7 +256,7 @@ jobs:
             sha512: 77696f2fcf4f1b622a50ea05eba11e18e50ff6cc215dc5c3ae370452a7f4a04c1aea35166c61a98baa67656ba0af852caac1cd70f80c940e499c720d447ea0d1
     name: codex-guard (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       # CRLF で checkout させない
       - name: Keep LF on checkout
@@ -300,3 +300,9 @@ jobs:
       - name: Guard smoke
         working-directory: backend
         run: bun scripts/codex-guard-smoke.ts
+
+      # 一時: 守りを壊して、どの項目が落ちるかを見る。マージの前に消す
+      - name: Mutate (temporary)
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        run: bun scripts/tmp-codex-guard-mutate.ts
