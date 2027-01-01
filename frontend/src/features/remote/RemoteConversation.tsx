@@ -23,11 +23,13 @@ import { Scroller } from "../conversation/Scroller";
 import { WorkGroup } from "../conversation/WorkGroup";
 import { appSender, appToUserSender, displayName, isLeadName, leadLabel } from "../workspace/agentStatus";
 import { ItemBoundary } from "./ItemBoundary";
+import { RemoteComposer } from "./RemoteComposer";
+import type { RemoteDrafts } from "./remoteDrafts";
 import { FormatterContext, newFormatter, RemoteMarkdown } from "./RemoteMarkdown";
 import { useRemoteTimeline } from "./useRemoteTimeline";
 
-// つないだ相手の会話。表示だけで、相手の PC への操作は無い。
-// 手元の TimelineItem は使わず、返事を送る部品も添付の中身を取る部品も載せない(ID が手元と同じでも届かないように)
+// つないだ相手の会話。相手の PC への操作は、下の入力欄から文を送ることだけ。
+// 手元の TimelineItem と Composer は使わず、返事を送る部品も添付の中身を取る部品も載せない(ID が手元と同じでも届かないように)
 
 type Peer = RemoteView["peers"][number];
 
@@ -78,12 +80,14 @@ type Props = {
   // 無ければ、相手の PC でアーカイブか削除された
   task: RemoteTaskView | undefined;
   agent: RemoteAgentView | undefined;
+  // 相手への書きかけ。会話を移っても残るよう、外側が持つ
+  drafts: RemoteDrafts;
   // 手元のタスクに戻る
   onLeave: () => void;
 };
 
 // 会話を取る部品は Conversation だけに載せる。切れたら外れて中身が消え、戻ったら取り直す
-export function RemoteConversation({ peerName, peer, listing, task, agent, onLeave }: Props) {
+export function RemoteConversation({ peerName, peer, listing, task, agent, drafts, onLeave }: Props) {
   if (!peer?.connected) {
     return (
       <Centered>
@@ -125,9 +129,19 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
     <section key={JSON.stringify([peer.id, agent.id])} aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Conversation peer={peer} agent={agent} agents={task.agents} />
       <div className="mx-auto w-full max-w-[780px] shrink-0 px-6 pb-5">
-        <p className="m-0 rounded-[18px] border border-edge bg-surface-2 px-4 py-3 text-center break-words text-ink-sub">
-          {peer.name} の会話です。表示だけできます
-        </p>
+        {peer.canSend ? (
+          <RemoteComposer
+            peerId={peer.id}
+            peerName={peer.name}
+            agentId={agent.id}
+            agentLabel={remoteAgentLabel(agent)}
+            drafts={drafts}
+          />
+        ) : (
+          <p className="m-0 rounded-[18px] border border-edge bg-surface-2 px-4 py-3 text-center break-words text-ink-sub">
+            相手の tsumugi では使えません
+          </p>
+        )}
       </div>
     </section>
   );

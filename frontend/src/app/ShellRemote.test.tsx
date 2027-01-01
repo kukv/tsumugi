@@ -23,7 +23,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 type Peer = RemoteView["peers"][number];
-const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true };
+const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true, canSend: true };
 
 // ID は手元のタスクとエージェントと同じにする
 const remoteList: RemoteWorkspaceView[] = [
@@ -48,8 +48,9 @@ const sidebar = () => screen.getByRole("navigation", { name: "ワークスペー
 const row = (name: string | RegExp) => within(sidebar()).findByRole("button", { name });
 const remoteRow = () => row(/^相手の集計/);
 const current = () => [...document.querySelectorAll('[aria-current="true"]')].map((e) => e.textContent ?? "");
-const footer = () => screen.findByText("WIN-PC の会話です。表示だけできます");
-const noFooter = () => expect(screen.queryByText("WIN-PC の会話です。表示だけできます")).toBeNull();
+const remoteComposer = { name: /^WIN-PC の .+ に送信$/ };
+const footer = () => screen.findByRole("textbox", remoteComposer);
+const noFooter = () => expect(screen.queryByRole("textbox", remoteComposer)).toBeNull();
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const composer = (agent: string) => screen.findByRole("textbox", { name: `あなたとして ${agent} に送信` });
 
@@ -112,14 +113,15 @@ test("相手のタスクの行を押すとリードの会話が開き、エー�
   expect((await remoteRow()).getAttribute("aria-current")).toBeNull();
 });
 
-test("開いている間は、右の欄とそのボタン、タスクのメニュー、入力欄が無い", async () => {
+test("開いている間は、右の欄とそのボタン、タスクのメニュー、手元の入力欄が無い", async () => {
   const { openRemote } = await start();
   await openRemote();
 
   expect(screen.queryByRole("complementary", { name: "タスクの様子" })).toBeNull();
   expect(screen.queryByRole("button", { name: "右のパネル" })).toBeNull();
   expect(screen.queryByRole("button", { name: "タスクのメニュー" })).toBeNull();
-  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.queryByRole("textbox", { name: /^あなたとして/ })).toBeNull();
 });
 
 test("エージェントのいない相手のタスクは、手元と同じ文を出して取りに行かない", async () => {
@@ -481,4 +483,77 @@ test("設定がオフの PC では、remoteStatus も remoteTasks も 1 度も�
 
   expect(remoteStatus).not.toHaveBeenCalled();
   expect(remoteTasks).not.toHaveBeenCalled();
+});
+
+// 相手の会話の ID は手元と同じ。手元の操作に届かないことを、両方向で見る
+const localCalls = () => ({
+  send: vi.fn<Api["send"]>(async () => {}),
+  addAttachment: vi.fn<Api["addAttachment"]>(async () => new Promise(() => {})),
+  commands: vi.fn<Api["commands"]>(async () => []),
+  interrupt: vi.fn<Api["interrupt"]>(async () => {}),
+  sendRemote: vi.fn<Api["sendRemote"]>(async () => "sent"),
+});
+
+test("相手の会話の送信、ファイルの貼り付けとドロップ、/ の入力は、手元の操作を呼ばない", async () => {
+  const calls = localCalls();
+  const { user, openRemote } = await start(calls);
+  for (const call of Object.values(calls)) call.mockClear();
+  await openRemote();
+  const box = await footer();
+  const file = new File(["x"], "a.png", { type: "image/png" });
+  const data = { items: [], files: [file], types: ["Files"], getData: () => "" };
+
+  fireEvent.paste(box, { clipboardData: data });
+  // ドロップは画面の側で捨てるので、ファイルは開かれず、文も入らない
+  expect(fireEvent.dragOver(box, { dataTransfer: data })).toBe(false);
+  expect(fireEvent.drop(box, { dataTransfer: data })).toBe(false);
+  expect((box as HTMLTextAreaElement).value).toBe("");
+  await user.type(box, "/clear");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  await user.keyboard("{Enter}");
+  await screen.findByText("送信済み");
+
+  expect(calls.sendRemote.mock.calls).toEqual([[peer.id, sampleLead.id, "/clear", expect.any(String)]]);
+  expect(calls.send).not.toHaveBeenCalled();
+  expect(calls.addAttachment).not.toHaveBeenCalled();
+  expect(calls.commands).not.toHaveBeenCalled();
+  expect(calls.interrupt).not.toHaveBeenCalled();
+});
+
+test("手元の会話の送信は、相手への送信を呼ばない。相手への書きかけは、手元と混ざらず残る", async () => {
+  const calls = localCalls();
+  const { user, openRemote } = await start(calls);
+  await openRemote();
+  await user.type(await footer(), "相手への文");
+  await user.click(await row(/^コールバックを揃える (?!の)/));
+  const local = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^あなたとして/ });
+  expect(local.value).toBe("");
+  await user.type(local, "手元の文{Enter}");
+
+  await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+  expect(calls.sendRemote).not.toHaveBeenCalled();
+  await user.click(await remoteRow());
+  expect(((await footer()) as HTMLTextAreaElement).value).toBe("相手への文");
+});
+
+test("相手が返事待ちの間に送っても、対応待ちのカードとサイドバーの印が残り、押せるものは無い", async () => {
+  const waiting = remoteList.map((w) => ({
+    ...w,
+    tasks: w.tasks.map((t) => ({
+      ...t,
+      agents: t.agents.map((a) => (a.role === "lead" ? { ...a, status: "waiting" as const } : a)),
+    })),
+  }));
+  const { user, openRemote } = await start({ remoteTasks: async () => waiting });
+  await openRemote();
+  const cards = () => within(screen.getByRole("region", { name: "会話" })).getAllByText("相手の PC で対応待ち");
+  expect(cards()).toHaveLength(2);
+
+  await user.type(await footer(), "急ぎではありません{Enter}");
+  await screen.findByText("送信済み");
+
+  expect(cards()).toHaveLength(2);
+  const line = await remoteRow();
+  expect(line.textContent).toContain("対応待ち");
+  expect(screen.queryByRole("button", { name: /許可|拒否|回答|スキップ/ })).toBeNull();
 });

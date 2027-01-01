@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type JSX, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -21,13 +21,14 @@ import { stubScroll } from "../../testing/stubScroll";
 import { drawDiagram } from "../conversation/diagram";
 import { Markdown } from "../conversation/Markdown";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
+import { createRemoteDrafts } from "./remoteDrafts";
 
 // 図を描いたかと、本文を整えた回数を見る(中身はそのまま)
 vi.mock("../conversation/diagram", { spy: true });
 vi.mock("react-markdown", { spy: true });
 
 type Peer = RemoteView["peers"][number];
-const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true };
+const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true, canSend: true };
 const [lead, member] = sampleRemoteTask.agents;
 
 const all: RemoteTimelineView = { omitted: 0, items: sampleRemoteTimeline };
@@ -47,13 +48,14 @@ function setup(overrides: Partial<Api> = {}, initial: Partial<Props> = {}) {
   const emit = (e: AgentEvent) => act(() => listeners.forEach((l) => l(e)));
   const onLeave = vi.fn();
   let update: (p: Partial<Props>) => void = () => {};
+  const drafts = createRemoteDrafts();
   function Screen() {
     const [props, setProps] = useState<Props>({ peer, task: sampleRemoteTask, agent: lead, ...initial });
     useEffect(() => {
       update = (p) => setProps((cur) => ({ ...cur, ...p }));
     }, []);
     useAgentEvents(() => {});
-    return <RemoteConversation {...props} peerName="WIN-PC" onLeave={onLeave} />;
+    return <RemoteConversation {...props} peerName="WIN-PC" drafts={drafts} onLeave={onLeave} />;
   }
   const result = renderWithApi(<Screen />, { api: fakeApi(overrides), events });
   const set = (p: Partial<Props>) => act(() => update(p));
@@ -104,8 +106,6 @@ test("全部の種類の項目を、読むだけの形で出す", async () => {
   setup({ remoteTimeline: async () => all });
 
   await screen.findByText("この版では表示できません");
-  expect(screen.getByText("WIN-PC の会話です。表示だけできます")).toBeTruthy();
-
   // 名前の無い利用者の文は PC 名で、書いたまま出す
   const mine = screen.getAllByRole("article", { name: "WIN-PC" })[0];
   expect(mine.textContent).toContain("**太字にしない**");
@@ -129,7 +129,8 @@ test("全部の種類の項目を、読むだけの形で出す", async () => {
   expect(screen.getByText("PR を作る")).toBeTruthy();
   expect(screen.getByText("main 向けに下書きで作る")).toBeTruthy();
   expect(screen.queryByRole("radio")).toBeNull();
-  expect(screen.queryByRole("textbox")).toBeNull();
+  // 書けるのは、下の入力欄だけ
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
 
   expect(screen.getByText("接続が中断しました")).toBeTruthy();
   expect(screen.getByText("会話が圧縮されました")).toBeTruthy();
@@ -137,7 +138,7 @@ test("全部の種類の項目を、読むだけの形で出す", async () => {
 
   await user.click(screen.getByRole("button", { name: /作業 2 件/ }));
   expect(screen.getByRole("button", { name: /^API テストも足してください。/ })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /送信|許可|拒否|回答|スキップ|編集/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /許可|拒否|回答|スキップ|編集/ })).toBeNull();
 });
 
 test("アプリの知らせは、相手の PC からの通知だと分かる形で出す", async () => {
@@ -369,7 +370,7 @@ test("描けない項目だけを「この版では表示できません」に�
   await screen.findByText("この版では表示できません");
   expect(screen.getByText("前の文")).toBeTruthy();
   expect(screen.getByText("後の文")).toBeTruthy();
-  expect(screen.getByText("WIN-PC の会話です。表示だけできます")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "WIN-PC の リード に送信" })).toBeTruthy();
   expect(errors.mock.calls.flat().map(String).join("\n")).not.toContain(broken);
 
   // 同じ場所に描ける中身が届けば、また出す
@@ -437,6 +438,14 @@ test("描き直されても、相手とエージェントと会話が変わら�
 
 const said = (t: string): ItemView => ({ ...message, role: "assistant", text: t });
 const sources = () => vi.mocked(ReactMarkdown).mock.calls.map(([p]) => p.children);
+
+test("入力欄に書いても、会話の項目を描き直さない", async () => {
+  setup({ remoteTimeline: async () => all });
+  await screen.findByText("この版では表示できません");
+  const rendered = vi.mocked(ReactMarkdown).mock.calls.length;
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "お願い" } });
+  expect(vi.mocked(ReactMarkdown).mock.calls.length).toBe(rendered);
+});
 
 test("整えるのに時間がかかりすぎたら、残りの古い文は書いたまま全文を出し、あとから変えない", async () => {
   costing((source) => (source.startsWith("遅い") ? 1_500 : 1));

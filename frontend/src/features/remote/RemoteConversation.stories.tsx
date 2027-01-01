@@ -4,13 +4,21 @@ import { failing } from "../../testing/fakeApi";
 import { sampleActiveRemote, sampleRemoteTask, sampleRemoteTimeline, sampleViaTimeline } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
+import { createRemoteDrafts } from "./remoteDrafts";
 
-const peer: RemoteView["peers"][number] = { ...sampleActiveRemote.peers[0], canReadTimeline: true };
+const peer: RemoteView["peers"][number] = { ...sampleActiveRemote.peers[0], canReadTimeline: true, canSend: true };
 
 const meta: Meta<typeof RemoteConversation> = {
   title: "features/RemoteConversation",
   component: RemoteConversation,
-  args: { peerName: peer.name, peer, task: sampleRemoteTask, agent: sampleRemoteTask.agents[0], onLeave: () => {} },
+  args: {
+    peerName: peer.name,
+    peer,
+    task: sampleRemoteTask,
+    agent: sampleRemoteTask.agents[0],
+    drafts: createRemoteDrafts(),
+    onLeave: () => {},
+  },
   // Shell と同じく、見出しの帯の下に会話を置く
   render: (args) => (
     <div className="flex h-svh flex-col bg-surface">
@@ -47,6 +55,8 @@ export const 省いた項目あり: Story = { decorators: [withApi({ remoteTimel
 export const 切れた: Story = { args: { peer: { ...peer, connected: false } }, decorators: [withApi()] };
 
 export const 使えない: Story = { args: { peer: { ...peer, canReadTimeline: false } }, decorators: [withApi()] };
+
+export const 送れない版: Story = { args: { peer: { ...peer, canSend: false } }, decorators: [withApi()] };
 
 export const タスクが無い: Story = { args: { task: undefined, agent: undefined }, decorators: [withApi()] };
 
