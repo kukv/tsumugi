@@ -12,6 +12,7 @@ export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
+export type RemoteTimelineView = rpc.RemoteTimelineView;
 export type RemoteView = rpc.RemoteView;
 export type RemoteWorkspaceView = rpc.RemoteWorkspaceView;
 export type RemoteTaskView = rpc.RemoteTaskView;
@@ -170,6 +171,8 @@ export interface Api {
   revokeRemote(id: string): Promise<void>;
   // つながっている相手のタスクの一覧。peerId は RemoteView.peers の id で、返る id は相手の PC のもの
   remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
+  // つながっている相手の会話。agentId は remoteTasks が返した相手の PC のエージェントの ID
+  remoteTimeline(peerId: string, agentId: string): Promise<RemoteTimelineView>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

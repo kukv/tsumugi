@@ -40,7 +40,7 @@ describe("TestSandboxForAgent", () => {
       repoDir: fspathtest.abs("/r/a"),
       copies,
       copyGitDir: fspathtest.abs("/r/a/.git/worktrees/copy"),
-      secret,
+      secrets: [secret],
     });
     expect(scope).toEqual({
       allowWrite: [],
@@ -74,7 +74,7 @@ const lead = (worktree: string, repo: string) => ({
 
 describe("TestSandboxForLead", () => {
   const forLead = (own: readonly ReturnType<typeof lead>[], agents: readonly fspath.Abs[]) =>
-    sandbox.forLead({ own, agents, taskDir: fspathtest.abs("/t"), copies, secret });
+    sandbox.forLead({ own, agents, taskDir: fspathtest.abs("/t"), copies, secrets: [secret] });
   const main = (repo: string) => fspathtest.abs(`${repo}/.claude`);
   // タスクのフォルダの設定と、設定の写し。どのリードにも塞ぐ
   const common = [fspathtest.abs("/t/.claude"), fspathtest.abs("/t/.mcp.json"), copies];
@@ -137,5 +137,26 @@ describe("TestSandboxForLead", () => {
 
   test("worktree が無くても、鍵の置き場所は塞ぐ", () => {
     expect(forLead([], [])).toEqual({ allowWrite: [], denyWrite: [...common, secret], denyRead: [secret] });
+  });
+});
+
+describe("TestSandboxSecrets", () => {
+  const other = fspathtest.abs("/support-dev/remote");
+  const secrets = [secret, other];
+
+  test("鍵の置き場所を 2 つ渡すと、どちらも読みも書きも塞ぐ", () => {
+    const agent = sandbox.forAgent({
+      worktree: fspathtest.abs("/w/t"),
+      own: dirs("/r/a/.git/worktrees/t", "/r/a/.git"),
+      repoDir: fspathtest.abs("/r/a"),
+      copies,
+      copyGitDir: fspathtest.abs("/r/a/.git/worktrees/copy"),
+      secrets,
+    });
+    const leader = sandbox.forLead({ own: [], agents: [], taskDir: fspathtest.abs("/t"), copies, secrets });
+    for (const scope of [agent, leader]) {
+      expect(scope.denyRead).toEqual(secrets);
+      for (const s of secrets) expect(scope.denyWrite).toContain(s);
+    }
   });
 });

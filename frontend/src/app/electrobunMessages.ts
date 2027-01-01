@@ -2,7 +2,8 @@
 // main.tsx が messages を Electroview.defineRPC の受け手に渡し、subscribe をイベントと窓の購読に渡す
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
 
-export type Messages = TsumugiRPC["webview"]["messages"];
+// remoteTimelineChanged は、相手の会話の画面を入れるまで受けない
+export type Messages = Omit<TsumugiRPC["webview"]["messages"], "remoteTimelineChanged">;
 
 // name のメッセージを受け始め、やめる関数を返す
 export type SubscribeMessages = <K extends keyof Messages>(

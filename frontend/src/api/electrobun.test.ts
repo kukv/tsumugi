@@ -181,7 +181,17 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     value: {
       code: "code",
       addresses: [{ name: "name", address: "address" }],
-      peers: [{ id: "id", name: "name", number: "number", connected: true, problem: null, canListTasks: true }],
+      peers: [
+        {
+          id: "id",
+          name: "name",
+          number: "number",
+          connected: true,
+          problem: null,
+          canListTasks: true,
+          canReadTimeline: false,
+        },
+      ],
       request: { id: "id", name: "name", number: "number" },
       waitingNumber: null,
       blocked: null,
@@ -208,6 +218,11 @@ const wiring: { [K in keyof Api]: Case<K> } = {
         ],
       },
     ],
+  },
+  remoteTimeline: {
+    args: ["peer", "agent"],
+    params: { peerId: "peer", agentId: "agent" },
+    value: { omitted: 0, items: [] },
   },
   checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
   suggestedRepoRoot: { args: [], params: undefined, value: "root" },

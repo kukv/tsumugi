@@ -30,6 +30,7 @@ export const 通常: Story = {
             connected: true,
             problem: null,
             canListTasks: false,
+            canReadTimeline: false,
           },
         ],
       }),
@@ -72,6 +73,7 @@ const lostPeer = {
   connected: false,
   problem: null,
   canListTasks: false,
+  canReadTimeline: false,
 };
 const remembered = (...peers: (typeof sampleRemote)["peers"]) =>
   withApi({ remoteStatus: async () => ({ ...sampleRemote, peers }) });

@@ -46,6 +46,7 @@ import type {
   PolicySavedView,
   PolicyView,
   PullRequestView,
+  RemoteTimelineView,
   RemoteView,
   RemoteWorkspaceView,
   RepoInput,
@@ -67,6 +68,7 @@ import {
   modelViews,
   planUsageView,
   pullRequestView,
+  remoteTimelineView,
   remoteView,
   remoteWorkspaceViews,
   repoOptionViews,
@@ -466,6 +468,11 @@ export class Service {
   // remoteTasks はつないだ相手のタスクの一覧を相手に頼んで返す。peerId は remoteStatus の peers の id。
   async remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]> {
     return remoteWorkspaceViews(await this.d.remote.tasks(remote.newFingerprint(peerId)));
+  }
+
+  // remoteTimeline はつないだ相手の会話を相手に頼んで返す。agentId は remoteTasks が返した相手の PC のエージェントの ID。
+  async remoteTimeline(peerId: string, agentId: string): Promise<RemoteTimelineView> {
+    return remoteTimelineView(await this.d.remote.timeline(remote.newFingerprint(peerId), agentId));
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

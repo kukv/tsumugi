@@ -201,7 +201,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
       worktree: fspath.newAbs(work),
       taskDir: fspath.zeroAbs,
       approved: async () => true,
-      secret: fspath.newAbs(path.join(tmpdir(), "remote")),
+      secrets: [fspath.newAbs(path.join(tmpdir(), "remote"))],
     },
     sandbox: undefined,
     tools: [],

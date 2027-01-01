@@ -54,7 +54,7 @@ export async function checkTool(
     if (scope.kind !== "lead" && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
-    const reason = await secretDenial(scope.secret, toolName, input, cwd, signal);
+    const reason = await secretDenial(scope.secrets, toolName, input, cwd, signal);
     if (reason !== undefined) {
       return { deny: true, reason };
     }
@@ -84,10 +84,10 @@ export async function checkTool(
   }
 }
 
-// 道具の呼び出しが守るフォルダに触れるなら、または確かめられないなら、拒否の理由を返す。
+// 道具の呼び出しが守るフォルダのどれかに触れるなら、または確かめられないなら、拒否の理由を返す。
 // 守るフォルダの実パスは覚えない(あとでリンクに替えられたときに外れるため)。
 async function secretDenial(
-  secret: fspath.Abs,
+  secrets: guard.Secrets,
   toolName: string,
   input: unknown,
   cwd: string,
@@ -96,17 +96,23 @@ async function secretDenial(
   if (!fspath.isAbs(cwd)) {
     return reasonUnreadable;
   }
-  const style = guard.styleOf(secret.toString());
+  // 置き場所はどれも同じ OS の絶対パスなので、先頭で決める
+  const style = guard.styleOf(secrets[0].toString());
   const targets = guard.secretTargets(toolName, input, cwd, homedir(), style);
   if (targets === undefined) {
     return reasonUnreadable;
   }
-  const real = await canonicalPath(secret.toString());
-  if (real === "") {
-    return reasonFailed;
+  // 書かれた場所と実パスの両方を守る
+  const guarded = new Set<string>();
+  for (const secret of secrets) {
+    const real = await canonicalPath(secret.toString());
+    if (real === "") {
+      return reasonFailed;
+    }
+    guarded.add(secret.toString()).add(real);
   }
-  const secrets = [...new Set([secret.toString(), real])];
-  const mentions = (text: string): boolean => secrets.some((s) => guard.mentionsSecret(text, s, style));
+  const all = [...guarded];
+  const mentions = (text: string): boolean => all.some((s) => guard.mentionsSecret(text, s, style));
   if (shellTools.includes(toolName)) {
     const command = (input as { command?: unknown } | null | undefined)?.command;
     if (typeof command === "string" && mentions(command)) {
@@ -137,7 +143,7 @@ async function secretDenial(
     if (resolved === "") {
       return reasonFailed;
     }
-    if (secrets.some((s) => guard.touchesSecret(resolved, covers, s, style))) {
+    if (all.some((s) => guard.touchesSecret(resolved, covers, s, style))) {
       return guard.reasonSecret;
     }
     // 共有名やデバイスのパスは、同じフォルダを指していても前方一致で分からないので、字面も見る

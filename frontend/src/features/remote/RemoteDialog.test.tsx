@@ -350,7 +350,15 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
       ...sampleActiveRemote,
       peers: [
         ...sampleActiveRemote.peers,
-        { id: "peer-2", name, number: "0000 1111 2222 3333 4444", connected: true, problem: null, canListTasks: true },
+        {
+          id: "peer-2",
+          name,
+          number: "0000 1111 2222 3333 4444",
+          connected: true,
+          problem: null,
+          canListTasks: true,
+          canReadTimeline: false,
+        },
       ],
     }),
   });
@@ -429,6 +437,7 @@ const lostPeer: RemoteView["peers"][number] = {
   connected: false,
   problem: null,
   canListTasks: false,
+  canReadTimeline: false,
 };
 const remembered = (...peers: RemoteView["peers"]): RemoteView => ({ ...sampleRemote, peers });
 

@@ -165,6 +165,25 @@ describe("shareTasks", () => {
   });
 });
 
+describe("openAgent", () => {
+  const a = member("impl");
+  const live = newTask("work", "live", { agents: [a] });
+  const b = member("gone");
+  const gone = newTask("work", "gone", { agents: [b], archived: true });
+  const find = (id: string) => remote.openAgent([gone, live], id);
+
+  test("アーカイブしていないタスクのリードとエージェントの ID を返す", () => {
+    expect(find(a.id.toString())).toEqual(a.id);
+    expect(find(String(live.lead?.id))).toEqual(live.lead?.id);
+  });
+
+  test("アーカイブしたタスクのメンバーと知らない ID は undefined", () => {
+    for (const id of [b.id.toString(), String(gone.lead?.id), agent.newID().toString(), ""]) {
+      expect(find(id)).toBeUndefined();
+    }
+  });
+});
+
 const sample = (agentFields: object = {}, extra: object = {}) =>
   JSON.stringify([
     {

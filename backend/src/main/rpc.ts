@@ -94,6 +94,7 @@ export function handlers(
     rejectRemote: wrap((p) => s.rejectRemote(p.id)),
     revokeRemote: wrap((p) => s.revokeRemote(p.id)),
     remoteTasks: wrap((p) => s.remoteTasks(p.peerId)),
+    remoteTimeline: wrap((p) => s.remoteTimeline(p.peerId, p.agentId)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),

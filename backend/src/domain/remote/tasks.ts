@@ -54,6 +54,14 @@ export function shareTasks(
   }));
 }
 
+// 相手が会話を頼めるエージェント。アーカイブしていないタスクのメンバーだけ。
+export function openAgent(tasks: readonly task.Task[], id: string): agent.ID | undefined {
+  return tasks
+    .filter((t) => !t.archived)
+    .flatMap((t) => t.members())
+    .find((a) => a.id.toString() === id)?.id;
+}
+
 export function formatTasks(ws: readonly SharedWorkspace[]): string {
   return JSON.stringify(ws);
 }

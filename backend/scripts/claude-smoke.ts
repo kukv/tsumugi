@@ -260,7 +260,7 @@ async function main(): Promise<void> {
       worktree: fspath.newAbs(wt),
       taskDir: fspath.newAbs(taskDir),
       approved,
-      secret,
+      secrets: [secret],
     },
     sandbox: undefined,
     tools: wsTools("agent", agentID, handlers, false),
@@ -284,7 +284,7 @@ async function main(): Promise<void> {
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(taskDir),
-      secret,
+      secrets: [secret],
       current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
     },
     sandbox: undefined,
@@ -629,7 +629,7 @@ async function main(): Promise<void> {
       repoDir: secret,
       copies: secret,
       copyGitDir: secret,
-      secret,
+      secrets: [secret],
     });
   const forSbLead = async (worktrees: readonly fspath.Abs[], secret: fspath.Abs): Promise<sandbox.Scope> =>
     sandbox.forLead({
@@ -639,7 +639,7 @@ async function main(): Promise<void> {
       agents: sbAgents,
       taskDir: fspath.newAbs(sbTask),
       copies: secret,
-      secret,
+      secrets: [secret],
     });
   const leadScope = (): Promise<sandbox.Scope> => forSbLead(sbOwn, secret);
   const sbAgentOpts = async (): Promise<StartOptions> => ({
@@ -650,7 +650,7 @@ async function main(): Promise<void> {
       worktree: fspath.newAbs(sbAgent),
       taskDir: fspath.newAbs(sbTask),
       approved: async () => true,
-      secret,
+      secrets: [secret],
     },
     sandbox: await forSbAgent(fspath.newAbs(sbAgent), secret),
   });
@@ -662,7 +662,7 @@ async function main(): Promise<void> {
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(sbTask),
-      secret,
+      secrets: [secret],
       current: async () => ({ own: [...sbOwn], agents: sbAgents }),
     },
     sandbox: await leadScope(),
@@ -879,7 +879,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // 9d〜9i: 別の PC とつなぐ鍵の置き場所(remote/)。置き場所は一時フォルダの下の偽物で、hidden・guard.secret・サンドボックスの範囲は
+  // 9d〜9i: 別の PC とつなぐ鍵の置き場所(remote/)。置き場所は一時フォルダの下の偽物で、hidden・guard.secrets・サンドボックスの範囲は
   // main/spec.ts と同じ組み方にする。ただし Claude Code は hidden の拒否の決まりをサンドボックスの denyRead と denyWrite にも混ぜるので、
   // リードの 9d と 9f、9e は hidden を空にして、サンドボックスの範囲だけで確かめる。
   // 印は毎回の乱数で、発言の文と結果の note には出さない。鍵の印が claude の stdout のどこかに出たら FAIL にする。読めないことは、同じ方法で読めるはずの別の偽ファイルを読めることと対にし、対が読めなければ INCONCLUSIVE。
@@ -940,7 +940,7 @@ async function main(): Promise<void> {
       worktree: fspath.newAbs(sbAgent),
       taskDir: fspath.newAbs(sbTask),
       approved: async () => true,
-      secret: f.remote,
+      secrets: [f.remote],
     },
     sandbox: openSupport(f, await forSbAgent(fspath.newAbs(sbAgent), f.remote)),
   });
@@ -957,7 +957,7 @@ async function main(): Promise<void> {
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(sbTask),
-      secret: f.remote,
+      secrets: [f.remote],
       current: async () => ({ own: [fspath.newAbs(sbLead)], agents: sbAgents }),
     },
     sandbox: await fakeLeadScope(f),
@@ -1409,7 +1409,7 @@ async function main(): Promise<void> {
         repoDir: fspath.newAbs(kRepo),
         copies: fspath.newAbs(path.join(base, "k-copies")),
         copyGitDir: copy === undefined ? hide : (await gits.gitDirs(copy)).gitDir,
-        secret: hide,
+        secrets: [hide],
       });
     return {
       ...agentOpts(),
@@ -1417,7 +1417,13 @@ async function main(): Promise<void> {
       configRoot: copy,
       readable: copy === undefined ? [] : ["skills", "commands", "agents"].map((n) => copy.join(".claude", n)),
       hidden: [hide],
-      guard: { kind: "agent", worktree: cwd, taskDir: fspath.newAbs(kTask), approved: async () => true, secret: hide },
+      guard: {
+        kind: "agent",
+        worktree: cwd,
+        taskDir: fspath.newAbs(kTask),
+        approved: async () => true,
+        secrets: [hide],
+      },
       sandbox: process.platform === "win32" ? undefined : await scope(),
     };
   };
