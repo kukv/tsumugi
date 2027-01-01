@@ -334,7 +334,8 @@ describe("断ったときに、起こしたエージェントを止める", () =
       "別の相手の断り",
       async (e) => {
         const other = refusingBeforeRecord();
-        await expect(receive(e, other.m)).rejects.toBe(other.refusal);
+        // 外側の expect の rejects と待ちが重なると、bun 1.4.4 では止まる
+        expect(await receive(e, other.m).catch((err: unknown) => err)).toBe(other.refusal);
       },
     ],
     ["中断", (e) => e.m.interrupt(e.id)],
