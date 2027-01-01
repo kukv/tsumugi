@@ -31,7 +31,7 @@ type Props = {
   applied?: AppliedModelView;
   disabled?: boolean;
   onChoose: (choice: ChoiceView) => void;
-  // 渡すと、先頭に「自動」を出す。選べる AI が 1 つなら、もう選んであるときだけ出す
+  // 渡すと、先頭に「自動」を出す
   onChooseAuto?: () => void;
 };
 
@@ -63,8 +63,13 @@ export function ChoiceMenu({
         />
       }
     >
-      {onChooseAuto && (ais.length > 1 || fixed === undefined) && (
-        <CascadeItem current={fixed === undefined} onSelect={onChooseAuto}>
+      {onChooseAuto && (
+        <CascadeItem
+          current={fixed === undefined}
+          // AI が 1 つなら、自動で決まるのはモデルだけ
+          note={ais.length === 1 ? "作業の種類でモデルを選択" : undefined}
+          onSelect={onChooseAuto}
+        >
           {autoLabel}
         </CascadeItem>
       )}

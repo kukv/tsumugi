@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
-import { ApiError } from "../../api/client";
+import { ApiError, type SettingsView } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleBothAISettings, sampleSettings } from "../../testing/samples";
+import { sampleBothAISettings, sampleKinds, sampleSettings } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { autoChoice } from "../model/labels";
 import { SettingsDialog } from "./SettingsDialog";
@@ -49,6 +49,48 @@ export const エージェントが自動: Story = {
       settings: async () => ({ ...sampleBothAISettings, ai: { ...sampleBothAISettings.ai, agent: autoChoice } }),
     }),
   ],
+};
+
+// 作業の種類ごとのモデルを変えた設定
+const withKinds: SettingsView = {
+  ...sampleBothAISettings,
+  ai: {
+    ...sampleBothAISettings.ai,
+    claude: {
+      enabled: true,
+      model: "opus",
+      effort: "medium",
+      kinds: {
+        ...sampleKinds,
+        design: { model: "opus", effort: "high" },
+        review: { model: "", effort: "high" },
+      },
+    },
+  },
+};
+
+const openKinds: Story["play"] = async ({ canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  const [first] = await body.findAllByRole("button", { name: /作業の種類ごとのモデル/ });
+  if (first) await userEvent.click(first);
+};
+
+// たたんでいても、変えた種類が見出しに出る
+export const 種類ごとのモデル: Story = { decorators: [withApi({ settings: async () => withKinds })] };
+
+export const 種類ごとのモデルを開く: Story = { ...種類ごとのモデル, play: openKinds };
+
+// 使用率で選ぶための欄は出ない
+export const AIが1つで種類ごとのモデルを開く: Story = {
+  decorators: [
+    withApi({
+      settings: async () => ({
+        ...withKinds,
+        ai: { ...withKinds.ai, openai: { ...withKinds.ai.openai, enabled: false }, agent: autoChoice },
+      }),
+    }),
+  ],
+  play: openKinds,
 };
 
 // Codex を使えない OS

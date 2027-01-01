@@ -34,9 +34,15 @@ type Case<K extends keyof Api> = {
 const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
+const kinds = {
+  research: { model: "", effort: "" },
+  design: { model: "", effort: "" },
+  implementation: { model: "", effort: "" },
+  review: { model: "", effort: "" },
+};
 const ai = {
-  claude: { enabled: true, model: "", effort: "" },
-  openai: { enabled: false, model: "", effort: "" },
+  claude: { enabled: true, model: "", effort: "", kinds },
+  openai: { enabled: false, model: "", effort: "", kinds },
   lead: choice,
   agent: choice,
   preferred: "claude" as const,
