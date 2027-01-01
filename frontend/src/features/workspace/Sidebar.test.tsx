@@ -5,6 +5,7 @@ import type { AgentView, Api, RemoteWorkspaceView, TaskView } from "../../api/cl
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
+  cleanRemains,
   sampleActiveRemote,
   sampleLead,
   sampleTask,
@@ -24,6 +25,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onRestore: vi.fn(),
     onCloseAgent: vi.fn(),
     onReopenAgent: vi.fn(),
+    onDeleteAgents: vi.fn(),
   };
   renderWithApi(
     <Sidebar
@@ -99,6 +101,34 @@ test("クローズ済みのエージェントはたたんで並べ、開いて�
   await user.click(screen.getByRole("button", { name: "warden-tf のメニュー" }));
   await user.click(await screen.findByRole("button", { name: "エージェントを再開" }));
   await waitFor(() => expect(onReopenAgent).toHaveBeenCalledWith(closed));
+});
+
+test("クローズ済みのエージェントを、1 体ずつかまとめて削除でき、変更の残るものには印を出す", async () => {
+  const user = userEvent.setup();
+  const agents = sampleTeamTask.agents.map((a) =>
+    a.role === "agent" ? { ...a, status: "stopped" as const, closed: true } : a,
+  );
+  const [, aurora, warden] = agents;
+  const checkDeleteAgents = vi.fn(async () => [
+    { ...cleanRemains(aurora.id), uncommitted: ["main.go"], disposable: false },
+    cleanRemains(warden.id),
+  ]);
+  const task = { ...sampleTeamTask, agents };
+  const { onDeleteAgents } = renderSidebar(
+    { workspace: withTasks(task), selectedTaskId: task.id },
+    fakeApi({ checkDeleteAgents }),
+  );
+  // たたんでいるあいだは調べない
+  expect(checkDeleteAgents).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "クローズ済み 2" }));
+  expect(await screen.findByRole("button", { name: "aurora 未コミットの変更あり" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "warden-tf 停止中" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "warden-tf のメニュー" }));
+  await user.click(await screen.findByRole("button", { name: "エージェントを削除" }));
+  await waitFor(() => expect(onDeleteAgents).toHaveBeenCalledWith([warden]));
+  await user.click(screen.getByRole("button", { name: "すべて削除" }));
+  expect(onDeleteAgents).toHaveBeenLastCalledWith([aurora, warden]);
 });
 
 test("選んでいないリード付きのタスクには、エージェントの行を出さない", () => {

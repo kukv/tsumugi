@@ -23,6 +23,7 @@ export const queryKeys = {
   // 全部のタスクの分
   closeChecks: ["close-check"],
   closeCheck: (taskId: string) => ["close-check", taskId],
+  deleteCheck: (agentIds: string[]) => ["delete-check", ...agentIds],
   timeline: (agentId: string) => ["timeline", agentId],
   commands: (agentId: string) => ["commands", agentId],
   attachment: (attachmentId: string) => ["attachment", attachmentId],

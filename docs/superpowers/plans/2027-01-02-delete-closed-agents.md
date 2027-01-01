@@ -16,10 +16,10 @@
 
 ## Tasks
 
-- [ ] 1. domain: `closedAt`、`retired`、`overflowing(t, keep)`、`removeAgent`、`deletable`。`planSpawn` は消した名前を飛ばす。設定に `keepClosed`（0〜100 の整数、初期値 5）
-- [ ] 2. 保存: `closedAt`・`retired`・`keepClosed` を、無ければ今までどおりの形で読み書きする
-- [ ] 3. git: `countStray(worktree, b)`（HEAD のうち、b にも origin にも無いコミットの数）
-- [ ] 4. app: `deleteAgents`・`checkDelete`・`sweepClosed`、`closeAgent` の未コミットの確かめ、launch の `stopWorktree` と `isRunning`
-- [ ] 5. 道具: `ws_delete`、リードのスキル、時系列の表示
-- [ ] 6. 契約と画面: `checkDeleteAgents`・`deleteAgents`・`saveKeepClosed`、ダイアログ、一覧の印、設定の欄
-- [ ] 7. `docs/design.md`、全体の検査、レビュー、PR
+- [x] 1. domain: `closedAt`、`retired`、`overflowing(t, keep)`、`removeAgent`、`deletable`。`planSpawn` は消した名前を飛ばす。設定に `keepClosed`（0〜100 の整数、初期値 5）
+- [x] 2. 保存: `closedAt`・`retired`・`keepClosed` を、無ければ今までどおりの形で読み書きする
+- [x] 3. git: `countStray(worktree, b)`（HEAD のうち、b にも origin にも無いコミットの数）
+- [x] 4. app: `deleteAgents`・`checkDelete`・`sweepClosed`、`closeAgent` の未コミットの確かめ、launch の `stopWorktree` と `isRunning`
+- [x] 5. 道具: `ws_delete`、リードのスキル、時系列の表示
+- [x] 6. 契約と画面: `checkDeleteAgents`・`deleteAgents`・`saveKeepClosed`、ダイアログ、一覧の印、設定の欄
+- [x] 7. `docs/design.md`、全体の検査、レビュー、PR

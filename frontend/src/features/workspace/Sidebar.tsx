@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { ArchiveRestore, Ellipsis, type LucideIcon, MonitorSmartphone, Settings, Trash2 } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import type { AgentStatus, AgentView, TaskView, WorkspaceView } from "../../api/client";
@@ -11,6 +12,7 @@ import type { RemoteTarget } from "../remote/OpenedRemote";
 import { RemoteTasks } from "../remote/RemoteTasks";
 import { useRemoteStatus } from "../remote/useRemote";
 import { type AgentActions, AgentMenu } from "../task/AgentMenu";
+import { deleteCheckQuery } from "../task/closeCheck";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
@@ -193,6 +195,7 @@ function TaskRows({
   onSelect,
   onCloseAgent,
   onReopenAgent,
+  onDeleteAgents,
   ...actions
 }: TaskRowsProps) {
   const counterpart = leadOf(task);
@@ -202,7 +205,7 @@ function TaskRows({
   const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
   const open = members.filter((a) => !a.closed);
   const closed = members.filter((a) => a.closed);
-  const agentRow = (agent: AgentView, indent: boolean) => (
+  const agentRow = (agent: AgentView, indent: boolean, note: ReactNode = <StatusNote status={agent.status} />) => (
     <li key={agent.id}>
       <Row
         indent={indent}
@@ -212,7 +215,7 @@ function TaskRows({
         sub={agent.title === agent.name ? undefined : agent.name}
         // 切れた名前を確かめられるようにする
         tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
-        note={<StatusNote status={agent.status} />}
+        note={note}
         selected={agent.id === selectedAgentId}
         onClick={() => onSelect(task, agent)}
         menu={
@@ -221,6 +224,7 @@ function TaskRows({
             trigger={<MenuButton aria-label={`${agent.title} のメニュー`} />}
             onCloseAgent={onCloseAgent}
             onReopenAgent={onReopenAgent}
+            onDeleteAgents={onDeleteAgents}
           />
         }
       />
@@ -247,11 +251,62 @@ function TaskRows({
       {closed.length > 0 && (
         <div className="pl-5">
           <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
-            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, false))}</ul>
+            <ClosedAgents
+              agents={closed}
+              row={(a, note) => agentRow(a, false, note)}
+              onDeleteAll={() => onDeleteAgents(closed)}
+            />
           </Disclosure>
         </div>
       )}
     </li>
+  );
+}
+
+// クローズ済みのエージェントの行と、まとめて消すボタン。開いているあいだだけ描くので、残った変更もそのときだけ調べる
+function ClosedAgents({
+  agents,
+  row,
+  onDeleteAll,
+}: {
+  agents: AgentView[];
+  row: (agent: AgentView, note: ReactNode) => ReactNode;
+  onDeleteAll: () => void;
+}) {
+  const { api } = useApp();
+  const check = useQuery(
+    deleteCheckQuery(
+      api,
+      agents.map((a) => a.id),
+    ),
+  );
+  // 自動で削除されずに残る理由。調べられなければ出さない
+  const note = (a: AgentView) => {
+    const remains = check.data?.find((r) => r.agentId === a.id);
+    if (!remains || remains.disposable) return undefined;
+    return remains.uncommitted.length > 0 ? "未コミットの変更あり" : "要確認";
+  };
+  return (
+    <ul className="m-0 flex list-none flex-col gap-px p-0">
+      {agents.map((a) => row(a, note(a)))}
+      <li>
+        <button
+          type="button"
+          onClick={(e) => {
+            // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(FootButton と同じ)
+            e.currentTarget.focus();
+            onDeleteAll();
+          }}
+          className={cx(
+            "flex h-7 w-full items-center gap-2 rounded-control px-2 text-left text-xs text-ink-sub hover:bg-hover hover:text-ink",
+            focusRing,
+          )}
+        >
+          <Trash2 aria-hidden="true" className="size-3.5" strokeWidth={1.8} />
+          すべて削除
+        </button>
+      </li>
+    </ul>
   );
 }
 

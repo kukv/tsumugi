@@ -6,6 +6,7 @@ export type DialogTarget =
   | { kind: "newTask" | "newWorkspace" | "settings" | "remote" }
   | { kind: "closeTask" | "archiveTask"; taskId: string }
   | { kind: "closeAgent"; agentId: string }
+  | { kind: "deleteAgents"; agentIds: string[] }
   | { kind: "closeWorkspace" | "renameWorkspace" | "editPolicy"; name: string };
 
 // 開いているダイアログと、その対象
@@ -13,6 +14,7 @@ export type OpenDialog =
   | { kind: "newWorkspace" | "settings" | "remote" }
   | { kind: "closeTask" | "archiveTask"; task: TaskView }
   | { kind: "closeAgent"; agent: AgentView }
+  | { kind: "deleteAgents"; agents: AgentView[] }
   | { kind: "newTask" | "closeWorkspace" | "renameWorkspace" | "editPolicy"; workspace: WorkspaceView };
 
 // 対象を引く。もうツリーに無ければ null。リモート接続のダイアログは、設定がオフなら null
@@ -44,6 +46,14 @@ function resolve(
         .flatMap((t) => t.agents)
         .find((a) => a.id === target.agentId);
       return agent ? { kind: target.kind, agent } : null;
+    }
+    case "deleteAgents": {
+      // 確かめているあいだに再開したものは外す
+      const agents = workspaces
+        .flatMap((w) => w.tasks)
+        .flatMap((t) => t.agents)
+        .filter((a) => a.closed && target.agentIds.includes(a.id));
+      return agents.length > 0 ? { kind: target.kind, agents } : null;
     }
     case "closeWorkspace":
     case "renameWorkspace":
