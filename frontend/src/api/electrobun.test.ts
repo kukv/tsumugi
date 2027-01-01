@@ -45,7 +45,7 @@ const taskView = {
   outcomes: [],
 };
 const policy = { text: "text", exists: true };
-const usageWindow = { known: true, percent: 1, resetsAt: "" };
+const usageWindow = { name: "5h", percent: 1, resetsAt: "" };
 
 // Api のメソッドごとの引数と、bun へ送る params、bun が返す値(画面にそのまま届く)。引数の値はどれも違うので、取り違えると落ちる。
 // 型が同じ要求(closeTask と discardTask など)の取り違えは型検査では見つからないので、ここで確かめる
@@ -217,7 +217,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
           {
             id: "task",
             title: "title",
-            agents: [{ id: "agent", role: "lead", status: "unknown", closed: false }],
+            agents: [{ id: "agent", role: "lead", status: "unknown", closed: false, name: "", title: "" }],
           },
         ],
       },
@@ -237,7 +237,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   planUsage: {
     args: [],
     params: undefined,
-    value: { known: true, fiveHour: usageWindow, weekly: usageWindow, takenAt: "" },
+    value: [{ ai: "claude", windows: [usageWindow], takenAt: "" }],
   },
   activities: {
     args: ["agent"],

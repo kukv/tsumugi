@@ -707,10 +707,10 @@ describe("TestPlanUsageReadsWindows", () => {
     if (got === undefined) return;
     const plan = got;
     expect(plan.takenAt.getTime()).toBeGreaterThanOrEqual(before);
-    expect(plan.fiveHour?.percent).toBe(42);
-    expect(plan.fiveHour?.resetsAt).toEqual(new Date("2026-12-26T09:00:00Z"));
-    expect(plan.weekly?.percent).toBe(63);
-    expect(plan.weekly?.resetsAt).toBeUndefined();
+    expect(plan.windows.map((w) => [w.name(), w.percent, w.resetsAt])).toEqual([
+      ["5h", 42, new Date("2026-12-26T09:00:00Z")],
+      ["週", 63, undefined],
+    ]);
     // 手元の記録を読む分は飛ばしてもらう
     const req = await fp.waitLine(
       (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage",

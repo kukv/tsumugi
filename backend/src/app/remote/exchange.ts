@@ -11,6 +11,11 @@ const silenceMs = 30_000;
 const changedDelayMs = 1_000;
 // 頼みを始めてから、次を始めるまでにあける時間。相手に届く通数の上限に当たらないようにする。
 const askGapMs = 750;
+// 答え始めてから、次を答え始めるまでにあける時間。記録を読む回数を抑える。
+// askGapMs より短くして、ふつうの相手は待たせない。
+const answerGapMs = 500;
+// 答えるのを待たせる頼みの数の上限。通信の揺れで詰まって届く分は断らない
+const maxPending = 4;
 
 export const notConnected = () => new ConflictError("相手の PC とつながっていません");
 const unsupported = () => new ConflictError("相手の tsumugi では使えません");
@@ -104,6 +109,10 @@ export class Exchange {
   // 頼みを始めてから askGapMs の間だけある
   private cancelGap: (() => void) | undefined;
   private answering = false;
+  // 答えるのを待っている頼み。届いた順
+  private readonly pending: (() => Promise<void>)[] = [];
+  // 答え始めてから answerGapMs の間だけある
+  private cancelAnswerGap: (() => void) | undefined;
   // 相手が一度でも一覧を頼んできた
   private asked = false;
   private cancelChanged: (() => void) | undefined;
@@ -199,6 +208,8 @@ export class Exchange {
     this.cancelChanged?.();
     this.cancelTimelineChanged?.();
     this.cancelGap?.();
+    this.cancelAnswerGap?.();
+    this.pending.length = 0;
     this.tasksNotice.cancel();
     this.reading?.notice.cancel();
     if (this.asking !== undefined) this.take(this.asking.id)?.job.reject(notConnected());
@@ -262,31 +273,50 @@ export class Exchange {
     const { id, agent } = m;
     const operation = this.own.find((o) => o === m.operation);
     if (operation === undefined) return this.refuse(id, "unsupported");
-    // busy で断っても相手はその会話を開いているので覚える。読んでいる途中の変化も知らせるので、答える前に覚える
-    if (operation === "timeline" && agent !== undefined) this.watch(agent);
-    if (this.answering) return this.refuse(id, "busy");
+    const full = this.pending.length >= maxPending;
     switch (operation) {
       case "tasks":
-        // 読んでいる途中の変化も知らせるので、答える前に立てる
+        if (full) return this.refuse(id, "busy");
+        // 待たせている間と読んでいる途中の変化も知らせるので、届いたときに立てる
         this.asked = true;
-        void this.answer(
-          id,
-          () => this.readTasks(),
-          (e) => console.warn("相手の PC にタスクの一覧を返せません", { err: errorText(e) }),
+        this.pending.push(() =>
+          this.answer(
+            id,
+            () => this.readTasks(),
+            (e) => console.warn("相手の PC にタスクの一覧を返せません", { err: errorText(e) }),
+          ),
         );
-        return;
+        break;
       case "timeline":
         if (agent === undefined) return this.refuse(id, "failed");
-        void this.answer(
-          id,
-          () => this.readTimeline(agent),
-          // エラーの文は会話の中身を持ちうるので、種類だけを残す
-          (e) => console.warn("相手の PC に会話を返せません", { err: e instanceof Error ? e.name : typeof e }),
+        // busy で断っても相手はその会話を開いているので覚える。待たせている間の変化も知らせるので、届いたときに覚える
+        this.watch(agent);
+        if (full) return this.refuse(id, "busy");
+        this.pending.push(() =>
+          this.answer(
+            id,
+            () => this.readTimeline(agent),
+            // エラーの文は会話の中身を持ちうるので、種類だけを残す
+            (e) => console.warn("相手の PC に会話を返せません", { err: e instanceof Error ? e.name : typeof e }),
+          ),
         );
-        return;
+        break;
       default:
         operation satisfies never;
     }
+    this.answerNext();
+  }
+
+  // 前の頼みに答え終え、answerGapMs たっていれば、次に答える。
+  private answerNext(): void {
+    if (this.closed || this.answering || this.cancelAnswerGap !== undefined) return;
+    const next = this.pending.shift();
+    if (next === undefined) return;
+    this.cancelAnswerGap = this.d.after(answerGapMs, () => {
+      this.cancelAnswerGap = undefined;
+      this.answerNext();
+    });
+    void next();
   }
 
   private watch(agent: string | undefined): void {
@@ -341,6 +371,7 @@ export class Exchange {
       this.refuse(id, "failed");
     } finally {
       this.answering = false;
+      this.answerNext();
     }
   }
 

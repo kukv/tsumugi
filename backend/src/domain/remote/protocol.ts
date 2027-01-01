@@ -6,8 +6,8 @@ import { ValidationError } from "../errors";
 const knownOperations = ["tasks", "timeline"] as const;
 export type Operation = (typeof knownOperations)[number];
 
-// この版が相手に許し、こちらからも頼む操作。会話を渡し始めるのは、この 1 行に "timeline" を足すとき。
-export const operations: readonly Operation[] = ["tasks"];
+// この版が相手に許し、こちらからも頼む操作。
+export const operations: readonly Operation[] = ["tasks", "timeline"];
 
 const refusedReasons = ["unsupported", "busy", "failed", "not_found"] as const;
 export type RefusedReason = (typeof refusedReasons)[number];

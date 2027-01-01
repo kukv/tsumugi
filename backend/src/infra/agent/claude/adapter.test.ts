@@ -409,8 +409,7 @@ describe("TestProbePlanUsage", () => {
     const f = fakeSpawner({ controls: { get_usage: { response } } });
     const got = await new ClaudeAdapter(fakeBin, f.spawn).planUsage(startOpts());
     expect(got).toBeDefined();
-    expect(got?.fiveHour?.percent).toBe(42);
-    expect(got?.weekly?.percent).toBe(63);
+    expect(got?.windows.map((w) => w.percent)).toEqual([42, 63]);
     // 一覧を取るときと同じく、フックも MCP サーバーも読まず、セッションも残さない
     const so: SpawnOptions = f.last().spawnOptions;
     expect(so.args).toContain("--no-session-persistence");

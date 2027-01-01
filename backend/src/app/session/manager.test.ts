@@ -857,26 +857,27 @@ describe("stopAll のあとは起動しない", () => {
 // --- 使用率 ---
 
 const plan = new usage.Plan({
-  fiveHour: new usage.Window({ percent: 42 }),
-  weekly: undefined,
+  windows: [new usage.Window({ minutes: 300, percent: 42 })],
   takenAt: now,
 });
+
+const claudeOnly = (p: usage.Plan): usage.Plans => new Map([["claude", p]]);
 
 // 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
 const newerPlan = () =>
   new usage.Plan({
-    fiveHour: new usage.Window({ percent: 50 }),
+    windows: [new usage.Window({ minutes: 300, percent: 50 })],
     takenAt: new Date(now.getTime() + 1000),
   });
 describe("TestPlanUsageProbesWithoutRunningProcess", () => {
   test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
     const e = newEnv("");
     e.cli.setPlanUsage(plan);
-    expect(await e.m.planUsage()).toEqual(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
     expect(e.cli.planProbes()).toEqual([probeSpec]);
     // 覚えているので、取れなくなっても前の値を返す
     e.cli.setPlanUsage(undefined);
-    expect(await e.m.planUsage()).toEqual(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
   });
 
   test("動いているプロセスから取れたら、一時的な問い合わせはしない", async () => {
@@ -895,15 +896,25 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     // 断るようになった(API キーの契約など)。一時的な claude で聞いても同じなので起こさない
     e.cli.last().setPlanUsage(undefined);
     e.cli.setPlanUsage(newerPlan());
-    expect(await e.m.planUsage()).toEqual(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
     expect(e.cli.planProbes()).toEqual([]);
+  });
+
+  test("ほかの AI のプロセスには聞かず、動いていないものとして一時的に問い合わせる", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().ai = "openai";
+    e.cli.last().setPlanUsage(newerPlan());
+    e.cli.setPlanUsage(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
+    expect(e.cli.planProbes()).toHaveLength(1);
   });
 
   test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
     const e = newEnv("");
     e.cli.setPlanUsage(plan);
     const got = await Promise.all([e.m.planUsage(), e.m.planUsage()]);
-    expect(got).toEqual([plan, plan]);
+    expect(got).toEqual([claudeOnly(plan), claudeOnly(plan)]);
     expect(e.cli.planProbes()).toHaveLength(1);
     // 終わったあとの呼び出しは、また問い合わせる
     await e.m.planUsage();
@@ -914,7 +925,7 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     const e = newEnv("");
     e.cli.setPlanUsage(plan);
     await e.m.stopAll();
-    expect(await e.m.planUsage()).toBeUndefined();
+    expect(await e.m.planUsage()).toEqual(new Map());
     expect(e.cli.planProbes()).toEqual([]);
   });
 
@@ -937,7 +948,7 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     await stopping;
     expect(stopped).toBe(true);
     // 取り消した問い合わせは投げずに、覚えている値(まだ無い)を返す
-    expect(await asking).toBeUndefined();
+    expect(await asking).toEqual(new Map());
   });
 
   test("一時的な問い合わせの途中に killAll が来たら取り消す", async () => {
@@ -948,7 +959,7 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     e.m.killAll();
     expect(e.cli.planProbeSignals()[0]?.aborted).toBe(true);
     release();
-    expect(await asking).toBeUndefined();
+    expect(await asking).toEqual(new Map());
   });
 
   test("一時的な問い合わせで取れなければ、覚えている値を返す", async () => {
@@ -957,7 +968,7 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
     await e.m.stop(e.id);
-    expect(await e.m.planUsage()).toEqual(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
     expect(e.cli.planProbes()).toHaveLength(1);
   });
 });
@@ -1176,16 +1187,16 @@ describe("TestPlanUsageKeepsNewer", () => {
     const e = newEnv("");
     await send(e, "hello");
     const newer = new usage.Plan({
-      fiveHour: new usage.Window({ percent: 50 }),
+      windows: [new usage.Window({ minutes: 300, percent: 50 })],
       takenAt: new Date(now.getTime() + 1000),
     });
     e.cli.last().setPlanUsage(newer);
     await e.m.planUsage();
     // 遅れて返った、前に取った値では上書きしない
     e.cli.last().setPlanUsage(plan);
-    expect(await e.m.planUsage()).toEqual(plan);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(plan));
     await e.m.stop(e.id);
-    expect(await e.m.planUsage()).toEqual(newer);
+    expect(await e.m.planUsage()).toEqual(claudeOnly(newer));
   });
 });
 

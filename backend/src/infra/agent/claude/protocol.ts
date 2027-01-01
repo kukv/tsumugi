@@ -256,15 +256,19 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
-// windowOf は使用率の枠 1 つを読む。割合が無ければ undefined。戻る時刻が読めなければ、時刻だけを無しにする。
-function windowOf(v: unknown): usage.Window | undefined {
+// 枠の長さ(分)。返事には入っていない。
+const fiveHourMinutes = 5 * 60;
+const weekMinutes = 7 * 24 * 60;
+
+// windowOf は長さが minutes の使用率の枠 1 つを読む。割合が無ければ undefined。戻る時刻が読めなければ、時刻だけを無しにする。
+function windowOf(v: unknown, minutes: number): usage.Window | undefined {
   const o = asObject(v);
   const percent = num(o?.["utilization"]);
   if (o === undefined || percent === undefined) return undefined;
   const raw = str(o["resets_at"]);
   const at = new Date(raw);
   const resetsAt: Date | undefined = raw === "" || Number.isNaN(at.getTime()) ? undefined : at;
-  return new usage.Window({ percent, resetsAt });
+  return new usage.Window({ minutes, percent, resetsAt });
 }
 
 // planOf は get_usage の返事からプランの使用率を読む。プランの上限が使えない(API キーなど)か、
@@ -273,10 +277,12 @@ export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): usage.Pl
   const r = asObject(res);
   if (r === undefined || r["rate_limits_available"] !== true) return undefined;
   const limits = asObject(r["rate_limits"]);
-  const fiveHour = windowOf(limits?.["five_hour"]);
-  const weekly = windowOf(limits?.["seven_day"]);
-  if (fiveHour === undefined && weekly === undefined) return undefined;
-  return new usage.Plan({ fiveHour, weekly, takenAt });
+  const windows = [
+    windowOf(limits?.["five_hour"], fiveHourMinutes),
+    windowOf(limits?.["seven_day"], weekMinutes),
+  ].filter((w) => w !== undefined);
+  if (windows.length === 0) return undefined;
+  return new usage.Plan({ windows, takenAt });
 }
 
 // contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ undefined。

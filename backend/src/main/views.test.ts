@@ -31,10 +31,11 @@ import {
   commandViews,
   contextUsageView,
   itemViews,
-  planUsageView,
+  planUsageViews,
   pullRequestView,
   remoteView,
   remoteTimelineView,
+  remoteWorkspaceViews,
   repoOptionViews,
   taskView,
   treeView,
@@ -488,30 +489,33 @@ describe("repoOptionViews", () => {
   });
 });
 
-describe("TestPlanUsageView", () => {
+describe("TestPlanUsageViews", () => {
   const takenAt = new Date(Date.UTC(2026, 11, 26, 9, 0, 0));
-  const noWindow = { known: false, percent: 0, resetsAt: "" };
 
-  test("値が無ければ known が false で、ほかはゼロ値", () => {
-    expect(planUsageView(undefined)).toEqual({ known: false, fiveHour: noWindow, weekly: noWindow, takenAt: "" });
+  test("取れた AI が無いか、枠が無ければ []", () => {
+    expect(planUsageViews(new Map())).toEqual([]);
+    expect(planUsageViews(new Map([["openai", new usage.Plan({ windows: [], takenAt })]]))).toEqual([]);
   });
 
-  test("取れた枠と時刻を詰める。取れない枠と戻る時刻はゼロ値", () => {
-    const plan = new usage.Plan({
-      fiveHour: new usage.Window({
-        percent: 42,
-        resetsAt: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)),
-      }),
-      takenAt,
-    });
-    expect(planUsageView(plan)).toEqual({
-      known: true,
-      fiveHour: { known: true, percent: 42, resetsAt: "2026-12-26T12:00:00.000Z" },
-      weekly: noWindow,
-      takenAt: "2026-12-26T09:00:00.000Z",
-    });
-    const weekly = new usage.Plan({ weekly: new usage.Window({ percent: 7 }), takenAt });
-    expect(planUsageView(weekly).weekly).toEqual({ known: true, percent: 7, resetsAt: "" });
+  test("Claude、OpenAI の順に、枠の名前と戻る時刻を詰める。分からない時刻は空", () => {
+    const openai = new usage.Plan({ windows: [new usage.Window({ minutes: 43200, percent: 7 })], takenAt });
+    const resetsAt = new Date(Date.UTC(2026, 11, 26, 12, 0, 0));
+    const claude = new usage.Plan({ windows: [new usage.Window({ minutes: 300, percent: 42, resetsAt })], takenAt });
+    expect(
+      planUsageViews(
+        new Map([
+          ["openai", openai],
+          ["claude", claude],
+        ]),
+      ),
+    ).toEqual([
+      {
+        ai: "claude",
+        windows: [{ name: "5h", percent: 42, resetsAt: "2026-12-26T12:00:00.000Z" }],
+        takenAt: "2026-12-26T09:00:00.000Z",
+      },
+      { ai: "openai", windows: [{ name: "30日", percent: 7, resetsAt: "" }], takenAt: "2026-12-26T09:00:00.000Z" },
+    ]);
   });
 });
 
@@ -661,4 +665,14 @@ describe("remoteTimelineView", () => {
       ],
     });
   });
+});
+
+test("相手のエージェントの名前と表示名を詰め、届かなかったものは空にする", () => {
+  const a = { id: "a1", role: "agent" as const, status: "idle" as const, closed: false };
+  const agents = [{ ...a, name: "impl", title: "実装" }, a];
+  const got = remoteWorkspaceViews([{ title: "w", tasks: [{ id: "t1", title: "t", agents }] }]);
+  expect(got[0]?.tasks[0]?.agents).toEqual([
+    { ...a, name: "impl", title: "実装" },
+    { ...a, name: "", title: "" },
+  ]);
 });

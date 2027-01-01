@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentView, TaskView } from "../api/client";
+import type { RemoteTarget } from "../features/remote/OpenedRemote";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { useDoneTasks } from "../features/workspace/useDoneTasks";
 import { useLastSeen } from "../features/workspace/useLastSeen";
@@ -18,6 +19,8 @@ export function useViewing() {
   // 通知から開く会話と確認。その確認まで送り終えるか、自分で会話を選んだら捨てる
   const [openTarget, setOpenTarget] = useState<OpenTarget | null>(null);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
+  // 開いている相手の会話。保存せず、手元の「最後に見ていたもの」にも書かない。無ければ手元の会話
+  const [remoteTarget, setRemoteTarget] = useState<RemoteTarget | null>(null);
   useAgentEvents((target) => {
     setOpenTarget(target);
     // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
@@ -26,9 +29,13 @@ export function useViewing() {
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
+  // 通知では、手元がその会話に変わってから相手の会話を離れる。先に離れると、間の描画で前の手元の会話を見たことになる。
+  // effect でなく描画中に合わせるので、間の描画は出ない
+  if (remoteTarget && openTarget && openTarget.agentId === agent?.id) setRemoteTarget(null);
   const windowFocused = useWindowFocused();
-  // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき
-  const viewingTaskId = windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
+  // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき。相手の会話の間は手元を見ていない
+  const viewingTaskId =
+    !remoteTarget && windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
   const doneTaskIds = useDoneTasks(tree.data, viewingTaskId);
   const workspaceName = workspace?.name ?? null;
 
@@ -43,7 +50,7 @@ export function useViewing() {
 
   // 出している会話をバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
   // 出ないだけなので、画面には出さない
-  const viewingAgentId = agent?.id ?? "";
+  const viewingAgentId = remoteTarget ? "" : (agent?.id ?? "");
   useEffect(() => {
     api.setViewing(viewingAgentId).catch(() => {});
   }, [api, viewingAgentId]);
@@ -51,6 +58,7 @@ export function useViewing() {
   // 利用者の操作で会話を切り替える。通知の確認が出ないままでも、後で会話やフォーカスを奪わないようにする
   const openAgent = (t: TaskView, a: AgentView | null) => {
     setOpenTarget(null);
+    setRemoteTarget(null);
     seeTask(t, a);
   };
   const openTask = (t: TaskView) => openAgent(t, leadOf(t));
@@ -59,6 +67,7 @@ export function useViewing() {
   const selectWorkspace = useCallback(
     (name: string) => {
       setOpenTarget(null);
+      setRemoteTarget(null);
       seeWorkspace(name);
       if (name !== workspaceName) setRenamingTaskId(null);
     },
@@ -74,9 +83,21 @@ export function useViewing() {
   // 名前を変える欄は会話の見出しに出るので、先にそのタスクを開く
   const startRename = (t: TaskView) => {
     if (t.id !== task?.id) openTask(t);
+    setRemoteTarget(null);
     setRenamingTaskId(t.id);
   };
   const endRename = () => setRenamingTaskId(null);
+
+  // 名前を変える欄は、⌘1〜⌘5 と同じくフォーカスを失わずに消えるので、印も外す
+  const openRemote = (target: RemoteTarget) => {
+    setOpenTarget(null);
+    setRenamingTaskId(null);
+    setRemoteTarget(target);
+  };
+  const leaveRemote = () => {
+    setOpenTarget(null);
+    setRemoteTarget(null);
+  };
 
   return {
     tree,
@@ -95,5 +116,8 @@ export function useViewing() {
     renamingTaskId,
     startRename,
     endRename,
+    remoteTarget,
+    openRemote,
+    leaveRemote,
   };
 }

@@ -27,7 +27,7 @@ export class Manager {
 
   constructor(deps: Deps) {
     this.deps = deps;
-    this.usage = new PlanUsage(deps.cli, deps.probe);
+    this.usage = new PlanUsage("claude", deps.cli, deps.probe);
     this.host = {
       models: new Models(deps.models),
       isClosing: () => this.closing,
@@ -112,10 +112,11 @@ export class Manager {
     return this.host.models.list(ai, signal);
   }
 
-  // planUsage はプランの使用率を返す。動いているプロセスに登録順に問い合わせる。本体は usage.ts。
-  planUsage(signal?: AbortSignal): Promise<usage.Plan | undefined> {
+  // planUsage は AI ごとのプランの使用率を返す。一度も取れていない AI は入れない。動いているプロセスに登録順に問い合わせる。本体は usage.ts。
+  async planUsage(signal?: AbortSignal): Promise<usage.Plans> {
     // 待つ間に sessions が変わっても、始めたときの一覧で回す
-    return this.usage.get([...this.sessions.values()], signal);
+    const claude = await this.usage.get([...this.sessions.values()], signal);
+    return new Map(claude === undefined ? [] : [["claude", claude]]);
   }
 
   // stopAll は全部のプロセスを並行して止め、全部終わるまで待つ。止められなかったものはログに残すだけで、reject しない。
