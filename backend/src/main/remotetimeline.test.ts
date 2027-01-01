@@ -6,8 +6,6 @@ import * as filestore from "../infra/filestore/filestore";
 import type { RemoteTimelineView } from "../rpc/views";
 import * as timelinetest from "../timelinetest/timelinetest";
 import {
-  agentName,
-  agentTitle,
   cannotListen,
   connected,
   dirs,
@@ -137,8 +135,8 @@ function flows(open: () => Promise<Net>) {
 describe("偽の Transport", () => {
   flows(memory);
 
-  // 渡さない文字列。エージェントの名前と表示名も、会話を渡し始めるまでは出さない
-  const hidden = ["a", "b"].flatMap((l) => [...markers(l), agentName(l), agentTitle(l)]);
+  // 渡さない文字列
+  const hidden = ["a", "b"].flatMap((l) => markers(l));
   const parsed = (lines: readonly string[]) => lines.map((l) => JSON.parse(l) as Record<string, unknown>);
   const hello = (lines: readonly string[]) => parsed(lines).find((m) => m["type"] === "hello")?.["operations"];
 

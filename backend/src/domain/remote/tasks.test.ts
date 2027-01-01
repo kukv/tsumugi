@@ -86,6 +86,8 @@ describe("shareTasks", () => {
       role: "lead" as const,
       status: "working" as const,
       closed: false,
+      name: "lead",
+      title: "lead",
     });
     expect(shared).toEqual([
       {
@@ -101,6 +103,8 @@ describe("shareTasks", () => {
                 role: "agent" as const,
                 status: "working" as const,
                 closed: true,
+                name: "impl",
+                title: "実装",
               },
             ],
           },
@@ -114,10 +118,19 @@ describe("shareTasks", () => {
   test("渡さない項目とアーカイブ済みのタスクは JSON に出ない", () => {
     const json = remote.formatTasks(shared);
     expect(json).not.toContain(mark);
-    expect([...keys(JSON.parse(json))].sort()).toEqual(["agents", "closed", "id", "role", "status", "tasks", "title"]);
+    expect([...keys(JSON.parse(json))].sort()).toEqual([
+      "agents",
+      "closed",
+      "id",
+      "name",
+      "role",
+      "status",
+      "tasks",
+      "title",
+    ]);
   });
 
-  test("エージェントの名前に付くリポのフォルダ名は、JSON に出ない", () => {
+  test("リポのフォルダ名は、エージェントの名前と表示名の中にだけ出る", () => {
     const folder = "himitsu-folder";
     const repoDir = fspathtest.abs(`/ghq/owner/${folder}`);
     const base = branch.newName("main");
@@ -145,8 +158,10 @@ describe("shareTasks", () => {
       );
     }
     const sent = remote.shareTasks([open("work")], [planned], statusOf);
-    expect(sent[0]?.tasks[0]?.agents).toHaveLength(3);
-    expect(remote.formatTasks(sent)).not.toContain(folder);
+    const agents = sent[0]?.tasks[0]?.agents ?? [];
+    expect(agents.map((x) => x.name)).toEqual(planned.members().map((m) => m.name.toString()));
+    const rest = JSON.stringify(sent, (key, v: unknown) => (key === "name" || key === "title" ? undefined : v));
+    expect(rest).not.toContain(folder);
   });
 
   test("状態は ID ごとに引き、ワークスペースの表示名を使う", () => {
@@ -205,13 +220,13 @@ describe("parseTasks", () => {
     });
   });
 
-  test("エージェントの名前と表示名は、届いても落とす", () => {
-    expect(Object.keys(firstAgent({ name: mark, title: mark }) ?? {}).sort()).toEqual([
-      "closed",
-      "id",
-      "role",
-      "status",
-    ]);
+  test("エージェントの名前と表示名を読む。無いほうの項目は持たない", () => {
+    expect(firstAgent({ name: "impl", title: "実装" })).toMatchObject({ name: "impl", title: "実装" });
+    const keysOf = (fields: object) => Object.keys(firstAgent(fields) ?? {}).sort();
+    const base = ["closed", "id", "role", "status"];
+    expect(keysOf({})).toEqual(base);
+    expect(keysOf({ name: "impl" })).toEqual([...base, "name"].sort());
+    expect(keysOf({ title: "実装" })).toEqual([...base, "title"].sort());
   });
 
   test("知らない項目は落とす", () => {
@@ -247,6 +262,10 @@ describe("parseTasks", () => {
     expect(got[0]?.title).toBe(clean);
     expect(got[0]?.tasks[0]?.id).toBe(" t\u200b1");
     expect(got[0]?.tasks[0]?.title).toBe("😀".repeat(200));
+    expect(firstAgent({ name: dirty, title: "😀".repeat(201) })).toMatchObject({
+      name: clean,
+      title: "😀".repeat(200),
+    });
   });
 
   const many = (...counts: number[]) =>
@@ -295,6 +314,10 @@ describe("parseTasks", () => {
       agentText({ role: 1 }),
       agentText({ status: 1 }),
       agentText({ closed: mark }),
+      agentText({ name: 1 }),
+      agentText({ name: null }),
+      agentText({ name: { x: mark } }),
+      agentText({ title: [mark] }),
     ];
     for (const text of bad) {
       let caught: unknown;

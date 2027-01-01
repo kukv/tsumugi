@@ -25,6 +25,8 @@ const agent = (status: RemoteAgentView["status"], extra: Partial<RemoteAgentView
   role: "agent",
   status,
   closed: false,
+  name: "",
+  title: "",
   ...extra,
 });
 

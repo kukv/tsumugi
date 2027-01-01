@@ -338,6 +338,8 @@ export function remoteWorkspaceViews(ws: readonly remote.SharedWorkspace[]): Rem
         role: a.role,
         status: a.status,
         closed: a.closed,
+        name: a.name ?? "",
+        title: a.title ?? "",
       })),
     })),
   }));

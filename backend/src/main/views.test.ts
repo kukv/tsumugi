@@ -33,6 +33,7 @@ import {
   planUsageView,
   pullRequestView,
   remoteTimelineView,
+  remoteWorkspaceViews,
   repoOptionViews,
   taskView,
   treeView,
@@ -616,4 +617,14 @@ describe("remoteTimelineView", () => {
       ],
     });
   });
+});
+
+test("相手のエージェントの名前と表示名を詰め、届かなかったものは空にする", () => {
+  const a = { id: "a1", role: "agent" as const, status: "idle" as const, closed: false };
+  const agents = [{ ...a, name: "impl", title: "実装" }, a];
+  const got = remoteWorkspaceViews([{ title: "w", tasks: [{ id: "t1", title: "t", agents }] }]);
+  expect(got[0]?.tasks[0]?.agents).toEqual([
+    { ...a, name: "impl", title: "実装" },
+    { ...a, name: "", title: "" },
+  ]);
 });
