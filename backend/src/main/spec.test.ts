@@ -506,7 +506,7 @@ describe("TestSpecSecret", () => {
     for (const on of [true, false]) {
       const a = agentGuard(await build(solo.tk, solo.a, { sandbox: on }));
       const l = leadGuard(await build(lead.tk, lead.o, { sandbox: on }));
-      expect(strs([a.secret, l.secret])).toEqual([
+      expect(strs([...a.secrets, ...l.secrets])).toEqual([
         fspathtest.path("/support/remote"),
         fspathtest.path("/support/remote"),
       ]);
@@ -532,7 +532,7 @@ describe("TestSpecSandbox", () => {
         repoDir: a.repoDir,
         copies,
         copyGitDir: fakeGitDirs(copyDir(a.id)).gitDir,
-        secret: fspathtest.abs("/support/remote"),
+        secrets: [fspathtest.abs("/support/remote")],
       }),
     );
     expect(asked).toEqual([a.worktree.toString(), copyDir(a.id).toString()]);
@@ -557,7 +557,7 @@ describe("TestSpecSandbox", () => {
         agents,
         taskDir: tk.dir,
         copies,
-        secret: fspathtest.abs("/support/remote"),
+        secrets: [fspathtest.abs("/support/remote")],
       }),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)

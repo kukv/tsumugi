@@ -347,7 +347,7 @@ describe("compose", () => {
       expect(opts?.configRoot?.toString()).toBe(copy);
       expect(ready).toEqual([true]);
       expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-      expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir()]);
     },
     gittest.timeout,
   );
@@ -391,7 +391,7 @@ describe("compose", () => {
       await watch.until("エージェントの起動", () => mine() !== undefined);
       const opts = mine();
       expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-      expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir()]);
 
       expect(await c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
       expect(await c.handlers.remoteStatus(undefined)).toMatchObject({ ok: true, value: { code: "", peers: [] } });

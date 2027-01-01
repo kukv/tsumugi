@@ -123,7 +123,7 @@ function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean):
         return now.role === "agent" && now.approval === "approved";
       }
     : async () => true;
-  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, secret: d.remoteDir };
+  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, secrets: [d.remoteDir] };
 }
 
 // leadGuard はリードのガードの範囲を組む。エージェントを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
@@ -131,7 +131,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   return {
     kind: "lead",
     taskDir: t.dir,
-    secret: d.remoteDir,
+    secrets: [d.remoteDir],
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
       return { own: task.leadCheckouts(now).map((c) => c.worktree), agents: now.agentWorktrees() };
@@ -149,7 +149,7 @@ async function agentScope(a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Pr
     repoDir: a.repoDir,
     copies: d.configRoots.root,
     copyGitDir: copy.gitDir,
-    secret: d.remoteDir,
+    secrets: [d.remoteDir],
   });
 }
 
@@ -168,7 +168,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
     agents: t.agentWorktrees(),
     taskDir: t.dir,
     copies: d.configRoots.root,
-    secret: d.remoteDir,
+    secrets: [d.remoteDir],
   });
 }
 
