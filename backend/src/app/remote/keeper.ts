@@ -18,7 +18,7 @@ export class Keeper {
   // 覚えた順
   private readonly known = new Map<Fingerprint, KnownPeer>();
   // 置き場所にある相手。並びの中でだけ変える。known は close と reset でその場で空になるので、
-  // 閉じる前に呼んだ保存が、前の役を失わないように別に持つ
+  // その前に呼んだ保存が、前の役を失わないように別に持つ
   private readonly stored = new Map<Fingerprint, KnownPeer>();
 
   constructor(repository: Repository, lock: Lock) {
@@ -39,7 +39,7 @@ export class Keeper {
   }
 
   // 錠を取って読む。別の tsumugi が持っていれば "busy"。投げるときは、錠を外している。
-  // close と入れ違いになったら何も持たない(返す値は使わない)。
+  // close か reset と入れ違いになったら何も持たない(返す値は使わない)。
   open(): Promise<"open" | "busy"> {
     const epoch = this.epoch;
     return this.serial.run(async () => {
@@ -109,8 +109,8 @@ export class Keeper {
   // 鍵が無ければ create で作り、保存できてから持つ。
   ensureIdentity(create: () => Identity): Promise<Identity> {
     return this.write(async (epoch) => {
-      // 閉じたあとは鍵を捨てているので、ここで見ないと、もう 1 つ作ろうとする
-      if (epoch !== this.epoch) throw new Error("鍵の置き場所を閉じました");
+      // close か reset のあとは鍵を捨てているので、ここで見ないと、もう 1 つ作ろうとする
+      if (epoch !== this.epoch) throw new Error("鍵は手放したあとです");
       if (this.key !== undefined) return this.key;
       const key = create();
       await this.repository.saveIdentity(key);

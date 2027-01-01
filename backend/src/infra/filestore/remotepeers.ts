@@ -184,9 +184,9 @@ export class RemotePeersRepository implements appremote.Repository {
   clear(): Promise<void> {
     return this.locked(async () => {
       await secureRemoteDir(this.dir, this.setMode);
-      // 相手を先に消す。途中で落ちても、古い鍵で相手が 0 件の、読める形で止まる。
+      // 書きかけ、相手、鍵の順に消す。途中で失敗しても鍵が残るので、読める形のまま、もう一度試せる。
       // 錠のファイルは、消すと錠が効かなくなるので残す
-      for (const name of [peersFile, `${peersFile}.tmp`, identityFile, `${identityFile}.tmp`]) {
+      for (const name of [`${peersFile}.tmp`, `${identityFile}.tmp`, peersFile, identityFile]) {
         try {
           await rm(this.path(name), { force: true });
         } catch (e) {

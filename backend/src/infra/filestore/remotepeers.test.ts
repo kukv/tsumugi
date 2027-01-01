@@ -648,4 +648,11 @@ describe("鍵と相手を消す", () => {
     for (const needle of [dir, own.key]) expect(message).not.toContain(needle);
     expect(existsSync(path.join(dir, "identity.json"))).toBe(true);
   });
+
+  test("identity.json.tmp を消せなければ、peers.json と identity.json を残す", async () => {
+    const dir = write(good);
+    mkdirSync(path.join(dir, "identity.json.tmp"));
+    await expect(repo(dir).clear()).rejects.toThrow("identity.json.tmp を消せません");
+    expect(readdirSync(dir).toSorted()).toEqual(["identity.json", "identity.json.tmp", "peers.json"]);
+  });
 });

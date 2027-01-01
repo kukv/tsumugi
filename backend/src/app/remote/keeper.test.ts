@@ -41,7 +41,7 @@ describe("鍵", () => {
     keeper.close();
     repository.saveGate.open();
     await saving;
-    await expect(later).rejects.toThrow("鍵の置き場所を閉じました");
+    await expect(later).rejects.toThrow("鍵は手放したあとです");
     expect(create().key).toBe("private-key-2");
   });
 
@@ -320,6 +320,33 @@ describe("鍵と記録を消す", () => {
     // 前の役を引き継がない
     await keeper.save(fingerprint, addIssued);
     expect(repository.peers.get(fingerprint)).toEqual(peer);
+  });
+
+  test("走っている読み込みのあとに消し、読んだ相手を持たず、前の役も引き継がない", async () => {
+    const { repository, lock, create, keeper } = setup();
+    repository.identity = create();
+    repository.peers.set(fingerprint, remote.withAddress(undefined, fingerprint, "相手", address));
+    repository.loadGate = new Gate();
+    const opened = keeper.open();
+    await settle();
+    const done = keeper.reset();
+    repository.loadGate.open();
+    await opened;
+    expect(await done).toBe("cleared");
+    expect(lock.held).toBe(true);
+    expect([keeper.identity, keeper.peers()]).toEqual([undefined, []]);
+    await keeper.ensureIdentity(create);
+    await keeper.save(fingerprint, addIssued);
+    expect(repository.peers.get(fingerprint)).toEqual(peer);
+  });
+
+  test("錠の取得が投げたら、投げて、何も消さない", async () => {
+    const { repository, lock, create, keeper } = setup();
+    repository.identity = create();
+    repository.peers.set(fingerprint, peer);
+    lock.fail = true;
+    await expect(keeper.reset()).rejects.toThrow("lock.db を使えません: 14");
+    expect([repository.identity !== undefined, repository.peers.size]).toEqual([true, 1]);
   });
 
   test("消す途中で閉じたら、消してから錠を外し、中身を持たない", async () => {
