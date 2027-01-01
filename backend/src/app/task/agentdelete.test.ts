@@ -23,7 +23,13 @@ describe("deleteAgents", () => {
     const a = first(agents);
 
     expect(await e.svc.deleteAgents([a.id], false)).toEqual([]);
-    expect(e.git.methods()).toEqual(["Dirtiness", "RemoveWorktree", "DeleteBranchIfMerged"]);
+    expect(e.git.methods()).toEqual([
+      "BranchDirtiness",
+      "Dirtiness",
+      "CountStray",
+      "RemoveWorktree",
+      "DeleteBranchIfMerged",
+    ]);
     expect(e.dirs.has(a.worktree)).toBe(false);
     expect(e.launches.worktrees).toEqual([a.worktree]);
     expect(e.configRoots.removed).toEqual([a.id]);
@@ -40,12 +46,14 @@ describe("deleteAgents", () => {
     const { id, agents } = await closedTask(e, 3);
     const [a, b, c] = [at(agents, 0), at(agents, 1), at(agents, 2)];
     e.git.dirt.set(a.worktree.toString(), dirty);
-    e.git.dirt.set(b.worktree.toString(), new task.Dirtiness({ unpushed: 2 }));
     e.git.stray.set(b.worktree.toString(), 1);
-    e.git.dirt.set(c.worktree.toString(), new task.Dirtiness({ unpushed: 2 }));
+    const branchOf = (x: agent.Agent) => x.branch?.toString() ?? "";
+    for (const x of [b, c]) e.git.branchDirt.set(branchOf(x), new task.Dirtiness({ unpushed: 2 }));
 
     const kept = await e.svc.deleteAgents([a.id, b.id, c.id], false);
     expect(kept.map((r) => r.agent.id)).toEqual([a.id, b.id]);
+    // ブランチの分と、どのブランチにも無い分を合わせる
+    expect(kept.map((r) => r.dirtiness.unpushed)).toEqual([0, 3]);
     expect(await e.svc.checkDelete([a.id, b.id])).toEqual(kept);
     expect(e.timeline.deleted).toEqual([c.id]);
     expect(e.git.called("DeleteBranch")).toEqual([]);
@@ -53,6 +61,25 @@ describe("deleteAgents", () => {
     expect(await e.svc.deleteAgents([a.id], true)).toEqual([]);
     expect(e.git.called("DeleteBranch").map((x) => x.branch)).toEqual([fixLogin]);
     expect((await e.tasks.find(id)).agents.map((x) => x.id)).toEqual([b.id]);
+  });
+
+  test("失うものが無ければ、discard でも未 push のコミットをブランチに残す", async () => {
+    const e = newEnv();
+    const { agents } = await closedTask(e, 1);
+    e.git.branchDirt.set(fixLogin.toString(), new task.Dirtiness({ unpushed: 2 }));
+    expect(await e.svc.deleteAgents([first(agents).id], true)).toEqual([]);
+    expect(e.git.called("DeleteBranch")).toEqual([]);
+  });
+
+  test("起動したアプリを止め、止まるまでに変更が増えていれば消さずに返す", async () => {
+    const e = newEnv();
+    const { id, agents } = await closedTask(e, 1);
+    const a = first(agents);
+    e.launches.running.add(a.worktree.toString());
+    e.launches.onStop = () => e.git.dirt.set(a.worktree.toString(), dirty);
+    expect((await e.svc.deleteAgents([a.id], false)).map((r) => r.dirtiness.uncommitted)).toEqual([["?? a.log"]]);
+    expect(e.launches.worktrees).toEqual([a.worktree]);
+    expect((await e.tasks.find(id)).agents).toHaveLength(1);
   });
 
   test("閉じていないものとリードは、何も消さずに断る", async () => {
@@ -78,6 +105,10 @@ describe("deleteAgents", () => {
     expect((await e.tasks.find(id)).agents.map((x) => x.id)).toEqual([a.id]);
     expect(e.dirs.has(a.worktree)).toBe(false);
 
+    // worktree が無いので、再開はできない
+    expect(messageOf(await caught(e.svc.reopenAgent(a.id)))).toBe(
+      "いまの状態ではできません: worktree が無いエージェントは再開できません。削除してください",
+    );
     e.git.fail = undefined;
     expect(await e.svc.deleteAgents([a.id], false)).toEqual([]);
     expect((await e.tasks.find(id)).agents).toEqual([]);

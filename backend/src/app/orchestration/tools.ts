@@ -122,11 +122,11 @@ function deletedText({ deleted, kept }: Deleted): string {
   return lines.join("\n");
 }
 
-// remainsText は、worktree を消すと失うものを並べた文。
-function remainsText({ dirtiness, stray }: task.Remains): string {
+// remainsText は、discard で失うものを並べた文。
+function remainsText({ dirtiness }: task.Remains): string {
   const parts: string[] = [];
   if (dirtiness.uncommitted.length > 0) parts.push(`未コミットの変更（${dirtiness.uncommitted.join("、")}）`);
-  if (stray > 0) parts.push(`どのブランチにも無いコミット ${stray} 件`);
+  if (dirtiness.unpushed > 0) parts.push(`未 push のコミット ${dirtiness.unpushed} 件`);
   if (dirtiness.submodules) parts.push("中の変更を確かめられないサブモジュール");
   return parts.join("、");
 }

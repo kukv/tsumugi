@@ -63,6 +63,8 @@ export function DeleteAgentsDialog({ agents, onOpenChange }: Props) {
     },
     onSettled: () => setRemovingAgents(null),
   });
+  // サイドバーの調べた結果を先に出すことがあるので、調べ直すまで押させない
+  const busy = remove.isPending || check.isFetching;
   const removing = (discard: boolean) => remove.isPending && remove.variables === discard;
 
   let body;
@@ -116,19 +118,14 @@ export function DeleteAgentsDialog({ agents, onOpenChange }: Props) {
             <Button
               variant={blocked.length > 0 ? "secondary" : "danger"}
               loading={removing(false)}
-              disabled={remove.isPending}
+              disabled={busy}
               onClick={() => remove.mutate(false)}
             >
               {blocked.length > 0 ? "変更のないものだけ削除" : "削除"}
             </Button>
           )}
           {check.isSuccess && blocked.length > 0 && (
-            <Button
-              variant="danger"
-              loading={removing(true)}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(true)}
-            >
+            <Button variant="danger" loading={removing(true)} disabled={busy} onClick={() => remove.mutate(true)}>
               破棄して削除
             </Button>
           )}

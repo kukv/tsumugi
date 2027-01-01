@@ -286,7 +286,7 @@ describe("ws_delete", () => {
       text:
         "削除しました: aurora\n" +
         "次のエージェントは、変更が残っているので削除していません。残った変更を利用者に伝え、捨ててよいと答えたものだけ、名前と discard を渡して削除してください\n" +
-        "stratus（通知の修正）: 未コミットの変更（?? a.log）、どのブランチにも無いコミット 2 件、中の変更を確かめられないサブモジュール",
+        "stratus（通知の修正）: 未コミットの変更（?? a.log）、未 push のコミット 2 件、中の変更を確かめられないサブモジュール",
       isError: false,
     });
     expect(calls).toEqual([{ op: "delete", caller, name: undefined, discard: false }]);

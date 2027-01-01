@@ -1,10 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { AgentRemainsView, Api } from "../../api/client";
-import { failing, fakeApi } from "../../testing/fakeApi";
+import { useApp } from "../../app/AppProviders";
+import { failing, fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { cleanRemains, sampleTeamTask } from "../../testing/samples";
+import { deleteCheckQuery } from "./closeCheck";
 import { DeleteAgentsDialog } from "./DeleteAgentsDialog";
 
 const agents = sampleTeamTask.agents.slice(1).map((a) => ({ ...a, status: "stopped" as const, closed: true }));
@@ -78,7 +82,7 @@ test("確かめたあとに変更が増えていたら、閉じずに確かめ�
   });
   await user.click(await button("削除"));
   expect(await screen.findByText("main.go")).toBeTruthy();
-  expect(await button("破棄して削除")).toHaveProperty("disabled", false);
+  await waitFor(async () => expect(await button("破棄して削除")).toHaveProperty("disabled", false));
   expect(onOpenChange).not.toHaveBeenCalled();
 });
 
@@ -86,6 +90,27 @@ test("削除に失敗したら、閉じずに理由を出す", async () => {
   const { user, onOpenChange } = open([aurora], { deleteAgents: failing });
   await user.click(await button("削除"));
   expect(await screen.findByText("予期しないエラーが起きました")).toBeTruthy();
-  expect(await button("削除")).toHaveProperty("disabled", false);
+  await waitFor(async () => expect(await button("削除")).toHaveProperty("disabled", false));
   expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+test("サイドバーが調べた古い結果が残っていても、調べ直すまで削除させない", async () => {
+  const checkDeleteAgents = vi.fn(async () => [cleanRemains(aurora.id)]);
+  function Sidebar() {
+    const { api } = useApp();
+    const [opened, setOpened] = useState(false);
+    const check = useQuery(deleteCheckQuery(api, [aurora.id]));
+    return (
+      <>
+        {check.isSuccess && <button onClick={() => setOpened(true)}>開く</button>}
+        {opened && <DeleteAgentsDialog agents={[aurora]} onOpenChange={() => {}} />}
+      </>
+    );
+  }
+  renderWithApi(<Sidebar />, { api: fakeApi({ checkDeleteAgents }) });
+  const user = userEvent.setup();
+  const opener = await button("開く");
+  checkDeleteAgents.mockImplementation(pending);
+  await user.click(opener);
+  expect(await button("削除")).toHaveProperty("disabled", true);
 });

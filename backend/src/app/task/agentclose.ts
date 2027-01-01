@@ -44,10 +44,13 @@ async function requireCommitted(d: Deps, worktree: fspath.Abs, signal?: AbortSig
 }
 
 // reopenAgent は id のエージェントを開き直して保存し、また送れるようにして TaskChanged を発行し、true を返す。閉じていなければ何もせずに false を返す。
-// エージェントは起こさない(次に送ったときに、同じ worktree で会話の続きから起動する)。
+// worktree が無ければ(削除が途中で失敗したときなど)ConflictError。エージェントは起こさない(次に送ったときに、同じ worktree で会話の続きから起動する)。
 export async function reopenAgent(d: Deps, id: agent.ID, signal?: AbortSignal): Promise<boolean> {
   const t = await d.tasks.findByAgent(id, signal);
   if (!task.isAgentClosed(t, id)) return false;
+  if (!(await d.dirs.exists(t.agent(id).worktree, signal))) {
+    throw new ConflictError("worktree が無いエージェントは再開できません。削除してください");
+  }
   await d.tasks.update(t.id, (cur) => task.reopenAgent(cur, id), signal);
   await d.stopper.reinstate(id);
   d.publisher.publish({ type: "TaskChanged", task: t.id });

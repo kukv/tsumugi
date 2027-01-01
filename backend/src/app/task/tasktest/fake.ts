@@ -297,8 +297,8 @@ export class Git implements TaskGit {
     return this.dirt.get(worktree.toString()) ?? new task.Dirtiness({});
   }
 
-  async countStray(worktree: fspath.Abs, b: branch.Name): Promise<number> {
-    await this.record(call({ method: "CountStray", path: worktree, branch: b }));
+  async countStray(worktree: fspath.Abs): Promise<number> {
+    await this.record(call({ method: "CountStray", path: worktree }));
     return this.stray.get(worktree.toString()) ?? 0;
   }
 
@@ -360,8 +360,11 @@ export class Launches implements TaskLaunches {
     this.stopped.push(id);
   }
 
+  onStop: () => void = () => {}; // 止まるまでに起きること
+
   async stopWorktree(worktree: fspath.Abs): Promise<void> {
     this.worktrees.push(worktree);
+    this.onStop();
   }
 
   isRunning(worktree: fspath.Abs): boolean {
