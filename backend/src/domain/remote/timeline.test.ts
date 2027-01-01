@@ -323,7 +323,8 @@ describe("shareTimeline", () => {
     expect(got.omitted).toBe(1);
     expect(got.items.length).toBeGreaterThan(0);
     expect(remote.formatTimeline(got).length).toBeLessThanOrEqual(remote.maxBodyLength);
-    expect(remote.parseTimeline(remote.formatTimeline(got))).toEqual(got);
+    // 受ける側は制御文字を除くので、元に戻ることでなく、読めることを確かめる
+    expect(() => remote.parseTimeline(remote.formatTimeline(got))).not.toThrow();
   });
 });
 
@@ -378,11 +379,12 @@ describe("parseTimeline", () => {
     expect(item).toMatchObject({ role: undefined, text: "a" });
   });
 
-  test("名前は見えない文字を除いて 200 字で切り、本文は変えない", () => {
+  test("名前は見えない文字を除いて 200 字で切り、本文は文字の並びを変える文字だけを除く", () => {
     const dirty = `a\u202e\u200b\n${"b".repeat(300)}`;
     const clean = `a${"b".repeat(199)}`;
+    const kept = `a\u200b\n${"b".repeat(300)}`;
     const m = first({ kind: "message", text: dirty, from: dirty, to: dirty, attachments: [dirty] });
-    expect(m).toMatchObject({ text: dirty, from: clean, to: clean, attachments: [clean] });
+    expect(m).toMatchObject({ text: kept, from: clean, to: clean, attachments: [clean] });
     const short = "a\u202e\n";
     const w = first({
       kind: "work",
@@ -392,14 +394,47 @@ describe("parseTimeline", () => {
       name: clean,
       label: clean,
       peer: clean,
-      input: short,
-      output: short,
-      text: dirty,
+      input: "a\n",
+      output: "a\n",
+      text: kept,
     });
     expect(first({ kind: "permission", toolName: dirty, input: dirty, status: "deny" })).toMatchObject({
       toolName: clean,
-      input: dirty,
+      input: kept,
     });
+  });
+
+  test("画面に出す文から、改行とタブを除く制御文字と、文字の並びを変える文字を除く", () => {
+    const removed = [
+      "\0\u0001\r\u001b\u007f\u0085",
+      "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+    ].join("");
+    const clean = "rm -rf /\n\t  👨\u200d👩\u200d👧 ❤\ufe0f é ";
+    const s = `${removed}${clean}${removed}`;
+    const parsed = remote.parseTimeline(
+      raw(
+        [
+          { kind: "message", text: s, failure: s, attachments: [] },
+          { kind: "work", tools: [{ ...rawTool, input: s, output: s, text: s }] },
+          { kind: "permission", toolName: "n", input: s, status: "allow" },
+          {
+            kind: "question",
+            status: "allow",
+            questions: [{ text: s, header: s, multiSelect: false, options: [{ label: s, description: s }], answer: s }],
+          },
+          { kind: "error", text: s },
+        ].map((item) => ({ at: at.toISOString(), ...item })),
+      ),
+    );
+    expect(parsed.items).toMatchObject([
+      { text: clean, failure: clean },
+      { tools: [{ input: clean, output: clean, text: clean }] },
+      { input: clean },
+      {
+        questions: [{ text: clean, header: clean, options: [{ label: clean, description: clean }], answer: clean }],
+      },
+      { text: clean },
+    ]);
   });
 
   test("項目・道具・添付・質問・選択肢は、上限ちょうどは読み、1 つ超えたら断る", () => {
