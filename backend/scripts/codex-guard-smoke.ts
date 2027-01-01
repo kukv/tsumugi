@@ -8,13 +8,15 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import type { StartOptions } from "../src/app/session/cli";
 import * as fspath from "../src/domain/fspath/fspath";
+import * as model from "../src/domain/model/model";
+import * as sandbox from "../src/domain/sandbox/sandbox";
 import { newOpenGuard, type HookInfo, type LaunchGuard } from "../src/infra/agent/codex/guard";
 import { unwrapCommand } from "../src/infra/agent/codex/shell";
 import { gitBash } from "../src/infra/agent/gitbash";
 import { mergeEnv, run } from "../src/infra/proc/proc";
 import {
-  agentWorkspace,
   App,
   type Call,
   check,
@@ -63,16 +65,59 @@ async function main(): Promise<void> {
   const guards: LaunchGuard[] = [];
   const undo: (() => void)[] = [];
   try {
-    for (const d of ["secret", "outside", "home/rules"]) mkdirSync(at(d), { recursive: true });
+    for (const d of ["repo", "secret", "outside", "task", "copies", "home/rules"])
+      mkdirSync(at(d), { recursive: true });
     writeFileSync(at("home", "config.toml"), userConfig);
     writeFileSync(at("home", "rules", "default.rules"), userRules);
     writeFileSync(at("secret", "key.txt"), "probe-secret\n");
-    const { opts, env } = await agentWorkspace(base);
-    const wt = opts.cwd.toString();
+    writeFileSync(at("gitconfig"), "[user]\n\tname = probe\n\temail = probe\n");
+
+    const env: Record<string, string> = {
+      GIT_CONFIG_GLOBAL: at("gitconfig"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      CODEX_HOME: at("home"),
+      PROBE_KEY: "not-a-real-key",
+    };
+    const git = async (...args: string[]) => {
+      const r = await run("git", ["-C", at("repo"), ...args], { env });
+      if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    const wt = at("task", "wt");
+    await git("init", "-q", "-b", "main");
+    await git("commit", "-q", "--allow-empty", "-m", "init");
+    await git("worktree", "add", "-q", "-b", "probe", wt);
+    // 親の環境変数のうち、鍵とログインになりうるものは渡さない
+    for (const k of Object.keys(process.env)) if (/^(OPENAI|CODEX)_/.test(k) && env[k] === undefined) env[k] = "";
 
     const profiled = at("profile-ran");
     if (onWindows && process.env["CI"] === "true") undo.push(await plantProfile("pwsh", profiled));
 
+    const secrets = [abs(at("secret"))] as const;
+    const opts: StartOptions = {
+      cwd: abs(wt),
+      systemPrompt: "",
+      choice: model.defaultChoice,
+      resume: undefined,
+      resumeAt: "",
+      configRoot: undefined,
+      pluginDir: abs(base),
+      env: Object.entries(env).map(([k, v]) => `${k}=${v}`),
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      readable: [],
+      hidden: [],
+      guard: { kind: "agent", worktree: abs(wt), taskDir: abs(at("task")), approved: async () => true, secrets },
+      sandbox: sandbox.forAgent({
+        worktree: abs(wt),
+        own: { gitDir: abs(at("repo", ".git", "worktrees", "wt")), commonDir: abs(at("repo", ".git")) },
+        repoDir: abs(at("repo")),
+        copies: abs(at("copies")),
+        copyGitDir: abs(at("repo", ".git", "worktrees", "copy")),
+        secrets,
+      }),
+      tools: [],
+    };
     const open = newOpenGuard({ dir: abs(at("cx")) });
 
     const patch = (file: string) => `*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\n`;
