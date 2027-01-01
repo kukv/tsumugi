@@ -1,9 +1,8 @@
 // 設定のユースケース。
 import { errorText } from "../../domain/errors";
-import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
 import { Serial } from "../internal/serial";
-import type { AIStopper } from "./aistopper";
+import type { AIChecker, AIStopper } from "./aistopper";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
 import type { RemoteSwitch } from "./remoteswitch";
@@ -17,6 +16,7 @@ export type Deps = {
   readonly d: Dirs;
   readonly importer: Importer;
   readonly models: ModelLister;
+  readonly checker: AIChecker;
   readonly stopper: AIStopper;
   // 閉じたエージェントのうち、残す数からはみ出したものを裏で消す。投げない。実装は task.Service。
   readonly sweepClosed: () => Promise<void>;
@@ -93,13 +93,15 @@ export class Service {
   }
 
   // AI の設定だけを変えて保存し、オフにした AI の動いている会話を止める(止まることは画面が確かめる)。
-  // モデルが対応しないエフォートは既定に戻す。まだ動かせない AI をオンにしたら ConflictError。
+  // 新しくオンにした AI は、使えるかを確かめてから保存する。使えなければ、何も保存せずに ConflictError。
+  // もうオンの AI は確かめない(使えなくなっていても、ほかの設定を変えられるように)。
+  // モデルが対応しないエフォートは既定に戻す。
   // 止めるのに失敗したら、保存したまま投げる。
   saveAI(ai: settings.AISettings, signal?: AbortSignal): Promise<void> {
     return this.saving.run(async () => {
-      ai.enabled().forEach(model.requireUsable);
       const st = await this.deps.r.load(signal);
-      const { models, stopper } = this.deps;
+      const { models, checker, stopper } = this.deps;
+      await Promise.all(st.ai.turnedOn(ai).map((x) => checker.check(x, signal)));
       const fitted = ai.fit({
         claude: await models.last("claude", signal),
         openai: await models.last("openai", signal),

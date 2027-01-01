@@ -1,11 +1,14 @@
 // codex app-server の知らせと要求を、時系列の記録に写す。
 // gpt-6 系のモデルは道具を JavaScript(exec)から呼ぶが、中で呼んだ道具がそのまま届き、形は道具をじかに呼ぶモデルと同じ
 // (違うのは ID の付き方だけ。exec そのものは届かない)。
+import { randomUUID } from "node:crypto";
 import type * as model from "../../../domain/model/model";
 import * as models from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import * as usage from "../../../domain/usage/usage";
+import type { Denied } from "./guard";
 import { arr, num, type Obj, obj, str } from "./json";
+import { patchPaths } from "./patch";
 import { unwrapCommand } from "./shell";
 import { recordName } from "./tools";
 
@@ -43,6 +46,13 @@ export function isRecorded(item: Obj): boolean {
 function patchInput(item: Obj): Obj {
   const changes = arr(item["changes"]).map(obj);
   return { file_path: changes.map((c) => str(c["path"])).join(", "), changes };
+}
+
+// deniedTool は断った道具の、記録での名前と入力。パッチは、変えようとしたファイルを先に置く。
+function deniedTool({ tool, input }: Denied): { readonly toolName: string; readonly input: Obj } {
+  if (tool !== "apply_patch") return { toolName: tool.startsWith("ws_") ? recordName(tool) : tool, input };
+  const patch = str(input["command"]);
+  return { toolName: tool, input: { file_path: (patchPaths(patch) ?? []).join(", "), patch } };
 }
 
 // 道具の結果。
@@ -143,6 +153,18 @@ export class Transcript {
     this.#begun.delete(id);
     const { output, isError } = resultOf(item);
     return [...use, { kind: "tool_result", at, toolUseID: id, output, isError, messageID: pointID(turnID, id) }];
+  }
+
+  // denied はフックが断った道具を、失敗した呼び出しとして記録にする。
+  // 会話に作業(item)が残らず、書き直しの戻り先にできないので、messageID は付けない。
+  denied(d: Denied): timeline.Event[] {
+    const at = new Date();
+    const toolUseID = d.toolUseID || randomUUID();
+    const { toolName, input } = deniedTool(d);
+    return [
+      { kind: "tool_use", at, toolUseID, toolName, input, ...this.#replyTo(d.turnID) },
+      { kind: "tool_result", at, toolUseID, output: d.reason, isError: true },
+    ];
   }
 
   #toolUse(turnID: string, item: Obj): timeline.Event[] {

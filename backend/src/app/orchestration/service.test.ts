@@ -11,6 +11,7 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
 import * as attachmenttest from "../attachment/attachmenttest/fake";
+import type { StartOptions } from "../session/cli";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
@@ -574,6 +575,26 @@ describe("TestMembersText", () => {
   });
 });
 
+// 使用率を取るためだけに CLI を起動する指定。
+const probe: StartOptions = {
+  cwd: fspath.zeroAbs,
+  systemPrompt: "",
+  choice: model.defaultChoice,
+  resume: undefined,
+  resumeAt: "",
+  configRoot: undefined,
+  pluginDir: fspath.zeroAbs,
+  env: [],
+  permissionMode: "",
+  allowedTools: [],
+  disallowedTools: [],
+  readable: [],
+  hidden: [],
+  guard: undefined,
+  sandbox: undefined,
+  tools: [],
+};
+
 // Service を wsTools に渡して ws_msg を呼ぶと、相手のエージェントに Manager を通して届く
 // (道具の処理が Service を直に呼ぶ)。
 describe("wsTools から Manager へ", () => {
@@ -590,7 +611,7 @@ describe("wsTools から Manager へ", () => {
     const tl = new sessiontest.Timeline(watch);
     const box = new sessiontest.Outbox(watch);
     const m = new Manager({
-      cli,
+      clis: { claude: cli, openai: cli },
       agents: store,
       timeline: tl,
       outbox: box,
@@ -622,24 +643,7 @@ describe("wsTools から Manager へ", () => {
       now: () => now,
       newMessageID: () => "m1",
       settings: { load: async () => new settings.Settings({ locations: undefined }) },
-      probe: {
-        cwd: fspath.zeroAbs,
-        systemPrompt: "",
-        choice: model.defaultChoice,
-        resume: undefined,
-        resumeAt: "",
-        configRoot: undefined,
-        pluginDir: fspath.zeroAbs,
-        env: [],
-        permissionMode: "",
-        allowedTools: [],
-        disallowedTools: [],
-        readable: [],
-        hidden: [],
-        guard: undefined,
-        sandbox: undefined,
-        tools: [],
-      },
+      probes: { claude: probe, openai: probe },
     });
     live.push(m);
     const svc = new Service({

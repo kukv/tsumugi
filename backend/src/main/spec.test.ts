@@ -6,6 +6,7 @@ import * as branch from "../domain/branch/branch";
 import { NotFoundError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
+import * as model from "../domain/model/model";
 import * as repo from "../domain/repo/repo";
 import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
@@ -38,6 +39,7 @@ function handlers(callers: string[]): WsHandlers {
 }
 
 const plugin = () => fspathtest.abs("/support/claude-plugin");
+const codexPlugin = () => fspathtest.abs("/support/codex-plugin");
 
 // tasks.find が返すタスク。省けば spec に渡したタスクを返す。
 type Find = (id: task.ID, signal?: AbortSignal) => Promise<task.Task>;
@@ -97,7 +99,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
     tk,
     a,
     {
-      pluginDir: plugin(),
+      pluginDirs: { claude: plugin(), openai: codexPlugin() },
       secrets: secrets(),
       handlers: () => handlers(o.callers ?? []),
       launches: { launch: unused, list: unused, stop: unused },
@@ -236,6 +238,59 @@ describe("TestSpecLead", () => {
       "ws_launch_stop",
     ]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
+  });
+});
+
+// Codex には、Codex のスキルの呼び名と置き場所を渡し、Claude Code だけのもの(設定の写し、環境変数)を渡さない。
+describe("Codex", () => {
+  const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
+  const env = () => {
+    const { tk, o, a } = leadTask();
+    return { tk, lead: o.withChoice(openai), a: a.withChoice(openai) };
+  };
+  const call = (got: StartOptions, name: string) => got.tools.find((t) => t.name === name)?.handle({});
+  const refused = {
+    text: "このワークスペースでは spec の承認は要りません。そのまま進めてください",
+    isError: true,
+  };
+
+  test("エージェント", async () => {
+    const { tk, a } = env();
+    const got = await build(tk, a);
+    expect(got.pluginDir).toEqual(codexPlugin());
+    expect(got.systemPrompt).toContain("`$agent-rules` スキル");
+    expect(got.systemPrompt).not.toContain("tsumugi:");
+    expect(got.configRoot).toBeUndefined();
+    expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${a.id.toString()}`)]);
+    // 写しの git の置き場は引かないが、全員の写しの置き場所は塞ぐ
+    expect(strs(got.sandbox?.denyWrite ?? [])).toContain(copies.toString());
+    expect(strs(got.sandbox?.denyWrite ?? [])).not.toContain(fakeGitDirs(copyDir(a.id)).gitDir.toString());
+  });
+
+  test("リード", async () => {
+    const { tk, lead } = env();
+    const got = await build(tk, lead);
+    expect(got.pluginDir).toEqual(codexPlugin());
+    expect(got.systemPrompt).toContain("`$lead` スキル");
+    expect(got.systemPrompt).not.toContain("tsumugi:");
+    expect(got.env).toEqual([]);
+  });
+
+  test("承認の要らないワークスペースでも承認の道具を渡し、使わないよう伝え、呼ばれたら断る", async () => {
+    const { tk, lead, a } = env();
+    for (const [m, name] of [
+      [a, "ws_spec"],
+      [lead, "ws_approve"],
+    ] as const) {
+      const off = await build(tk, m, { review: false });
+      expect(off.systemPrompt).toContain(`spec の承認は要らないので、\`${name}\` は使わないでください。`);
+      expect(await call(off, name)).toEqual(refused);
+      const on = await build(tk, m, { review: true });
+      expect(on.systemPrompt).not.toContain("使わないでください");
+      expect(await call(on, name)).not.toEqual(refused);
+      // 会話の途中で設定が変わっても、始めに渡した道具と同じになる
+      expect(toolNames(on)).toEqual(toolNames(off));
+    }
   });
 });
 

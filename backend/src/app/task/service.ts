@@ -114,9 +114,8 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
-  // fitChoice は保存してよい選択にする。まだ動かせない AI と、オフの AI は ConflictError。
+  // fitChoice は保存してよい選択にする。オフの AI は ConflictError。
   private async fitChoice(choice: model.Choice, signal?: AbortSignal): Promise<model.Choice> {
-    model.requireUsable(choice.ai);
     (await this.deps.settings.load(signal)).ai.requireEnabled(choice.ai);
     return model.fit(choice, await this.deps.models.last(choice.ai, signal));
   }

@@ -359,7 +359,7 @@ describe("TestRewriteResends", () => {
       expect(recap).toContain("【利用者】\n一");
       expect(recap).not.toContain("二");
       expect(fresh).toBe("二の直し");
-      expect(await texts(e)).toEqual(["一", "A1", "二の直し", timeline.sessionRestarted]);
+      expect(await texts(e)).toEqual(["一", "A1", "二の直し", timeline.sessionRestarted("claude")]);
     }
   });
 });
@@ -473,7 +473,7 @@ describe("TestRewriteNotice", () => {
       const fresh = "m-fresh"; // 送り直す発言の ID は、送るときに claude のアダプターが付ける
       const reply = (text: string, ...replyTo: string[]) => timelinetest.event({ ...answer(text), replyTo });
       const answered = reply("ぶどうだけです", fresh);
-      const want = ["一", "A1", "合言葉を全部言って", timeline.sessionRestarted, "ぶどうだけです"];
+      const want = ["一", "A1", "合言葉を全部言って", timeline.sessionRestarted("claude"), "ぶどうだけです"];
       if (both) {
         await emit(e, session("s2"), reply("ぶどうだけです", recap, fresh), turnEnd());
       } else {

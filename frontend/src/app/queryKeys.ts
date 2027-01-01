@@ -8,6 +8,8 @@ export const queryKeys = {
   remote: ["remote"],
   repos: ["repos"],
   warnings: ["warnings"],
+  // 全部の AI の分
+  allModels: ["models"],
   models: (ai: AI) => ["models", ai],
   planUsage: ["plan-usage"],
   suggestedRepoRoot: ["suggested-repo-root"],

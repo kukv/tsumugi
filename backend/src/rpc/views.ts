@@ -270,6 +270,7 @@ export type PullRequestView = {
 // ai は使う AI と、選ぶ初期値。
 // keepClosed は、閉じたエージェントをタスクごとに残す数(0〜100)。はみ出した古いものは自動で消す。
 // remote は別の PC の tsumugi とつなぐ機能(開発中)がオンか。
+// codexUnavailable は、この OS で Codex を使えない理由(画面にそのまま出す)。使えるなら空。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;
@@ -277,6 +278,7 @@ export type SettingsView = {
   ai: AISettingsView;
   keepClosed: number;
   remote: boolean;
+  codexUnavailable: string;
 };
 
 // AISettingsView は AI の設定。保存するときの入力にも使う。

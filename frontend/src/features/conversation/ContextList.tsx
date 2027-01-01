@@ -1,6 +1,7 @@
 import type { AgentView } from "../../api/client";
 import { Meter } from "../../ui/Meter";
-import { agentLabel, cliName } from "../workspace/agentStatus";
+import { aiNames } from "../model/labels";
+import { agentLabel } from "../workspace/agentStatus";
 import { useContextUsage } from "./useContextUsage";
 
 const tokens = new Intl.NumberFormat("ja-JP");
@@ -31,7 +32,7 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
         </span>
         {count && (
           <span className="flex w-full justify-between gap-2 text-2xs text-ink-sub tabular-nums group-hover:text-ink">
-            <span>{cliName}</span>
+            <span>{aiNames[agent.choice.ai]}</span>
             <span>{count}</span>
           </span>
         )}

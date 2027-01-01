@@ -40,6 +40,14 @@ export async function listSkills(server: AppServer, cwd: string): Promise<Skill[
     .map((s) => ({ name: str(s["name"]), description: str(s["description"]), path: str(s["path"]) }));
 }
 
+// requireLogin は Codex にログインしていなければ ConflictError を投げる。
+// ログインの要らない接続先を自分で設定した人は断らない。
+export async function requireLogin(server: AppServer): Promise<void> {
+  const res = await server.request("account/read", {});
+  if (res["requiresOpenaiAuth"] !== true || (res["account"] ?? undefined) !== undefined) return;
+  throw new ConflictError("Codex にログインしていません。ターミナルで codex login を実行してください");
+}
+
 // 使用率の返事を待つ上限(ミリ秒)。動いているプロセスに順に問い合わせるので、短くする。
 const planTimeoutMs = 5000;
 

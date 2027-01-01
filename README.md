@@ -6,6 +6,7 @@ macOS と Windows で動くデスクトップアプリ。
 ## 要るもの
 
 - [Claude Code](https://code.claude.com/)(`claude`。2.1.327 以降)
+- Codex も使うとき(macOS だけ)は、[Codex](https://developers.openai.com/codex/cli/)(`codex`。0.180.0 以降。`codex login` でログインしておく)。設定の「Codex を使う」でオンにする
 - git と、ログイン済みの GitHub CLI(`gh`)
 - Windows では [Git for Windows](https://gitforwindows.org/)(Git Bash を使う)と [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 - Windows で Git を Scoop で入れたときは、環境変数 `CLAUDE_CODE_GIT_BASH_PATH` に `%USERPROFILE%\scoop\apps\git\current\bin\bash.exe` を設定する
@@ -25,7 +26,7 @@ scoop install tsumugi/tsumugi
 
 ## サンドボックスで落ちるコマンド
 
-macOS では、ワークスペースの「サンドボックス」を使う設定(初期値)のとき、Claude が流すコマンドの書ける所とつなぐ先が縛られる。そのため、次のようなコマンドは落ちる。Windows には掛からない。
+macOS では、ワークスペースの「サンドボックス」を使う設定(初期値)のとき、Claude と Codex が流すコマンドの書ける所とつなぐ先が縛られる。そのため、次のようなコマンドは落ちる。Windows には掛からない。
 
 | コマンド | 落ちる理由 |
 |---|---|
@@ -33,7 +34,7 @@ macOS では、ワークスペースの「サンドボックス」を使う設�
 | `kubectl` | クラスタにつなげない |
 | `mise install` | 道具を入れる場所に書けない(入れた道具を書き換えられないよう、開けていない) |
 
-使いたいときは、自分の Claude の設定 `~/.claude/settings.json` の `sandbox.excludedCommands` に足すと、そのコマンドをサンドボックスの外で動かせる。
+Claude で使いたいときは、自分の Claude の設定 `~/.claude/settings.json` の `sandbox.excludedCommands` に足すと、そのコマンドをサンドボックスの外で動かせる。
 
 ```json
 {
@@ -46,12 +47,13 @@ macOS では、ワークスペースの「サンドボックス」を使う設�
 - 書き方は、許可の規則 `Bash(...)` の中身と同じ。`docker` とだけ書くと引数なしの `docker` にしか一致しないので、`docker *` と書く。
 - 外れるのは、1 回の Bash で流すコマンドが全部一致したときだけ。`cd`、リダイレクト、コマンド置換、サブシェルなどを含むと、一致していてもサンドボックスの中で動く。
 - 外したコマンドは、サンドボックスの保護なしで、自分と同じ権限で動く。許可の設定によっては確認も出ない。`docker` と `kubectl` はホストやクラスタを操作できるので、要るものだけを、なるべく狭く書く(例: `docker compose *`)。
+- Codex では、この設定は効かず、外で動かす方法はまだ無い。
 
 詳しくは、Claude Code の文書の [設定の一覧](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands) と [サンドボックスの困りごと](https://code.claude.com/docs/en/sandbox-troubleshooting) を見る。
 
 ## 開発
 
-バックエンドは `backend/`(Electrobun と Bun の TypeScript、Claude Agent SDK)、画面は `frontend/`(React と Vite)。設計は [docs/design.md](docs/design.md)。
+バックエンドは `backend/`(Electrobun と Bun の TypeScript。エージェントは Claude Agent SDK と `codex app-server` で動かす)、画面は `frontend/`(React と Vite)。設計は [docs/design.md](docs/design.md)。
 
 道具は [mise](https://mise.jdx.dev/) で入れる。Electrobun のビルドの道具 Hutch も、`mise.toml` で入る。
 

@@ -43,9 +43,13 @@ export const probeSpec: StartOptions = {
   tools: [],
 };
 
+// codexProbeSpec は probeSpec の Codex のもの。
+export const codexProbeSpec: StartOptions = { ...probeSpec, pluginDir: fspathtest.abs("/app/support/codex-plugin") };
+
 export type Env = {
   m: Manager;
   cli: sessiontest.Adapter;
+  codex: sessiontest.Adapter;
   store: sessiontest.AgentStore;
   tl: sessiontest.Timeline;
   box: sessiontest.Outbox;
@@ -118,6 +122,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
       saved = new settings.Settings({ locations: undefined, ai });
     },
     cli: new sessiontest.Adapter(watch),
+    codex: new sessiontest.Adapter(watch, "openai"),
     store: new sessiontest.AgentStore(watch, tk),
     tl: new sessiontest.Timeline(watch),
     box: new sessiontest.Outbox(watch),
@@ -142,7 +147,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     },
   };
   const m = new Manager({
-    cli: e.cli,
+    clis: { claude: e.cli, openai: e.codex },
     agents: e.store,
     settings: { load: async () => saved },
     timeline: e.tl,
@@ -179,7 +184,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     },
     now: () => clock,
     newMessageID: () => `m${++messages}`,
-    probe: probeSpec,
+    probes: { claude: probeSpec, openai: codexProbeSpec },
   });
   live.push(m);
   return { ...e, m };
