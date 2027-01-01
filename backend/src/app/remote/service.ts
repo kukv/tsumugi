@@ -332,7 +332,8 @@ export class Service implements RemoteSwitch {
       this.check(generation);
       if (turnedDown) throw e;
       console.warn("リモート接続の相手のアドレスを保存できません", { err: errorText(e) });
-      throw new ConflictError(addressNotSaved);
+      // 取り消されていれば、もう一度試しても直せないので、その理由を出す
+      throw this.cutSince(fingerprint, before) ?? new ConflictError(addressNotSaved);
     }
     this.check(generation);
     // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える

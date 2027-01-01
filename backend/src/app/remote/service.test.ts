@@ -3513,7 +3513,10 @@ describe("アドレスの変更", () => {
   test("つながっている間に直しても切れず、次に切れたあと新しいアドレスへ行く", async () => {
     const { a, b } = await connected();
     const links = net.links.length;
+    const changed = () => b.events.events().filter((e) => e.type === "RemoteChanged").length;
+    const before = changed();
     await change(b, a, remote.newAddress("a2"));
+    expect([addresses(b), changed()]).toEqual([[remote.newAddress("a2")], before + 1]);
     await settle();
     expect([online(b), net.open, net.links.length]).toEqual([[a.name], 2, links]);
     const a2 = await reopen(a, a.name, "a2");
@@ -3591,6 +3594,31 @@ describe("アドレスの変更", () => {
     await stopped(a2, b);
     expect(b.service.status()).toEqual(idle);
     expect([b.store.lock.held, net.open, net.listeners.size, clock.pending]).toEqual([false, 0, 0, 0]);
+  });
+
+  test("保存を待つ間にオフにし、そのあと保存に失敗しても、オフの文で投げる", async () => {
+    const { b, a2 } = await relocated();
+    const gate = new Gate();
+    b.store.repository.saveGate = gate;
+    b.store.repository.failPeer = true;
+    const changed = fails(change(b, a2), off);
+    await settle();
+    b.service.stop();
+    gate.open();
+    await changed;
+  });
+
+  test("保存に失敗し、その間に取り消していれば、取り消しの理由で投げる", async () => {
+    const { b, a2 } = await relocated();
+    const gate = new Gate();
+    b.store.repository.saveGate = gate;
+    b.store.repository.failPeer = true;
+    const changed = fails(change(b, a2), gone);
+    await settle();
+    const revoked = revoke(b, a2);
+    gate.open();
+    await Promise.all([changed, revoked]);
+    expect([names(b), records(b)]).toEqual([[], 0]);
   });
 
   test.each([
