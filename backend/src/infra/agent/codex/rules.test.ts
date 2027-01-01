@@ -60,10 +60,9 @@ describe("TestSplitCommands", () => {
 });
 
 test("TestRulesDirs", () => {
-  expect(rulesDirs({ codex_home: path.join("/c"), PROGRAMDATA: path.join("/p") })).toEqual([
-    path.join("/p", "OpenAI", "Codex", "rules"),
-    path.join("/c", "rules"),
-  ]);
+  const env = { codex_home: path.join("/c"), PROGRAMDATA: path.join("/p") };
+  expect(rulesDirs(env, true)).toEqual([path.join("/p", "OpenAI", "Codex", "rules"), path.join("/c", "rules")]);
+  expect(rulesDirs(env, false)).toEqual([path.join("/etc", "codex", "rules"), path.join("/c", "rules")]);
 });
 
 describe("TestRulesDenial", () => {
@@ -130,7 +129,7 @@ describe("TestRulesDenial", () => {
     [
       "prompt",
       match("prompt"),
-      "tsumugi: Codex の rules で確認が要るコマンドです。Windows では確認を出せないので、利用者に頼んでください。",
+      "tsumugi: Codex の rules で確認が要るコマンドです。ここでは確認を出せないので、利用者に頼んでください。",
     ],
     ["allow", match("allow"), undefined],
     ["読めない答え", "console.log('{}')", unread],

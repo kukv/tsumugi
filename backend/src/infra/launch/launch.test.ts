@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
-import { type Program, Programs } from "./launch";
+import { Commands, type Program, Programs } from "./launch";
 
 let dir = "";
 let live: Program[] = [];
@@ -80,5 +80,44 @@ describe("Programs", () => {
   test("無いコマンドは投げる", async () => {
     const err = await new Programs().start(["tsumugi-no-such-command"], fspath.newAbs(dir)).catch((e: unknown) => e);
     expect((err as Error).message).toContain("executable file not found");
+  });
+});
+
+describe("Commands", () => {
+  const run = (js: string) => {
+    const p = new Commands(200).start([process.execPath, "-e", js], fspath.newAbs(dir));
+    live.push(p);
+    return p;
+  };
+
+  test("入力を空にし、出力を読み切ってから、末尾だけを返す", async () => {
+    const p = run(
+      `process.stdin.on("end", () => console.log("先頭" + "あ".repeat(50000) + "末尾")); process.stdin.resume()`,
+    );
+    await p.drain();
+    expect(p.exitCode()).toBe(0);
+    expect(p.output().trimEnd().endsWith("末尾")).toBe(true);
+    expect(p.output()).not.toContain("先頭");
+    expect(Buffer.byteLength(p.output())).toBeLessThanOrEqual(32 << 10);
+    expect(p.isCut()).toBe(true);
+  });
+
+  test("止めると、止める合図を無視する子のプロセスも止まる", async () => {
+    const child = `process.on("SIGTERM", () => {}); console.log("pid=" + process.pid + "."); setInterval(() => {}, 1000)`;
+    const p = run(
+      `process.on("SIGTERM", () => {}); require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "inherit" }); setInterval(() => {}, 1000)`,
+    );
+    await until(() => /pid=\d+\./.test(p.output()));
+    const pid = Number(/pid=(\d+)/.exec(p.output())?.[1]);
+    await p.stop();
+    await p.drain();
+    await until(() => !alive(pid));
+    expect(p.isCut()).toBe(false);
+  });
+
+  test("無いコマンドは投げる", () => {
+    expect(() => new Commands().start(["tsumugi-no-such-command"], fspath.newAbs(dir))).toThrow(
+      "executable file not found",
+    );
   });
 });

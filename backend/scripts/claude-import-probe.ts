@@ -303,6 +303,7 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
     secrets: [fspath.newAbs(w.remote)],
     handlers: () => ({ ...no, submitSpec: unused, approve: unused, close: unused, reopen: unused, delete: unused }),
     launches: { launch: unused, list: unused, stop: unused },
+    execs: undefined,
     tasks: { find: async () => tk },
     workspaces: { find: async () => ws },
     policies: { read: async () => "" },
