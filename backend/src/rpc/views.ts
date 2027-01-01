@@ -55,7 +55,7 @@ export type TaskView = {
   name: string;
   title: string;
   workspace: string;
-  spawnChoice: ChoiceView;
+  spawnChoice: SpawnChoiceView;
   agents: AgentView[];
   outcomes: OutcomeView[];
 };
@@ -193,6 +193,13 @@ export type ChoiceView = {
   effort: string;
 };
 
+// SpawnChoiceView はこれから作るエージェントの選択。ai の auto は、作るときに使用率を見て AI を選ぶ(model と effort は空)。
+export type SpawnChoiceView = {
+  ai: AI | "auto";
+  model: string;
+  effort: string;
+};
+
 // AttachmentView は添付したファイル。size はバイト。image は画像か(縮小表示を出せるか)。
 export type AttachmentView = {
   id: string;
@@ -289,7 +296,7 @@ export type AISettingsView = {
   claude: AIUseView;
   openai: AIUseView;
   lead: ChoiceView;
-  agent: ChoiceView;
+  agent: SpawnChoiceView;
   preferred: AI;
   threshold: number;
 };

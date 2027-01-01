@@ -55,6 +55,7 @@ import type {
   RepoInput,
   RepoOptionView,
   SettingsView,
+  SpawnChoiceView,
   TaskView,
   WorkspaceClosedView,
   WorkspaceView,
@@ -292,8 +293,8 @@ export class Service {
   }
 
   // setSpawnModel は、タスクのこれから作るエージェント用の選択を変える。今いるエージェントには効かない。
-  async setSpawnModel(taskId: string, choice: ChoiceView): Promise<void> {
-    await this.d.tasks.chooseSpawnModel(task.parseID(taskId), parseChoice(choice));
+  async setSpawnModel(taskId: string, choice: SpawnChoiceView): Promise<void> {
+    await this.d.tasks.chooseSpawnModel(task.parseID(taskId), parseSpawnChoice(choice));
   }
 
   // addAttachment は送る前の添付のコピーを置く。data は base64。名前は使える形に整えるので、返した名前が元と違うことがある。
@@ -469,7 +470,7 @@ export class Service {
         claude: parseAIUse(input.claude),
         openai: parseAIUse(input.openai),
         lead: parseChoice(input.lead),
-        agent: parseChoice(input.agent),
+        agent: parseSpawnChoice(input.agent),
         preferred: model.parseAI(input.preferred),
         threshold: input.threshold,
       }),
@@ -584,6 +585,10 @@ export function createInput(input: CreateTaskInput): CreateInput {
   const name = task.newName(input.name);
   const repos = repoChoices(input.repos);
   return { workspace: ws, name, repos };
+}
+
+function parseSpawnChoice({ ai, model: id, effort }: SpawnChoiceView): model.SpawnChoice {
+  return ai === "auto" ? "auto" : parseChoice({ ai, model: id, effort });
 }
 
 function parseChoice(c: ChoiceView): model.Choice {

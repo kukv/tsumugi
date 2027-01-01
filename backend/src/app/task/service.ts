@@ -108,8 +108,8 @@ export class Service {
 
   // chooseSpawnModel はタスクの、これから作るエージェント用の選択を変えて保存し、TaskChanged を発行する。
   // モデルが対応しないエフォートは既定に戻す。今いるエージェントには効かない。
-  async chooseSpawnModel(id: task.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
-    const fitted = await this.fitChoice(choice, signal);
+  async chooseSpawnModel(id: task.ID, choice: model.SpawnChoice, signal?: AbortSignal): Promise<void> {
+    const fitted = choice === "auto" ? choice : await this.fitChoice(choice, signal);
     await this.deps.tasks.update(id, (cur) => cur.chooseSpawn(fitted), signal);
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
@@ -330,9 +330,10 @@ export class Service {
     ref: string,
     proposed: branch.Name | undefined,
     title: agent.Title,
+    choice: model.Choice,
     review: boolean,
     signal?: AbortSignal,
   ): Promise<agent.Agent> {
-    return this.mu.run(() => spawnImpl.spawn(this.deps, id, ref, proposed, title, review, signal));
+    return this.mu.run(() => spawnImpl.spawn(this.deps, id, ref, proposed, title, choice, review, signal));
   }
 }

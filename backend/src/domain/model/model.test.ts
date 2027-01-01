@@ -94,3 +94,46 @@ describe("実際に使われたものの記録", () => {
     expect(got.some((r) => r.agent.equals(a))).toBe(false);
   });
 });
+
+describe("override", () => {
+  const opus = new model.Model({ id: model.newID("opus"), name: "Opus", efforts: ["low", "high"] });
+  const haiku = new model.Model({ id: model.newID("haiku"), name: "Haiku", efforts: [] });
+  const cliDefault = new model.Model({ id: model.newID("default"), name: "Default", efforts: [] });
+  const list = [cliDefault, opus, haiku];
+  const of = (id: string, effort: model.Effort) => new model.Choice({ ai: "claude", model: model.parseID(id), effort });
+  const asked = (id: string, effort?: model.Effort) => ({ model: model.parseID(id), effort });
+
+  test.each([
+    ["指定していない項目は土台のまま", of("opus", "high"), asked("", "low"), of("opus", "low")],
+    ["土台のエフォートが合わなければ既定に戻す", of("opus", "high"), asked("haiku"), of("haiku", "")],
+    ["既定のモデルには、どの段階も渡せる", of("", ""), asked("", "max"), of("", "max")],
+  ])("%s", (_, base, ask, want) => {
+    expect(model.override(base, ask, list)).toEqual(want);
+  });
+
+  test("一覧がまだ無ければ、確かめずにそのまま使う", () => {
+    expect(model.override(of("", ""), asked("new", "max"), [])).toEqual(of("new", "max"));
+  });
+
+  test.each([
+    [
+      "一覧に無いモデル",
+      asked("gpt"),
+      '入力が正しくありません: Claude に "gpt" というモデルはありません。選べるのは opus（Opus）、haiku（Haiku） です',
+    ],
+    [
+      "対応しないエフォート",
+      asked("opus", "max"),
+      "入力が正しくありません: Opus はエフォート max に対応していません。選べるのは low、high です",
+    ],
+    [
+      "エフォートの無いモデル",
+      asked("haiku", "low"),
+      "入力が正しくありません: Haiku はエフォート low に対応していません。エフォートは選べません",
+    ],
+  ])("%sは断る", (_, ask, want) => {
+    const f = () => model.override(of("", ""), ask, list);
+    expect(f).toThrow(ValidationError);
+    expect(f).toThrow(want);
+  });
+});

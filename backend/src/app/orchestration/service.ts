@@ -6,13 +6,18 @@ import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { errorText, ValidationError } from "../../domain/errors";
+import type * as model from "../../domain/model/model";
+import type * as settings from "../../domain/settings/settings";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import type * as usage from "../../domain/usage/usage";
+import type { Ask } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
+import { chooseAI } from "./choose";
 import * as handoffImpl from "./handoff";
-import type { Deleted, AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
+import type { Deleted, AddInput, Approved, Member, Spawned, SpawnInput, WsHandlers } from "./tools";
 
 // Tasks はエージェント(リードを含む)からタスクを引く。
 export interface Tasks {
@@ -35,13 +40,14 @@ export interface Spawner {
   // requireSpawnable は ref(add と同じ)のリポに spawn できるかを、リポを足す前に分かる理由で確かめる。何も書き換えない。
   requireSpawnable(id: task.ID, ref: string, proposed: branch.Name | undefined, signal?: AbortSignal): Promise<void>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ undefined。
-  // title は画面に出す表示名。
+  // title は画面に出す表示名。choice は作るエージェントの選択で、その AI がオフなら ConflictError。
   // review が真なら作るエージェントを承認待ちに、偽なら承認済みにする。
   spawn(
     id: task.ID,
     ref: string,
     proposed: branch.Name | undefined,
     title: agent.Title,
+    choice: model.Choice,
     review: boolean,
     signal?: AbortSignal,
   ): Promise<agent.Agent>;
@@ -72,6 +78,20 @@ export interface Sessions {
   status(id: agent.ID): agent.Status;
   // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る。投げない。
   refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void>;
+  // notify は利用者に向けた知らせを id の会話に残す。エージェントには送らない。
+  notify(id: agent.ID, text: string): Promise<void>;
+  // planUsage は AI ごとのプランの使用率を返す。取れていない AI は入れない。
+  planUsage(signal?: AbortSignal): Promise<usage.Plans>;
+}
+
+// SettingsReader は今の設定を返す。実装は infra/filestore。
+export interface SettingsReader {
+  load(signal?: AbortSignal): Promise<settings.Settings>;
+}
+
+// ModelLister は ai の、最後に取れたモデルの一覧を返す(取れていなければ空)。実装は infra/filestore。
+export interface ModelLister {
+  last(ai: model.AI, signal?: AbortSignal): Promise<readonly model.Model[]>;
 }
 
 // Timeline はエージェントの記録を読む(ソロから移したときの引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
@@ -91,6 +111,8 @@ export type Deps = {
   readonly sessions: Sessions;
   readonly timeline: Timeline;
   readonly reviews: Reviews;
+  readonly settings: SettingsReader;
+  readonly models: ModelLister;
   readonly now: () => Date;
 };
 
@@ -113,6 +135,7 @@ export class Service implements WsHandlers {
   // spawn はリード caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
   // リポがタスクにまだ無ければ、先に足す(もうあれば add は何もしない)。足せなければ作らない。
   // 足す前に分かる理由(ブランチ名・ブランチの空き・上限)は、足す前に Spawner.requireSpawnable で断る。
+  // 使う AI とモデルも足す前に決める(choose.ts)。自動で選んだら、選んだ AI と理由を、作ったエージェントと caller の会話に残す。
   // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけ、そう書き足したエラーを投げる。
   // Spawner.spawn が返ってから deliver する(Manager のロックの中で呼ぶと close と止め合う)。
   // 足したあとは、作れても作れなくても、動いている caller にサンドボックスの範囲を送り直す。
@@ -120,14 +143,16 @@ export class Service implements WsHandlers {
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
   // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば、QueuedError を cause に持ったまま投げる。
   // 指示が空なら、何も作らずに ValidationError を投げる。
-  async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
+  async spawn(caller: agent.ID, input: SpawnInput, review: boolean, ask: Ask, signal?: AbortSignal): Promise<Spawned> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
     task.requireLead(t, caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
+    const { choice, reason } = await chooseAI(this.deps, t.spawnChoice, input, ask, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, undefined, signal);
     try {
-      const a = await spawnKeeping(this.deps, t.id, added, input, review, signal);
+      const a = await spawnKeeping(this.deps, t.id, added, input, choice, review, signal);
+      if (reason !== undefined) await this.notifyAuto(a.id, caller, input.title, reason);
       try {
         await this.deps.sessions.deliver(
           a.id,
@@ -147,12 +172,28 @@ export class Service implements WsHandlers {
           { cause: e },
         );
       }
-      return a;
+      return { agent: a, reason };
     } finally {
       // 足したリポと作ったエージェントの worktree を、動いているリードの範囲に入れる。
       // 作れなくても届けられなくても、足したリポと作った worktree は残るので組み直す。
       // 取り消されても残りうるので、signal は渡さない
       await this.deps.sessions.refreshSandbox(caller);
+    }
+  }
+
+  // notifyAuto は、AI を自動で選んだことを、作ったエージェント id とリード caller の会話に残す。
+  // エージェントはもう作ってあるので、残せなくてもログに残すだけにする。
+  private async notifyAuto(id: agent.ID, caller: agent.ID, title: agent.Title, reason: string): Promise<void> {
+    const notices = [
+      [id, reason],
+      [caller, `「${title.toString()}」は${reason}`],
+    ] as const;
+    for (const [to, text] of notices) {
+      try {
+        await this.deps.sessions.notify(to, text);
+      } catch (e) {
+        console.error("自動で選んだ AI の知らせを残せません", { agent: to.toString(), err: errorText(e) });
+      }
     }
   }
 
@@ -334,12 +375,13 @@ async function spawnKeeping(
   id: task.ID,
   added: Added,
   input: SpawnInput,
+  choice: model.Choice,
   review: boolean,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const name = added.checkout.name.toString();
   try {
-    return await d.spawner.spawn(id, name, input.branch, input.title, review, signal);
+    return await d.spawner.spawn(id, name, input.branch, input.title, choice, review, signal);
   } catch (e) {
     if (!added.added) throw e;
     throw new Error(`${errorText(e)}\nリポジトリ ${name} はタスクに追加したままです。`, { cause: e });

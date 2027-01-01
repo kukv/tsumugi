@@ -38,6 +38,7 @@ import type {
   RemoteView,
   RemoteWorkspaceView,
   RepoOptionView,
+  SpawnChoiceView,
   TaskView,
   ToolView,
   WindowView,
@@ -69,6 +70,10 @@ function choiceView(c: model.Choice): ChoiceView {
   return { ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort };
 }
 
+function spawnChoiceView(c: model.SpawnChoice): SpawnChoiceView {
+  return c === "auto" ? { ai: "auto", model: "", effort: "" } : choiceView(c);
+}
+
 export function aiSettingsView(s: settings.AISettings): AISettingsView {
   const use = (u: settings.AIUse): AIUseView => ({
     enabled: u.enabled,
@@ -79,7 +84,7 @@ export function aiSettingsView(s: settings.AISettings): AISettingsView {
     claude: use(s.claude),
     openai: use(s.openai),
     lead: choiceView(s.lead),
-    agent: choiceView(s.agent),
+    agent: spawnChoiceView(s.agent),
     preferred: s.preferred,
     threshold: s.threshold,
   };
@@ -109,7 +114,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    spawnChoice: choiceView(t.spawnChoice),
+    spawnChoice: spawnChoiceView(t.spawnChoice),
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({
       agentId: w.owner.id.toString(),

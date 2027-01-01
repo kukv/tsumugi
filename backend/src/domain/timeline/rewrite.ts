@@ -64,7 +64,7 @@ function barrier(kept: readonly event.Event[]): number {
 export function resumption(events: readonly event.Event[]): Resumption | undefined {
   const at = events.findLastIndex((ev) => ev.kind === "rewrite");
   const last = events[at];
-  if (last?.kind !== "rewrite" || events.slice(at + 1).some(isNotice)) return undefined;
+  if (last?.kind !== "rewrite" || events.slice(at + 1).some(isRestart)) return undefined;
   const unread = unreadIndexes(events);
   if (events.slice(at + 1).some((ev) => isPoint(ev) || ev.kind === "compacted")) {
     // そのあとにふつうに送った発言は入れない
@@ -162,9 +162,9 @@ function pointOf(ev: event.Event): string | undefined {
   return ev.kind === "message" && ev.role === "assistant" ? ev.messageID : undefined;
 }
 
-// 利用者に向けたアプリからの知らせ(始め直し)か。
-function isNotice(ev: event.Event): boolean {
-  return ev.kind === "message" && ev.from === event.fromAppToUser;
+// 始め直しの知らせか。利用者に向けたほかの知らせ(event.autoNotice)は ID を持つ。
+function isRestart(ev: event.Event): boolean {
+  return ev.kind === "message" && ev.from === event.fromAppToUser && ev.messageID === undefined;
 }
 
 // kept(残っている記録の位置)から、書き直した発言より後を外す。
@@ -248,7 +248,7 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
       return;
     }
     kept.push(i);
-    if (isNotice(ev)) {
+    if (isRestart(ev)) {
       waiting = new Map([...waiting.keys()].map((k) => [k, Infinity]));
       hidden = true;
       busy = true;
@@ -292,5 +292,5 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
 
 // エージェントに送った発言か(送り手は問わない)。
 function isSent(ev: event.Event): boolean {
-  return ev.kind === "message" && ev.role === "user" && !isNotice(ev);
+  return ev.kind === "message" && ev.role === "user" && ev.from !== event.fromAppToUser;
 }

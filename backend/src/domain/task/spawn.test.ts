@@ -188,9 +188,9 @@ describe("アーカイブしたタスク", () => {
 describe("選択", () => {
   const choice = (id: string) => new model.Choice({ ai: "claude", model: model.newID(id), effort: "high" });
 
-  test("増やしたエージェントは、そのときのこれから作るエージェント用の選択を持つ", () => {
-    const a = newAgent("a1");
-    const tk = task.addAgent(leadTask().chooseSpawn(choice("opus")), a);
+  test("増やしたエージェントは自分の選択を持ち、これから作るエージェント用の選択を変えても変わらない", () => {
+    const a = newAgent("a1").withChoice(choice("opus"));
+    const tk = task.addAgent(leadTask().chooseSpawn("auto"), a);
     expect(tk.agent(a.id).choice).toEqual(choice("opus"));
     expect(tk.chooseSpawn(choice("haiku")).agent(a.id).choice).toEqual(choice("opus"));
   });

@@ -452,6 +452,21 @@ describe("AI とモデルとエフォートの選択", () => {
     expect(await open(dir).tasks().find(tk.id)).toEqual(want);
   });
 
+  test("自動は spawnAuto だけを足して書き、今ある項目は既定のままにする", async () => {
+    const dir = tempDir();
+    const tk = newLeadTask();
+    const [lead, first] = tk.members();
+    if (lead === undefined || first === undefined) throw new Error("メンバーが足りません");
+    const want = tk.choose(first.id, choice("openai", "gpt", "low")).chooseSpawn("auto");
+    await open(abs(dir)).tasks().save(want);
+    expect(await open(abs(dir)).tasks().find(tk.id)).toEqual(want);
+    const st = JSON.parse(state(dir)) as { tasks: Record<string, unknown>[] };
+    expect(st.tasks[0]).toMatchObject({ spawnAuto: true });
+    for (const key of ["ai", "model", "effort"]) expect(st.tasks[0]).not.toHaveProperty(key);
+    await open(abs(dir)).tasks().save(tk);
+    expect(state(dir)).not.toContain("spawnAuto");
+  });
+
   test("これから作るエージェント用だけを変えても、既定のままのメンバーは既定で読み戻す", async () => {
     const dir = abs(tempDir());
     const want = newLeadTask().chooseSpawn(choice("claude", "opus", "max"));

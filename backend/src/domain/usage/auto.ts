@@ -1,5 +1,5 @@
 // エージェントを作る時の、使用率による AI の自動の選び方。
-import type * as model from "../model/model";
+import * as model from "../model/model";
 import type { Plan, Plans, Window } from "./usage";
 
 // 使用率が超えているとみなした理由。limit は上限に達した、threshold は window の使用率が閾値を超えた。
@@ -38,6 +38,39 @@ export function pickAuto(init: {
     excesses.set(ai, other);
   }
   return { kind: "confirm", preferred, excesses };
+}
+
+// autoReason は、自動で選んだ AI とその理由の文。会話の知らせと ws_spawn の結果に出す。
+// 知らせは別の PC にも見えるので、今の使用率は書かない(閾値だけ)。
+export function autoReason(pick: AutoPick, threshold: number): string {
+  const text = (ai: model.AI, why: string) => `自動で ${model.label(ai)} を選びました（${why}）`;
+  switch (pick.kind) {
+    case "only":
+      return text(pick.ai, "オンの AI が 1 つのため");
+    case "preferred":
+      return text(pick.ai, "優先する AI");
+    case "fallback": {
+      const name = model.label(pick.preferred);
+      const limit = pick.excess.kind === "limit";
+      return text(pick.ai, limit ? `${name} が上限に達したため` : `${name} の使用率が ${threshold}% を超えたため`);
+    }
+    case "confirm":
+      return text(pick.preferred, "どの AI も使用率が高いため、確認のうえで作成");
+    default:
+      return pick satisfies never;
+  }
+}
+
+// excessText は、どの AI も超えていることを利用者に確かめるときに見せる、AI ごとの今の使用率の文。
+export function excessText(excesses: ReadonlyMap<model.AI, Excess>): string {
+  return [...excesses]
+    .map(([ai, e], i) => {
+      const last = i === excesses.size - 1;
+      if (e.kind === "limit") return `${model.label(ai)} は上限に達して${last ? "います" : "いて"}`;
+      const percent = Math.round(e.window.percent);
+      return `${model.label(ai)} の${e.window.name()}の使用率が ${percent}%${last ? " です" : ""}`;
+    })
+    .join("、");
 }
 
 // excessOf は超えている理由を返す。超えていなければ undefined。閾値ちょうどは超えていない。

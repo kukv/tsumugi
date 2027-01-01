@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
-import { ValidationError } from "../errors";
+import { ConflictError, ValidationError } from "../errors";
 import * as model from "../model/model";
 import * as settings from "./settings";
 
@@ -62,6 +62,46 @@ describe("AISettings", () => {
     expect(settings.newAISettings({ ...def, lead: defaultOf("openai"), agent: sonnet })).toEqual(
       settings.newAISettings({ ...def, agent: sonnet }),
     );
+  });
+
+  test("自動は、オンの AI が 1 つでも残す", () => {
+    expect(settings.newAISettings({ ...def, agent: "auto" }).agent).toBe("auto");
+  });
+
+  test("作るエージェントの AI は、指定、画面の選択の順で決め、自動なら決めない", () => {
+    const s = settings.newAISettings({ ...def, openai: on });
+    expect(s.spawnAI("openai", sonnet)).toBe("openai");
+    expect(s.spawnAI("openai", "auto")).toBe("openai");
+    expect(s.spawnAI(undefined, sonnet)).toBe("claude");
+    expect(s.spawnAI(undefined, "auto")).toBeUndefined();
+  });
+
+  test("作るエージェントの AI がオフなら断る", () => {
+    const caught = (f: () => unknown) => {
+      try {
+        f();
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const asked = caught(() => def.spawnAI("openai", sonnet));
+    expect(asked).toBeInstanceOf(ConflictError);
+    expect((asked as Error).message).toBe("いまの状態ではできません: OpenAI はオフです。設定でオンにすると使えます");
+    const chosen = caught(() => def.spawnAI(undefined, defaultOf("openai")));
+    expect(chosen).toBeInstanceOf(ConflictError);
+    expect((chosen as Error).message).toBe(
+      "いまの状態ではできません: これから作るエージェントの AI(OpenAI)がオフです。利用者がリードの会話の「エージェント」のボタンで選び直すと、作れます",
+    );
+  });
+
+  test("画面で同じ AI を選んでいればその選択、違うか自動なら設定のその AI の値を土台にする", () => {
+    const gpt = { enabled: true, model: model.newID("gpt"), effort: "low" } as const;
+    const s = settings.newAISettings({ ...def, openai: gpt });
+    const set = new model.Choice({ ai: "openai", model: gpt.model, effort: "low" });
+    expect(s.spawnBase("claude", sonnet)).toEqual(sonnet);
+    expect(s.spawnBase("openai", sonnet)).toEqual(set);
+    expect(s.spawnBase("openai", "auto")).toEqual(set);
   });
 });
 
