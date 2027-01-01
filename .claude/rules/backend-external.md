@@ -40,7 +40,7 @@ paths:
 ### ガード
 
 - PreToolUse のフックは全ツールに掛ける(matcher を付けない)。担当の範囲の判定は編集とシェルと `Agent` だけ、鍵の置き場所の判定は全ツール。
-- 自分のものと、ふだんと開発モードのアプリの鍵の置き場所の全部(`config.remoteDir`)は、設定に関わらず、読み書きのどちらも断る。アプリが開くのは自分のものだけ。親のフォルダを指した検索も断り、比べるときは OS を問わず大文字と小文字を区別しない。Claude Code の `Read`・`Edit` の拒否の決まりも重ねる(発言の `@ファイル` はフックを通らない)。
+- 鍵の置き場所(`config.remoteDir`。自分のもの、ふだんのアプリのもの、開発モードのアプリのものの全部)は、設定に関わらず、読み書きのどちらも断る。アプリが開くのは自分のものだけ。親のフォルダを指した検索も断り、比べるときは OS を問わず大文字と小文字を区別しない。Claude Code の `Read`・`Edit` の拒否の決まりも重ねる(発言の `@ファイル` はフックを通らない)。
 - スキルの `!` のシェル(`PreSkillShellCommand`)にも同じ `checkTool` を掛け、`tool_name` が `Bash`・`PowerShell` でなければ拒否する。
 - フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。
 - エージェントには `EnterWorktree`/`ExitWorktree` を `disallowedTools` で禁じる。`Agent` の `isolation: "worktree"` は拒否する。

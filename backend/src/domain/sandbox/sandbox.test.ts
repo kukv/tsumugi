@@ -156,7 +156,7 @@ describe("TestSandboxSecrets", () => {
     const leader = sandbox.forLead({ own: [], agents: [], taskDir: fspathtest.abs("/t"), copies, secrets });
     for (const scope of [agent, leader]) {
       expect(scope.denyRead).toEqual(secrets);
-      expect(scope.denyWrite).toEqual(expect.arrayContaining(secrets));
+      for (const s of secrets) expect(scope.denyWrite).toContain(s);
     }
   });
 });

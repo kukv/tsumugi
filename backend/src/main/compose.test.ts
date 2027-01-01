@@ -401,6 +401,7 @@ describe("compose", () => {
       // 待ち受けも接続も鍵の用意もせず(呼べば calls に残る)、フォルダもできない
       expect(calls.filter((n) => ["createIdentity", "listen", "dial"].includes(n))).toEqual([]);
       expect(existsSync(keysDir())).toBe(false);
+      expect(existsSync(path.dirname(otherKeysDir()))).toBe(false);
     },
     gittest.timeout,
   );
