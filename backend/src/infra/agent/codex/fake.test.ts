@@ -1,8 +1,9 @@
 // 偽の codex app-server(テストを持たない)。プロセスを起こさず、標準入出力の行だけをまねる。
 import { PassThrough } from "node:stream";
 import type { StartOptions } from "../../../app/session/cli";
+import type { LaunchGuard, OpenGuard } from "./guard";
 import { type Obj, obj, str } from "./json";
-import type { LaunchGuard, OpenGuard, Spawner } from "./launch";
+import type { Spawner } from "./launch";
 import type { Spawned } from "./server";
 
 // Refusal は要求を断る返事。

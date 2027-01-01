@@ -4,6 +4,7 @@ import path from "node:path";
 import type * as timeline from "../../../domain/timeline/timeline";
 import { arr, type Obj, obj, str } from "./json";
 import { appliedOf, approvalOf, commandOf, contextOf, modelsOf, Transcript, turnEnd } from "./protocol";
+import { wrapCommand } from "./shell";
 
 // 記録した知らせ(シェル、フックが断ったシェル、パッチ、ws_msg の 4 つのターン)を順に流して、出た記録を返す。
 function replay(name: string): timeline.Event[] {
@@ -147,6 +148,11 @@ describe("commandOf", () => {
     ["/bin/zsh -lc 'a' b", "/bin/zsh -lc 'a' b"],
   ];
   for (const [raw, want] of cases) test(raw, () => expect(commandOf(raw)).toBe(want));
+
+  test("守りが Git Bash 用に包んだものを戻す", () => {
+    const wrapped = wrapCommand(String.raw`C:\Git\bin\bash.exe`, "git status") ?? "";
+    expect(commandOf(`powershell.exe -Command ${wrapped}`)).toBe("git status");
+  });
 });
 
 describe("approvalOf", () => {

@@ -6,6 +6,7 @@ import * as models from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import * as usage from "../../../domain/usage/usage";
 import { arr, num, type Obj, obj, str } from "./json";
+import { unwrapCommand } from "./shell";
 import { recordName } from "./tools";
 
 // 利用者に質問する道具の、記録での名前(domain/timeline の question.ts が質問として読む)。
@@ -73,8 +74,10 @@ function textOf(content: unknown): string {
 }
 
 // commandOf は、届いたコマンドを記録に残す形に直す。コマンドを読む所は、全部ここを通す。
+// Windows では、守りのフックが Git Bash で動かす形に包んでいる。
 export function commandOf(raw: unknown): string {
-  return unwrapShell(str(raw));
+  const command = str(raw);
+  return unwrapCommand(command) ?? unwrapShell(command);
 }
 
 // unwrapShell は、codex がシェルに渡すために包んだコマンド(/bin/zsh -lc '…')から中身を取り出す。読めなければそのまま。

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import type { StartOptions } from "../../../app/session/cli";
 import { ConflictError } from "../../../domain/errors";
 import { mergeEnv, run } from "../../proc/proc";
 import { removeTemps, startOpts, tempDir } from "../claude/testutil.test";
@@ -148,10 +147,31 @@ describe("catalog", () => {
 });
 
 describe("planUsage", () => {
-  test("取れないとだけ返し、codex を起こさない", async () => {
+  const limits = { rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: null } } };
+
+  test("守りも会話も無しで使用率を取って止める", async () => {
     const codex = new FakeCodex();
-    const opts: StartOptions = startOpts();
-    expect(await adapter(codex).planUsage(opts)).toBeUndefined();
-    expect(codex.servers).toEqual([]);
+    codex.on("account/rateLimits/read", () => limits);
+    expect(await adapter(codex).planUsage(startOpts())).toMatchObject({ windows: [{ minutes: 300, percent: 40 }] });
+    expect(codex.guards).toEqual([]);
+    expect(codex.params("thread/start")).toEqual([]);
+    expect(codex.last.exitCode).toBe(0);
+  });
+
+  test("codex が無ければ、投げずに undefined", async () => {
+    const a = new CodexAdapter(new FakeCodex().openGuard, "tsumugi-no-such-codex");
+    expect(await a.planUsage(startOpts())).toBeUndefined();
+  });
+
+  test("取り消されたら、止めてから signal.reason を投げる", async () => {
+    const codex = new FakeCodex();
+    const ac = new AbortController();
+    codex.on("account/rateLimits/read", () => {
+      ac.abort();
+      return limits;
+    });
+    const err: unknown = await failure(adapter(codex).planUsage(startOpts(), ac.signal));
+    expect(err).toBe(ac.signal.reason);
+    expect(codex.last.exitCode).not.toBeNull();
   });
 });

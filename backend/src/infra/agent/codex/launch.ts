@@ -5,30 +5,10 @@ import type { StartOptions } from "../../../app/session/cli";
 import { ConflictError, errorText } from "../../../domain/errors";
 import { trimSpace } from "../../../domain/strings";
 import { type GroupOptions, mergeEnv, run, withTimeout } from "../../proc/proc";
+import { envOf } from "../claude/options";
+import type { HookInfo, LaunchGuard, OpenGuard } from "./guard";
 import { arr, obj, str } from "./json";
 import { AppServer, type Spawned } from "./server";
-
-// 守りを掛けた app-server が読み込んだフック(hooks/list の 1 行)。
-export type HookInfo = {
-  readonly key: string;
-  readonly source: string;
-  readonly currentHash: string;
-  readonly trustStatus: string;
-  readonly enabled: boolean;
-};
-
-// 1 回の起動に掛ける守り。
-export type LaunchGuard = {
-  // app-server に足す引数。
-  readonly args: readonly string[];
-  // 会話に付ける権限プロファイルの名前。undefined なら付けない。
-  readonly profile: string | undefined;
-  // hooks/list の結果の全部から、フックを信頼済みにする引数を作る。自分のフックが無ければ投げる。
-  trustArgs(hooks: readonly HookInfo[]): readonly string[];
-  close(): Promise<void>;
-};
-
-export type OpenGuard = (opts: StartOptions, signal?: AbortSignal) => Promise<LaunchGuard>;
 
 export type Spawner = (cmd: string, args: readonly string[], opts: GroupOptions) => Spawned;
 
@@ -184,14 +164,4 @@ async function untrusted(cwd: string, signal?: AbortSignal): Promise<string[]> {
   // Windows の codex は、フォルダの名前を小文字にして比べる
   if (process.platform === "win32") for (const d of dirs) dirs.add(d.toLowerCase());
   return ["-c", `projects={${[...dirs].map((d) => `${JSON.stringify(d)}={trust_level="untrusted"}`).join(",")}}`];
-}
-
-// envOf は "K=V" の並びを名前と値の組にする。
-function envOf(env: readonly string[]): Record<string, string> {
-  return Object.fromEntries(
-    env.map((kv) => {
-      const i = kv.indexOf("=");
-      return i < 0 ? [kv, ""] : [kv.slice(0, i), kv.slice(i + 1)];
-    }),
-  );
 }

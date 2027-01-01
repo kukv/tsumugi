@@ -436,7 +436,7 @@ describe("モデルと使用量", () => {
     await p.stop(1000);
   });
 
-  test("コンテキストの使用量は、再開の返事より先に届いても読む。プランの使用率は取れない", async () => {
+  test("コンテキストの使用量は、再開の返事より先に届いても読む", async () => {
     const codex = new FakeCodex();
     codex.on("thread/resume", (params, s) => {
       const tokenUsage = { last: { totalTokens: 50 }, modelContextWindow: 200 };
@@ -445,7 +445,19 @@ describe("モデルと使用量", () => {
     });
     const { p } = await start(resumed, codex);
     expect(await p.contextUsage()).toMatchObject({ percent: 25 });
-    expect(await p.planUsage()).toBeUndefined();
+    await p.stop(1000);
+  });
+
+  test("プランの使用率を問い合わせる。ログインしていないか断られたら undefined", async () => {
+    const { codex, p } = await start();
+    codex.on("account/rateLimits/read", () => ({ rateLimits: { primary: { usedPercent: 40 } } }));
+    expect(await p.planUsage()).toMatchObject({ windows: [{ percent: 40 }] });
+    for (const message of ["chatgpt authentication required to read rate limits", "だめ"]) {
+      codex.on("account/rateLimits/read", () => {
+        throw new Refusal(message);
+      });
+      expect(await p.planUsage()).toBeUndefined();
+    }
     await p.stop(1000);
   });
 

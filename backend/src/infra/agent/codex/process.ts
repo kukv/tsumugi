@@ -18,7 +18,7 @@ import { arr, type Obj, obj, str } from "./json";
 import { idleStopMs, type Launched } from "./launch";
 import { type Approval, appliedOf, approvalOf, type CatalogModel, contextOf, Transcript, turnEnd } from "./protocol";
 import { type AppServer, type RequestID, RpcError } from "./server";
-import { listModels, listSkills, resumeThread, rewindTo, type Skill, startThread } from "./thread";
+import { listModels, listSkills, readPlan, resumeThread, rewindTo, type Skill, startThread } from "./thread";
 import { callTool, recordName, toolResponse } from "./tools";
 
 // モデルの切り替えの返事を待つ上限(ミリ秒)。
@@ -161,8 +161,14 @@ export class CodexProcess implements Process {
     return appliedOf(this.#settings.model, this.#settings.effort, list);
   }
 
-  planUsage(): Promise<usage.Plan | undefined> {
-    return Promise.resolve(undefined);
+  async planUsage(): Promise<usage.Plan | undefined> {
+    const { server } = this.#current;
+    try {
+      return await readPlan(server);
+    } catch (e) {
+      if (!this.#stopped && !server.ended) console.warn("Codex の使用率を取れません", { err: errorText(e) });
+      return undefined;
+    }
   }
 
   // contextUsage は最後に届いた使用量を返す(問い合わせる要求は無い)。

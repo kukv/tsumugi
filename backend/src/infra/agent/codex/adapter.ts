@@ -3,9 +3,11 @@ import type { Adapter, Catalog, Process, StartOptions } from "../../../app/sessi
 import { errorText } from "../../../domain/errors";
 import type * as usage from "../../../domain/usage/usage";
 import { spawnGroup } from "../../proc/proc";
-import { idleStopMs, launch, launchBare, type OpenGuard, type Spawner } from "./launch";
+import type { OpenGuard } from "./guard";
+import { idleStopMs, launch, launchBare, type Spawner } from "./launch";
 import { CodexProcess, commandsOf } from "./process";
-import { listModels, listSkills } from "./thread";
+import type { AppServer } from "./server";
+import { listModels, listSkills, readPlan } from "./thread";
 import { executable, requireMinVersion } from "./version";
 
 // CodexAdapter は codex を動かす。openGuard は起動ごとの守りを開く。bin は codex の実行ファイル(名前なら PATH から探す)。
@@ -42,25 +44,48 @@ export class CodexAdapter implements Adapter {
   async catalog(opts: StartOptions, signal?: AbortSignal): Promise<Catalog | undefined> {
     signal?.throwIfAborted();
     const exe = executable(this.#bin);
+    return this.#probe(exe, "コマンドとモデルの一覧", opts, signal, async (server): Promise<Catalog> => {
+      const [skills, models] = await Promise.all([listSkills(server, opts.cwd.toString()), listModels(server)]);
+      return { commands: commandsOf(skills), models: models.map((m) => m.model) };
+    });
+  }
+
+  // planUsage は会話を始めずに、プランの使用率を取る。codex が無いときも投げずに undefined(理由はログに残す)。
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<usage.Plan | undefined> {
+    signal?.throwIfAborted();
+    let exe: string;
+    try {
+      exe = executable(this.#bin);
+    } catch (e) {
+      console.warn("Codex の使用率を取れませんでした", { err: errorText(e) });
+      return undefined;
+    }
+    return this.#probe(exe, "使用率", opts, signal, readPlan);
+  }
+
+  // probe は app-server を問い合わせのためだけに守りなしで起こし、ask を流してから止める。
+  // 失敗したら、what を添えてログに残し undefined。取り消されたら、止め終わってから signal.reason を投げる。
+  async #probe<T>(
+    exe: string,
+    what: string,
+    opts: StartOptions,
+    signal: AbortSignal | undefined,
+    ask: (server: AppServer) => Promise<T>,
+  ): Promise<T | undefined> {
     try {
       const server = await launchBare(exe, this.#spawn, opts, signal);
       const kill = () => server.kill();
       signal?.addEventListener("abort", kill, { once: true });
       try {
-        const [skills, models] = await Promise.all([listSkills(server, opts.cwd.toString()), listModels(server)]);
-        return { commands: commandsOf(skills), models: models.map((m) => m.model) };
+        return await ask(server);
       } finally {
         signal?.removeEventListener("abort", kill);
         await server.stop(idleStopMs);
       }
     } catch (e) {
       signal?.throwIfAborted();
-      console.warn("Codex のコマンドとモデルの一覧を取れませんでした", { err: errorText(e) });
+      console.warn(`Codex の${what}を取れませんでした`, { err: errorText(e) });
       return undefined;
     }
-  }
-
-  planUsage(_opts: StartOptions, signal?: AbortSignal): Promise<usage.Plan | undefined> {
-    return signal?.aborted ? Promise.reject(signal.reason) : Promise.resolve(undefined);
   }
 }

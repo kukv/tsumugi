@@ -2,10 +2,12 @@
 import type { StartOptions } from "../../../app/session/cli";
 import { ConflictError } from "../../../domain/errors";
 import type * as model from "../../../domain/model/model";
+import type * as usage from "../../../domain/usage/usage";
 import { arr, type Obj, obj, str } from "./json";
 import { type CatalogModel, isRecorded, modelsOf } from "./protocol";
 import { type AppServer, RpcError } from "./server";
 import { dynamicTools } from "./tools";
+import { planOf } from "./usage";
 
 const errSteered = "この発言は、作業の途中で送ったので編集できません";
 
@@ -36,6 +38,20 @@ export async function listSkills(server: AppServer, cwd: string): Promise<Skill[
     .map(obj)
     .filter((s) => s["enabled"] !== false && str(s["name"]) !== "")
     .map((s) => ({ name: str(s["name"]), description: str(s["description"]), path: str(s["path"]) }));
+}
+
+// 使用率の返事を待つ上限(ミリ秒)。動いているプロセスに順に問い合わせるので、短くする。
+const planTimeoutMs = 5000;
+
+// readPlan はプランの使用率を問い合わせる。ChatGPT のプランでログインしていなければ(API キーなど)undefined。
+export async function readPlan(server: AppServer): Promise<usage.Plan | undefined> {
+  const takenAt = new Date();
+  try {
+    return planOf(await server.request("account/rateLimits/read", {}, planTimeoutMs), takenAt);
+  } catch (e) {
+    if (e instanceof RpcError && e.message.includes("authentication required")) return undefined;
+    throw e;
+  }
 }
 
 // startThread は新しい会話を始める。最初の発言までは保存されない。
