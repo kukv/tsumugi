@@ -1,0 +1,32 @@
+# 一時の確かめ(マージ前に消す)。Codex が返事の遅い道具を打ち切るかを 1 度だけ見る
+name: tmp-tool-wait
+on:
+  push:
+    branches: [codex-support-11]
+    paths: [backend/scripts/tmp-tool-wait.ts]
+permissions:
+  contents: read
+jobs:
+  wait:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - name: Install Codex
+        env:
+          SHA512: d7d206f1f3469b034fa9d90ff44bac7c324a08fd627b1afe5aaa6050c4810f97d2b2d2b6e69e06fa0e30e371b5325bb6f3a3c8fa71440d6c80d5b8d5493c4024
+        run: |
+          mkdir "$RUNNER_TEMP/codex"
+          cd "$RUNNER_TEMP/codex"
+          curl -fsSL --retry 3 -o codex.tgz "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-arm64.tgz"
+          test "$(shasum -a 512 codex.tgz | cut -d' ' -f1)" = "$SHA512"
+          tar -xzf codex.tgz
+          echo "$PWD/package/vendor/aarch64-apple-darwin/bin" >> "$GITHUB_PATH"
+      - working-directory: backend
+        run: bun scripts/tmp-tool-wait.ts 90,1860
