@@ -4,6 +4,7 @@
 
 import type {
   ActivityView,
+  AgentRemainsView,
   AISettingsView,
   AI,
   AgentStatus,
@@ -88,6 +89,8 @@ export type TsumugiRPC = {
       restoreTask: Request<{ taskId: string }, void>;
       closeAgent: Request<{ agentId: string }, void>;
       reopenAgent: Request<{ agentId: string }, void>;
+      checkDeleteAgents: Request<{ agentIds: string[] }, AgentRemainsView[]>;
+      deleteAgents: Request<{ agentIds: string[]; discard: boolean }, AgentRemainsView[]>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;
@@ -99,6 +102,7 @@ export type TsumugiRPC = {
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
       saveAISettings: Request<{ input: AISettingsView }, void>;
+      saveKeepClosed: Request<{ count: number }, void>;
       setRemote: Request<{ on: boolean }, void>;
       remoteStatus: Request<undefined, RemoteView>;
       issueRemoteCode: Request<undefined, void>;

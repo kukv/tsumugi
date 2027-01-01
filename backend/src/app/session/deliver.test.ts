@@ -138,7 +138,7 @@ describe("retireIdle", () => {
     const tk = newTask("tsumugi", "s1");
     const [a] = tk.agents;
     if (a === undefined) throw new Error("エージェントがいない");
-    const e = newEnvWith(task.closeAgent(tk, a.id));
+    const e = newEnvWith(task.closeAgent(tk, a.id, new Date("2027-01-02T03:04:05.000Z")));
     await expect(e.m.send(e.id, "閉じたあと", [])).rejects.toBeInstanceOf(ConflictError);
     await expect(e.m.deliver(e.id, fromEvent("lead", "閉じたあと"))).rejects.toBeInstanceOf(ConflictError);
     expect(e.cli.starts()).toEqual([]);

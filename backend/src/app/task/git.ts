@@ -21,6 +21,8 @@ export interface Git {
   // branchDirtiness は worktree が無いときの dirtiness。未コミットは無しとし、b のコミットのうち origin に無いものを数える。
   // b が無ければ 0。
   branchDirtiness(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<task.Dirtiness>;
+  // countStray は worktree の HEAD のコミットのうち、ブランチ b にも origin のどこにも無いものを数える。
+  countStray(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<number>;
   removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void>;
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す(git worktree prune)。
   pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void>;

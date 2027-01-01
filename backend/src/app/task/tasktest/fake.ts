@@ -189,6 +189,7 @@ export class Git implements TaskGit {
   // branches はリポごとにあるブランチ(ローカルかリモート)。switchCreate が足し、deleteBranchIfMerged が消す。
   readonly branches = new Map<string, Ref>();
   readonly dirt = new Map<string, task.Dirtiness>(); // worktree ごと(キーは toString())
+  readonly stray = new Map<string, number>(); // countStray の結果(キーは worktree の toString())
   // branchDirt は worktree が無いときの branchDirtiness の結果(キーはブランチ名)。
   readonly branchDirt = new Map<string, task.Dirtiness>();
 
@@ -296,6 +297,11 @@ export class Git implements TaskGit {
     return this.dirt.get(worktree.toString()) ?? new task.Dirtiness({});
   }
 
+  async countStray(worktree: fspath.Abs, b: branch.Name): Promise<number> {
+    await this.record(call({ method: "CountStray", path: worktree, branch: b }));
+    return this.stray.get(worktree.toString()) ?? 0;
+  }
+
   async branchDirtiness(repoDir: fspath.Abs, b: branch.Name): Promise<task.Dirtiness> {
     await this.record(call({ method: "BranchDirtiness", repoDir, branch: b }));
     return this.branchDirt.get(b.toString()) ?? new task.Dirtiness({});
@@ -344,12 +350,22 @@ export class Git implements TaskGit {
   }
 }
 
-// Launches は task の Launches のフェイク。止めたタスクを積む。
+// Launches は task の Launches のフェイク。止めたタスクと worktree を積む。
 export class Launches implements TaskLaunches {
   readonly stopped: task.ID[] = [];
+  readonly worktrees: fspath.Abs[] = []; // stopWorktree で止めた worktree
+  readonly running = new Set<string>(); // 起動したものが動いている worktree(キーは toString())
 
   async stopTask(id: task.ID): Promise<void> {
     this.stopped.push(id);
+  }
+
+  async stopWorktree(worktree: fspath.Abs): Promise<void> {
+    this.worktrees.push(worktree);
+  }
+
+  isRunning(worktree: fspath.Abs): boolean {
+    return this.running.has(worktree.toString());
   }
 }
 
@@ -419,9 +435,10 @@ export class Talks implements TaskTalks {
 // Settings は SettingsReader のフェイク。
 export class Settings implements TaskSettings {
   ai: settings.AISettings = settings.defaultAISettings;
+  keepClosed = settings.defaultKeepClosed;
 
   async load(): Promise<settings.Settings> {
-    return new settings.Settings({ locations: undefined, ai: this.ai });
+    return new settings.Settings({ locations: undefined, ai: this.ai, keepClosed: this.keepClosed });
   }
 }
 

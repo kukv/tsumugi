@@ -33,6 +33,7 @@ function handlers(callers: string[]): WsHandlers {
     approve: unused,
     close: unused,
     reopen: unused,
+    delete: unused,
   };
 }
 
@@ -229,6 +230,7 @@ describe("TestSpecLead", () => {
       "ws_branch",
       "ws_close",
       "ws_reopen",
+      "ws_delete",
       "ws_launch",
       "ws_launches",
       "ws_launch_stop",

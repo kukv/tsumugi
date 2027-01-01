@@ -129,7 +129,7 @@ export type Composed = {
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所と鍵の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
-// → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
+// → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す → はみ出した閉じたエージェントを消す(待たない)
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし。Claude がオフなら、版の確かめと一緒に省く) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
@@ -274,6 +274,8 @@ export async function compose(
     importer: workspaceService,
     models: store.models(),
     stopper: sessions,
+    // taskService は後で作る。呼ばれるのは画面が動いてからなので、もうある
+    sweepClosed: () => taskService.sweepClosed(),
   });
   // オフ(初期値)なら始めない。始めても、鍵は作らない(覚えた相手がいれば、待ち受けるかつなぎに行く)
   if (await settingsService.remoteEnabled()) remoteService.start();
@@ -296,6 +298,7 @@ export async function compose(
     models: store.models(),
     repos: workspaceService,
     publisher: new Publishers([publisher, remoteService]),
+    now: () => new Date(),
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });
@@ -315,6 +318,8 @@ export async function compose(
     warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
   }
   await migrateSolo(warnings, taskService, orchestration);
+  // worktree を消し終えるまで窓を待たせない(投げない)
+  void taskService.sweepClosed();
   installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
   // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
   const claude = await claudeEnabled(store.settings());

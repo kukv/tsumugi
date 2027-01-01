@@ -37,6 +37,9 @@ export type Env = {
 // fixLogin はテストで切るブランチ名。タスク名 fix-login とは別に決める。
 export const fixLogin = branch.newName("fix-login");
 
+// closedAt はテストの今の時刻(エージェントを閉じた時刻になる)。
+export const closedAt = new Date("2027-01-02T03:04:05.000Z");
+
 // title はテストで作るエージェントの表示名。
 export const title = agent.newTitle("ログインの修正");
 
@@ -88,6 +91,7 @@ export function newEnv(): Env {
     models: { last: async () => [opus] },
     repos,
     publisher: pub,
+    now: () => closedAt,
     newTaskID: task.newID,
     newAgentID: agent.newID,
   };

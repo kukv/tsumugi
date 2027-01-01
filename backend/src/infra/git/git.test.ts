@@ -430,6 +430,28 @@ describe("TestBranchDirtinessWithoutWorktree", () => {
   );
 });
 
+describe("countStray", () => {
+  it(
+    "ブランチにも origin にも無いコミットだけを数える",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = clone.dir().join("stray");
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await g.switchCreate(wt, name("feat/y"));
+      const commit = () => gitT(wt.toString(), "commit", "--allow-empty", "-m", "x");
+      await commit();
+      expect(await g.countStray(wt, name("feat/y"))).toBe(0);
+      await gitT(wt.toString(), "switch", "--detach");
+      await commit();
+      expect(await g.countStray(wt, name("feat/y"))).toBe(1);
+      // ブランチが無ければ、未 push のコミットを全部数える
+      expect(await g.countStray(wt, name("nope"))).toBe(2);
+    },
+    timeout,
+  );
+});
+
 describe("TestPruneWorktreesThenDeleteBranch", () => {
   it(
     "PruneWorktreesThenDeleteBranch",

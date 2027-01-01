@@ -64,3 +64,12 @@ describe("AISettings", () => {
     );
   });
 });
+
+test("newKeepClosed は 0〜100 の整数だけを受ける", () => {
+  expect([0, 100].map(settings.newKeepClosed)).toEqual([0, 100]);
+  for (const n of [-1, 101, 1.5, Number.NaN]) {
+    expect(() => settings.newKeepClosed(n)).toThrow(
+      "入力が正しくありません: クローズ済みのエージェントを残す数は 0〜100 の整数で指定してください",
+    );
+  }
+});

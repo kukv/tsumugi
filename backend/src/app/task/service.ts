@@ -1,8 +1,8 @@
 // タスクのユースケース。使う境界の型は deps.ts に置く。
-// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・agentclose.ts・branch.ts・close.ts・spawn.ts に置く。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・agentclose.ts・agentdelete.ts・branch.ts・close.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
-import { ConflictError } from "../../domain/errors";
+import { ConflictError, errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
@@ -12,6 +12,7 @@ import { Serial } from "../internal/serial";
 import * as addImpl from "./add";
 import type { Added } from "./add";
 import * as agentCloseImpl from "./agentclose";
+import * as agentDeleteImpl from "./agentdelete";
 import * as branchImpl from "./branch";
 import * as closeImpl from "./close";
 import type { Deps } from "./deps";
@@ -36,7 +37,7 @@ const taskDirTaken = "同じ名前のタスクのディレクトリがすでに�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と closeAgent と reopenAgent と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と closeAgent と reopenAgent と deleteAgents と sweepClosed(1 体ごと)と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -224,7 +225,7 @@ export class Service {
     ]);
   }
 
-  // 以下、本体は add.ts・agentclose.ts・branch.ts・close.ts・spawn.ts にある。
+  // 以下、本体は add.ts・agentclose.ts・agentdelete.ts・branch.ts・close.ts・spawn.ts にある。
 
   // close.ts
   checkClose(id: task.ID, signal?: AbortSignal): Promise<readonly task.Blocker[]> {
@@ -244,11 +245,68 @@ export class Service {
   }
 
   // agentclose.ts
-  closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean> {
-    return this.mu.run(() => agentCloseImpl.closeAgent(this.deps, id, busyToo, signal));
+  // 閉じたら、はみ出した古いものを裏で消す(worktree を消し終えるまで待たせない)。
+  async closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean> {
+    const closed = await this.mu.run(() => agentCloseImpl.closeAgent(this.deps, id, busyToo, signal));
+    if (closed) void this.sweepClosed();
+    return closed;
   }
   reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean> {
     return this.mu.run(() => agentCloseImpl.reopenAgent(this.deps, id, signal));
+  }
+
+  // agentdelete.ts
+
+  // checkDelete は ids の閉じたエージェントを消す前に、残る変更を調べて同じ順で返す。
+  async checkDelete(ids: readonly agent.ID[], signal?: AbortSignal): Promise<task.Remains[]> {
+    const found: task.Remains[] = [];
+    for (const id of ids) {
+      const a = (await this.deps.tasks.findByAgent(id, signal)).agents.find((x) => x.id.equals(id));
+      if (a !== undefined) found.push(await agentDeleteImpl.inspect(this.deps, a, signal));
+    }
+    return found;
+  }
+
+  // deleteAgents は ids の閉じたエージェントを順に消し、失うものがあって消さなかったものを返す。discard なら変更ごと全部消す。
+  // 1 体で失敗しても残りを続け、最後に束ねて投げる。
+  async deleteAgents(ids: readonly agent.ID[], discard: boolean, signal?: AbortSignal): Promise<task.Remains[]> {
+    const kept: task.Remains[] = [];
+    await runAll(
+      ids.map((id) => async () => {
+        const r = await this.mu.run(() => agentDeleteImpl.deleteAgent(this.deps, id, discard, signal));
+        if (r !== undefined) kept.push(r);
+      }),
+    );
+    return kept;
+  }
+
+  // sweepClosed はタスクごとに、閉じたエージェントを設定の数だけ新しい順に残し、はみ出したものを消す。
+  // 失うものがあるものと、起動したアプリが動いているもの(利用者が触っている)は残し、次のときにまた確かめる。
+  // 裏で流すので投げない。失敗はログに残し、残りを続ける。
+  async sweepClosed(): Promise<void> {
+    try {
+      const { keepClosed } = await this.deps.settings.load();
+      for (const t of await this.deps.tasks.list()) {
+        for (const a of task.overflowing(t, keepClosed)) await this.sweep(t.id, a.id);
+      }
+    } catch (e) {
+      console.error("クローズ済みのエージェントを片づけられません", { err: errorText(e) });
+    }
+  }
+
+  // sweep は id のエージェントが、mu を取った今もはみ出していれば消す(待つ間に、開き直したか、設定が変わったかもしれない)。投げない。
+  private async sweep(taskID: task.ID, id: agent.ID): Promise<void> {
+    try {
+      await this.mu.run(async () => {
+        const { keepClosed } = await this.deps.settings.load();
+        const t = await this.deps.tasks.find(taskID);
+        const a = task.overflowing(t, keepClosed).find((x) => x.id.equals(id));
+        if (a === undefined || this.deps.launches.isRunning(a.worktree)) return;
+        await agentDeleteImpl.deleteAgent(this.deps, id, false);
+      });
+    } catch (e) {
+      console.error("クローズ済みのエージェントを削除できません", { agent: id.toString(), err: errorText(e) });
+    }
   }
 
   // branch.ts

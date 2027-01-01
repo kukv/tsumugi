@@ -40,6 +40,10 @@ export const settingsRow = schema.row({
   repoRoots: schema.list(schema.text),
   workspaceRoot: schema.text,
   ai: aiRow.optional(), // どれも初期値なら書かない
+  keepClosed: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? undefined), // 初期値なら書かない
 });
 type SettingsRow = z.infer<typeof settingsRow>;
 
@@ -112,7 +116,11 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
   load(): Promise<settings.Settings> {
     return this.store.view((st) => {
       try {
-        return new settings.Settings({ locations: locations(st.settings), ai: aiToDomain(st.settings.ai) });
+        return new settings.Settings({
+          locations: locations(st.settings),
+          ai: aiToDomain(st.settings.ai),
+          keepClosed: settings.newKeepClosed(st.settings.keepClosed ?? settings.defaultKeepClosed),
+        });
       } catch (e) {
         throw corrupt("設定", e);
       }
@@ -125,6 +133,7 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
       repoRoots: s.locations?.repoRoots.map((r) => r.toString()) ?? [],
       workspaceRoot: s.locations?.workspaceRoot.toString() ?? "",
       ai: isDefault(ai) ? undefined : ai,
+      keepClosed: s.keepClosed === settings.defaultKeepClosed ? undefined : s.keepClosed,
     };
     return this.store.update((st) => {
       st.settings = row;

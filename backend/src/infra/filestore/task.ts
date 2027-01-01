@@ -39,6 +39,7 @@ const agentRow = schema.row({
   sessionId: schema.optionalText,
   specPending: schema.onlyTrue, // 無い行(前の版)は承認済み
   closed: schema.onlyTrue, // 無い行(前の版)は閉じていない
+  closedAt: schema.optionalText, // ISO 8601。閉じていないか、前の版で閉じたなら無い
   choice: choiceRow.optional(), // タスクの選択と同じなら書かない。無い行(前の版)はタスクの選択と同じ
 });
 type AgentRow = z.infer<typeof agentRow>;
@@ -79,6 +80,7 @@ export const taskRow = z.preprocess(
     effort: schema.optionalText, // 無ければ既定
     archived: schema.onlyTrue,
     ai: schema.optionalText, // 無ければ claude
+    retired: schema.optionalList(schema.text), // 消したエージェントの名前
   }),
 );
 type TaskRow = z.infer<typeof taskRow>;
@@ -100,6 +102,7 @@ function newTaskRow(t: task.Task): TaskRow {
     effort: t.spawnChoice.effort || undefined,
     archived: t.archived || undefined,
     ai: t.spawnChoice.ai === "claude" ? undefined : t.spawnChoice.ai,
+    retired: schema.unlessEmpty(t.retired.map((n) => n.toString())),
   };
 }
 
@@ -123,6 +126,7 @@ function newAgentRow(a: agent.Agent, spawn: model.Choice): AgentRow {
     sessionId: a.session()?.toString(),
     specPending: a.approval !== "approved" || undefined,
     closed: a.closed || undefined,
+    closedAt: a.closedAt?.toISOString(),
     choice: newChoiceRow(a.choice, spawn),
   };
 }
@@ -142,6 +146,7 @@ function newLeadRow(l: agent.Lead, spawn: model.Choice): AgentRow {
     sessionId: l.session()?.toString(),
     specPending: undefined,
     closed: undefined,
+    closedAt: undefined,
     choice: newChoiceRow(l.choice, spawn),
   };
 }
@@ -182,6 +187,7 @@ function taskToDomain(r: TaskRow): task.Task {
     checkouts,
     spawnChoice,
     archived: r.archived ?? false,
+    retired: (r.retired ?? []).map(agent.newName),
   });
 }
 
@@ -222,8 +228,16 @@ function agentToDomain(r: AgentRow, spawn: model.Choice): agent.Agent {
     title: r.title === undefined ? undefined : agent.newTitle(r.title),
     session: sessionOf(r),
     closed: r.closed ?? false,
+    closedAt: r.closedAt === undefined ? undefined : timeOf(r.closedAt),
     choice: r.choice === undefined ? spawn : choiceToDomain(r.choice),
   });
+}
+
+// timeOf は保存した時刻を読む。読めなければ、壊れているとして投げる。
+function timeOf(s: string): Date {
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) throw new Error(`時刻 ${s} を読めません`);
+  return d;
 }
 
 function leadToDomain(r: AgentRow, spawn: model.Choice): agent.Lead {

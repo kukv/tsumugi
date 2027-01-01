@@ -154,6 +154,13 @@ export class Git implements apptask.Git, appoutcome.Git {
     return new task.Dirtiness({ uncommitted: [], unpushed });
   }
 
+  // countStray は worktree の HEAD のコミットのうち、ブランチ b にも origin のどこにも無いものを数える。
+  async countStray(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<number> {
+    const has = await localBranchExists(worktree, b, signal);
+    const kept = has ? [`refs/heads/${b.toString()}`] : [];
+    return revListCount(worktree, ["HEAD", "--not", ...kept, `--remotes=${remote}`], signal);
+  }
+
   // --force が無いと、git は消す前に中のリポの status を見る(その中の設定のコマンドが動く)。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
     await this.rejectLinkedRefs(repoDir, signal);

@@ -3,11 +3,12 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
+import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
 import type { Added } from "./service";
-import type { Approved } from "./tools";
+import type { Approved, Deleted } from "./tools";
 import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
 
 // 偽の WsHandlers に届いた呼び出し。
@@ -18,7 +19,8 @@ type Call =
   | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: agent.Name | undefined }
   | { op: "add"; caller: agent.ID; input: AddInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
-  | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name };
+  | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name }
+  | { op: "delete"; caller: agent.ID; name: agent.Name | undefined; discard: boolean };
 
 // fakeHandlers は届いた呼び出しを記録し、決めた結果を返す。fail を渡すと全部その値で投げる。
 function fakeHandlers(
@@ -31,6 +33,7 @@ function fakeHandlers(
     specError?: unknown;
     approved?: Approved;
     changed?: boolean;
+    deleted?: Deleted;
     fail?: unknown;
   } = {},
 ): { h: WsHandlers; calls: Call[] } {
@@ -83,6 +86,11 @@ function fakeHandlers(
       if (res.fail !== undefined) throw res.fail;
       return res.changed ?? true;
     },
+    async delete(caller, name, discard) {
+      calls.push({ op: "delete", caller, name, discard });
+      if (res.fail !== undefined) throw res.fail;
+      return res.deleted ?? { deleted: [], kept: [] };
+    },
   };
   return { h, calls };
 }
@@ -117,7 +125,11 @@ describe("TestToolsByRole", () => {
   // 役割、道具の名前、ws_branch の引数
   const cases: [agent.Role, string[], string[]][] = [
     ["agent", ["ws_branch", "ws_ls", "ws_msg"], ["name"]],
-    ["lead", ["ws_add", "ws_branch", "ws_close", "ws_ls", "ws_msg", "ws_reopen", "ws_spawn"], ["name", "worktree"]],
+    [
+      "lead",
+      ["ws_add", "ws_branch", "ws_close", "ws_delete", "ws_ls", "ws_msg", "ws_reopen", "ws_spawn"],
+      ["name", "worktree"],
+    ],
   ];
   // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
   for (const [role, want, branchArgs] of cases) {
@@ -168,6 +180,7 @@ describe("TestToolsByRoleWithReview", () => {
       "ws_approve",
       "ws_branch",
       "ws_close",
+      "ws_delete",
       "ws_ls",
       "ws_msg",
       "ws_reopen",
@@ -258,6 +271,38 @@ describe("ws_close と ws_reopen", () => {
   test("ws_ls は閉じたエージェントの状態を closed と書く", () => {
     const m = lsMember("aurora", "kukv", "stopped");
     expect(membersText([{ ...m, agent: m.agent.with({ closed: true }) }])).toEndWith("、状態 closed");
+  });
+});
+
+describe("ws_delete", () => {
+  const a = lsMember("aurora", "kukv", "stopped").agent;
+  const b = lsMember("stratus", "kukv", "stopped").agent.with({ title: agent.newTitle("通知の修正") });
+
+  test("名前を省くと全部を頼み、消したものと、残したものと理由を返す", async () => {
+    const caller = agent.newID();
+    const dirtiness = new task.Dirtiness({ uncommitted: ["?? a.log"], unpushed: 2, submodules: true });
+    const { h, calls } = fakeHandlers({ deleted: { deleted: [a], kept: [{ agent: b, dirtiness, stray: 2 }] } });
+    expect(await callTool(wsTools("lead", caller, h, false), "ws_delete", {})).toEqual({
+      text:
+        "削除しました: aurora\n" +
+        "次のエージェントは、変更が残っているので削除していません。残った変更を利用者に伝え、捨ててよいと答えたものだけ、名前と discard を渡して削除してください\n" +
+        "stratus（通知の修正）: 未コミットの変更（?? a.log）、どのブランチにも無いコミット 2 件、中の変更を確かめられないサブモジュール",
+      isError: false,
+    });
+    expect(calls).toEqual([{ op: "delete", caller, name: undefined, discard: false }]);
+  });
+
+  test("discard は yes だけを受ける", async () => {
+    const caller = agent.newID();
+    const { h, calls } = fakeHandlers();
+    const tools = wsTools("lead", caller, h, false);
+    expect(await callTool(tools, "ws_delete", { name: "aurora", discard: "no" })).toEqual({
+      text: "入力が正しくありません: discard には yes だけを渡せます",
+      isError: true,
+    });
+    expect(calls).toEqual([]);
+    await callTool(tools, "ws_delete", { name: "aurora", discard: "yes" });
+    expect(calls).toEqual([{ op: "delete", caller, name: agent.newName("aurora"), discard: true }]);
   });
 });
 

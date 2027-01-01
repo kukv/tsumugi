@@ -28,6 +28,7 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
+  AgentRemainsView,
   AISettingsView,
   AIUseView,
   AnswerInput,
@@ -64,6 +65,7 @@ import {
   answerMap,
   attachmentView,
   blockerViews,
+  remainsViews,
   changesView,
   commandViews,
   contextUsageView,
@@ -416,6 +418,17 @@ export class Service {
     await this.d.tasks.reopenAgent(agent.parseID(agentId));
   }
 
+  // checkDeleteAgents は閉じたエージェントを消す前に、worktree に残る変更を返す。
+  async checkDeleteAgents(agentIds: string[]): Promise<AgentRemainsView[]> {
+    return remainsViews(await this.d.tasks.checkDelete(agentIds.map(agent.parseID)));
+  }
+
+  // deleteAgents は閉じたエージェントを、worktree も会話も消す。失うものがあって消さなかったものを返す。
+  // discard なら、変更とローカルブランチごと全部消す。
+  async deleteAgents(agentIds: string[], discard: boolean): Promise<AgentRemainsView[]> {
+    return remainsViews(await this.d.tasks.deleteAgents(agentIds.map(agent.parseID), discard));
+  }
+
   async settings(): Promise<SettingsView> {
     const st = await this.d.settings.get();
     return {
@@ -423,6 +436,7 @@ export class Service {
       workspaceRoot: st.locations?.workspaceRoot.toString() ?? "",
       ready: st.ready(),
       ai: aiSettingsView(st.ai),
+      keepClosed: st.keepClosed,
       remote: this.d.settings.remoteOn(),
     };
   }
@@ -436,6 +450,11 @@ export class Service {
     const wsRoot = input.workspaceRoot === "" ? undefined : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
+  }
+
+  // saveKeepClosed は閉じたエージェントをタスクごとに残す数を保存し、はみ出した古いものを裏で消す。
+  async saveKeepClosed(count: number): Promise<void> {
+    await this.d.settings.saveKeepClosed(settings.newKeepClosed(count));
   }
 
   // saveAISettings は AI の設定を保存する。オフにした AI の動いている会話は止める(止まることは画面が確かめる)。

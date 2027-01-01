@@ -230,6 +230,17 @@ export type BlockerView = {
   submodules: boolean; // 中を確かめていないサブモジュールがある
 };
 
+// AgentRemainsView は、閉じたエージェントを消す前に調べた、worktree に残る変更。
+// unpushed は未 push のコミットの数で、ローカルのブランチに残る。
+// disposable は、何も失わずに消せるか。偽なら、変更ごと破棄しないと消せない。
+export type AgentRemainsView = {
+  agentId: string;
+  uncommitted: string[];
+  unpushed: number;
+  submodules: boolean; // 中を確かめていないサブモジュールがある
+  disposable: boolean;
+};
+
 // ChangesView はエージェントかリードのブランチの変更の量。files / added / deleted はコミット済みの差分、uncommitted は未コミットのファイルの数。
 // canOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
 export type ChangesView = {
@@ -257,12 +268,14 @@ export type PullRequestView = {
 // repoRoots と workspaceRoot は置き場所(未設定なら空)、ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
 // ready が false の間、画面は初回の設定画面だけを出す。
 // ai は使う AI と、選ぶ初期値。
+// keepClosed は、閉じたエージェントをタスクごとに残す数(0〜100)。はみ出した古いものは自動で消す。
 // remote は別の PC の tsumugi とつなぐ機能(開発中)がオンか。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;
   ready: boolean;
   ai: AISettingsView;
+  keepClosed: number;
   remote: boolean;
 };
 
