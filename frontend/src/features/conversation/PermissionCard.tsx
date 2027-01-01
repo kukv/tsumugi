@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { errorMessage, type ItemView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -7,7 +8,7 @@ import { inputPretty, inputText } from "./summary";
 import { useRespondPermission } from "./useConversationActions";
 
 // 許可確認の状態の文言。空は許可確認でない項目で、ここには来ない
-const statusLabels: Record<ItemView["permission"], string> = {
+export const permissionStatusLabels: Record<ItemView["permission"], string> = {
   pending: "実行の許可を求めています",
   allow: "許可しました",
   deny: "拒否しました",
@@ -26,6 +27,29 @@ const known: Readonly<Record<string, { title: string; label: string }>> = {
   [launchTool]: { title: "サンドボックスの外でアプリを起動する許可を求めています", label: "起動" },
 };
 
+// 許可確認の枠と、状態の文、道具の呼び名と要約の行。返事を送る部品は持たない
+export function PermissionSummary({
+  status,
+  toolName,
+  summary,
+  children,
+}: {
+  status: string;
+  toolName: string;
+  summary: string;
+  children?: ReactNode;
+}) {
+  return (
+    <Card tone="warning">
+      <div className="flex flex-col gap-2.5">
+        <p className="m-0 text-xs text-waiting">{status}</p>
+        <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${known[toolName]?.label ?? toolName} ${summary}`}</p>
+        {children}
+      </div>
+    </Card>
+  );
+}
+
 // 許可確認の項目。返事待ち(pending)のときだけ「許可」「拒否」を出す
 export function PermissionCard({ agentId, item }: { agentId: string; item: ItemView }) {
   const respond = useRespondPermission(agentId, item.requestId);
@@ -34,43 +58,39 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
   const locked = respond.isPending || respond.isSuccess;
   const shown = known[item.toolName];
   return (
-    <Card tone="warning">
-      <div className="flex flex-col gap-2.5">
-        <p className="m-0 text-xs text-waiting">
-          {pending && shown !== undefined ? shown.title : statusLabels[item.permission]}
-        </p>
-        {/* 要約は入力の最初の文字列の値だけなので、切らずに出し、入力の全体も開いて見られるようにする */}
-        <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${shown?.label ?? item.toolName} ${inputText(item.input)}`}</p>
-        <Disclosure summary={<span>入力の全体</span>}>
-          <pre className="m-0 font-mono text-xs break-all whitespace-pre-wrap text-ink">{inputPretty(item.input)}</pre>
-        </Disclosure>
-        {pending && item.toolName === launchTool && (
-          <p className="m-0 text-xs text-ink-sub">
-            許可すると、このリポジトリの同じコマンドは次から確認なしで起動します
-          </p>
-        )}
-        {pending && (
-          <div className="flex gap-2">
-            <Button
-              variant="primary"
-              loading={respond.isPending && respond.variables}
-              disabled={locked}
-              onClick={() => respond.mutate(true)}
-            >
-              許可
-            </Button>
-            <Button
-              variant="secondary"
-              loading={respond.isPending && !respond.variables}
-              disabled={locked}
-              onClick={() => respond.mutate(false)}
-            >
-              拒否
-            </Button>
-          </div>
-        )}
-        {respond.isError && <ErrorText>{errorMessage(respond.error)}</ErrorText>}
-      </div>
-    </Card>
+    <PermissionSummary
+      status={pending && shown !== undefined ? shown.title : permissionStatusLabels[item.permission]}
+      toolName={item.toolName}
+      summary={inputText(item.input)}
+    >
+      {/* 要約は入力の最初の文字列の値だけなので、切らずに出し、入力の全体も開いて見られるようにする */}
+      <Disclosure summary={<span>入力の全体</span>}>
+        <pre className="m-0 font-mono text-xs break-all whitespace-pre-wrap text-ink">{inputPretty(item.input)}</pre>
+      </Disclosure>
+      {pending && item.toolName === launchTool && (
+        <p className="m-0 text-xs text-ink-sub">許可すると、このリポジトリの同じコマンドは次から確認なしで起動します</p>
+      )}
+      {pending && (
+        <div className="flex gap-2">
+          <Button
+            variant="primary"
+            loading={respond.isPending && respond.variables}
+            disabled={locked}
+            onClick={() => respond.mutate(true)}
+          >
+            許可
+          </Button>
+          <Button
+            variant="secondary"
+            loading={respond.isPending && !respond.variables}
+            disabled={locked}
+            onClick={() => respond.mutate(false)}
+          >
+            拒否
+          </Button>
+        </div>
+      )}
+      {respond.isError && <ErrorText>{errorMessage(respond.error)}</ErrorText>}
+    </PermissionSummary>
   );
 }

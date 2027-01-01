@@ -12,7 +12,7 @@ import { useAnswerQuestion, useRespondPermission } from "./useConversationAction
 type Draft = { labels: string[]; other: string };
 
 // 質問の状態の文言。空は質問でない項目で、ここには来ない
-const statusLabels: Record<ItemView["permission"], string> = {
+export const questionStatusLabels: Record<ItemView["permission"], string> = {
   pending: "質問に回答してください",
   allow: "回答しました",
   deny: "スキップしました",
@@ -29,7 +29,7 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-xs text-waiting">{statusLabels[item.permission]}</p>
+        <p className="m-0 text-xs text-waiting">{questionStatusLabels[item.permission]}</p>
         {pending ? <QuestionForm agentId={agentId} item={item} /> : <Answers item={item} />}
       </div>
     </Card>
@@ -118,7 +118,7 @@ function QuestionField({
 }
 
 // 済んだ質問。答えたときは質問ごとの答えを出し、答えなかった・無効になったときは質問だけを並べる
-function Answers({ item }: { item: ItemView }) {
+export function Answers({ item }: { item: ItemView }) {
   if (item.permission !== "allow") {
     return (
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
