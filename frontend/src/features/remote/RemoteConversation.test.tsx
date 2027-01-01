@@ -511,6 +511,26 @@ test("表、箇条書き、コードのある長い報告は、Markdown で出�
   for (const tag of ["h2", "li strong", "table", "pre code"]) expect(container.querySelectorAll(tag)).toHaveLength(200);
 });
 
+test("欄の足りない行がある表は、ある欄だけを出す。手元の会話では今までどおり空の欄で埋める", async () => {
+  const table = "| a | b | c |\n|---|---|---|\n| 1 |\n| 2 | 3 |\n";
+  const { container } = setup({ remoteTimeline: async () => only(said(table)) });
+  await screen.findByRole("table");
+  const cells = (root: Element) => [...root.querySelectorAll("tr")].map((row) => row.children.length);
+  expect(cells(container)).toEqual([3, 1, 2]);
+
+  expect(cells(renderWithApi(<Markdown source={table} />).container)).toEqual([3, 3, 3]);
+});
+
+test("欄のそろった表は、手元の会話と同じに出す", async () => {
+  const table = "| a | b |\n|:--|--:|\n| 1 | 2 |\n| 3 | 4 |\n";
+  const { container } = setup({ remoteTimeline: async () => only(said(table)) });
+  await screen.findByRole("table");
+
+  const local = renderWithApi(<Markdown source={table} />).container.querySelector("table");
+  expect(local?.innerHTML).toContain("right");
+  expect(container.querySelector("table")?.outerHTML).toBe(local?.outerHTML);
+});
+
 test("整えられない文は、書いたまま出す", async () => {
   formatWith((source) => {
     if (source === "整えられない文") throw new Error("整えられない");

@@ -1,9 +1,9 @@
 import { createContext, useContext } from "react";
 import { Prose } from "../../ui/Prose";
-import { formatMarkdown } from "../conversation/Markdown";
+import { formatPeerMarkdown } from "../conversation/Markdown";
 import { Formatter } from "./formatter";
 
-export const newFormatter = () => new Formatter((source) => formatMarkdown(source, false));
+export const newFormatter = () => new Formatter(formatPeerMarkdown);
 
 export const FormatterContext = createContext<Formatter | undefined>(undefined);
 

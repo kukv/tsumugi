@@ -82,16 +82,35 @@ const withoutDiagrams: Components = {
   },
 };
 
-// 図にするかを選んで整える。部品でなく関数なので、呼んだ側が結果を持っておける
-export function formatMarkdown(source: string, diagrams: boolean): ReactElement {
+type Node = { type: string; align?: unknown; children?: Node[] };
+
+// 欄の足りない行がある表では、足りない分を空の欄で埋めない(列の寄せを外すと、ある欄だけが出る)
+function keepShortRows() {
+  const visit = (node: Node) => {
+    const rows = node.children ?? [];
+    const columns = rows[0]?.children?.length ?? 0;
+    if (node.type === "table" && rows.some((row) => (row.children?.length ?? 0) < columns)) node.align = undefined;
+    rows.forEach(visit);
+  };
+  return visit;
+}
+
+// つないだ相手の会話の文を整える。図にはしない。部品でなく関数なので、呼んだ側が結果を持っておける
+export function formatPeerMarkdown(source: string): ReactElement {
   return ReactMarkdown({
-    remarkPlugins: [remarkGfm, remarkBreaks],
+    remarkPlugins: [remarkGfm, remarkBreaks, keepShortRows],
     urlTransform,
-    components: diagrams ? components : withoutDiagrams,
+    components: withoutDiagrams,
     children: source,
   });
 }
 
 export function Markdown({ source, className }: { source: string; className?: string }) {
-  return <Prose className={className}>{formatMarkdown(source, true)}</Prose>;
+  return (
+    <Prose className={className}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={urlTransform} components={components}>
+        {source}
+      </ReactMarkdown>
+    </Prose>
+  );
 }
