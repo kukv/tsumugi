@@ -255,6 +255,29 @@ describe("送った PC の名前", () => {
     expect(JSON.stringify(newEventRow(read()))).toBe(JSON.stringify(row()));
   });
 
+  test("添付があっても、行の最後に書く", () => {
+    const file = new attachment.Attachment({
+      id: attachment.newID(),
+      name: attachment.newName("画面.png"),
+      path: fspathtest.abs("/att/画面.png"),
+      size: 3,
+      media: "image/png",
+      inline: true,
+    });
+    const ev = timelinetest.event({
+      kind: "message",
+      at: new Date("2027-01-02T03:04:05Z"),
+      role: "user",
+      text: "やあ",
+      attachments: [file],
+      via: "居間の PC",
+    });
+    const attachments = `[{"id":"${file.id.toString()}","name":"画面.png","path":${JSON.stringify(file.path.toString())},"size":3,"media":"image/png","inline":true}]`;
+    expect(JSON.stringify(newEventRow(ev))).toBe(
+      `{"kind":"message","at":"2027-01-02T03:04:05Z","role":"user","text":"やあ","attachments":${attachments},"via":"居間の PC"}`,
+    );
+  });
+
   test.each([
     ["居\u202e間\u200bの\n PC", "居間の PC"],
     ["\u200b", "名前の分からない PC"],

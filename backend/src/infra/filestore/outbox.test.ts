@@ -116,8 +116,6 @@ test("別の PC から届いた文は、送った PC の名前ごと溜まる", 
   const dir = abs(tempDir());
   const id = agent.newID();
   const want = timelinetest.event({ kind: "message", at: new Date(0), role: "user", text: "やあ", via: "居間の PC" });
-  await open(dir)
-    .outbox()
-    .push(id, want as timeline.MessageEvent);
-  expect(await open(dir).outbox().list(id)).toEqual([want as timeline.MessageEvent]);
+  await open(dir).outbox().push(id, want);
+  expect(await open(dir).outbox().list(id)).toEqual([want]);
 });
