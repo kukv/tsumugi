@@ -18,7 +18,8 @@ type Call = { readonly kind: "shell" | "patch" | "ws"; readonly value: string };
 
 // denyMark を含む呼び出しを、フックの受け手が拒否する。
 const denyMark = "HOOKDENY";
-const modelName = "gpt-6.2-sol";
+// 道具を JavaScript から呼ぶ(code mode)モデルと、じかに呼ぶモデル。
+const modelNames = ["gpt-6.2-sol", "gpt-5.5"];
 const callTimeout = 30_000;
 const turnTimeout = 60_000;
 
@@ -84,20 +85,32 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
   };
   const found = direct();
   if (found !== undefined) return found;
-  // 道具を JavaScript から呼ぶ形(code mode)のモデル
-  if (has("exec")?.type !== "custom") return undefined;
+  // 道具を JavaScript から呼ぶ形(code mode)のモデル。中で呼べる道具の一覧も結果に残す
+  if (tools.length > 0 && has("exec")?.type !== "custom") return undefined;
   const js = {
     shell: `tools.exec_command({ cmd: ${JSON.stringify(call.value)} })`,
     patch: `tools.apply_patch(${JSON.stringify(call.value)})`,
     ws: `tools.ws_msg({ to: ${JSON.stringify(call.value)} })`,
   }[call.kind];
-  return custom("exec", `text(JSON.stringify(await ${js}));`);
+  return custom("exec", `text(Object.keys(tools).join(","));\ntext(JSON.stringify(await ${js}));`);
+}
+
+// toolsOf は要求に載っている道具を集める。モデルによって、tools の欄か、input の中の項目の tools に載る。
+function toolsOf(body: Json): Tool[] {
+  const input = Array.isArray(body["input"]) ? body["input"] : [];
+  return [body, ...input.map(record)]
+    .flatMap((x) => (Array.isArray(x["tools"]) ? (x["tools"] as unknown[]) : []))
+    .map((t) => {
+      const r = record(t);
+      return { type: String(r["type"]), name: String(r["name"] ?? r["type"]) };
+    });
 }
 
 // fakeApi は Responses API の代わり。発言の「CASE:<名前>」に決めた道具を 1 度だけ呼び、結果が届いたら終える。
 function fakeApi(cases: ReadonlyMap<string, Call>) {
   let requests = 0;
   const missing = new Set<string>();
+  const ran = new Set<string>(); // 道具の結果が届いた名前
   const server = createServer((req, res) => {
     void (async () => {
       const text = await bodyOf(req);
@@ -108,11 +121,8 @@ function fakeApi(cases: ReadonlyMap<string, Call>) {
       }
       requests++;
       const body = record(JSON.parse(text));
-      const tools = (Array.isArray(body["tools"]) ? body["tools"] : []).map((t): Tool => {
-        const r = record(t);
-        return { type: String(r["type"]), name: String(r["name"] ?? r["type"]) };
-      });
-      if (requests === 1) note("最初の要求の道具", body["tools"]);
+      const tools = toolsOf(body);
+      if (requests === 1) note("最初の要求", { ...body, instructions: undefined });
       const input = JSON.stringify(body["input"]);
       const name = [...input.matchAll(/CASE:([a-z-]+)/g)].at(-1)?.[1] ?? "";
       const call = cases.get(name);
@@ -124,6 +134,7 @@ function fakeApi(cases: ReadonlyMap<string, Call>) {
         if (item === undefined) missing.add(`${name}: ${tools.map((t) => t.name).join(",")}`);
       }
       if (answered) {
+        ran.add(name);
         const outs = (Array.isArray(body["input"]) ? body["input"] : []).filter((x) => record(x)["call_id"] === id);
         note(`道具の結果 ${name}`, outs);
       }
@@ -155,7 +166,7 @@ function fakeApi(cases: ReadonlyMap<string, Call>) {
       res.destroy();
     });
   });
-  return { server, missing };
+  return { server, missing, ran };
 }
 
 // App は codex app-server 1 つと JSON-RPC で話す。
@@ -259,7 +270,7 @@ class App {
 }
 
 // 利用者の設定の代わり。秘密のファイルの禁止が extends で残るかを見る。
-const userConfig = `model = "${modelName}"
+const userConfig = `model = "${modelNames[0]}"
 approval_policy = "on-request"
 approvals_reviewer = "user"
 default_permissions = "dev"
@@ -362,7 +373,6 @@ async function main(): Promise<void> {
     check("許した先につながる", gh.code === 0 && /^[23]/.test(gh.stdout), gh.stderr.trim().slice(0, 200));
     check("許していない先につながらない", (await curl("example.com")).code !== 0);
 
-    console.log("== フックと道具(偽の API)");
     const patch = (name: string) => `*** Begin Patch\n*** Add File: ${name}\n+x\n*** End Patch\n`;
     const cases = new Map<string, Call>([
       ["shell-allow", { kind: "shell", value: "echo x > shell-allow.txt" }],
@@ -375,156 +385,167 @@ async function main(): Promise<void> {
       ["hook-broken", { kind: "shell", value: "echo x > hook-broken.txt" }],
       ["ws-resumed", { kind: "ws", value: "resumed" }],
     ]);
-    const api = fakeApi(cases);
-    servers.push(api.server);
-    await listen(api.server, 0);
-    const port = (api.server.address() as AddressInfo).port;
+    for (const modelName of modelNames) {
+      console.log(`== フックと道具(偽の API、${modelName})`);
+      const judge = (name: string, ok: boolean, detail = "") => check(`${modelName}: ${name}`, ok, detail);
+      const api = fakeApi(cases);
+      servers.push(api.server);
+      await listen(api.server, 0);
+      const port = (api.server.address() as AddressInfo).port;
 
-    // フックの受け手。アプリの中のガードの代わり
-    const hooked: string[] = [];
-    const sock = at("h.sock");
-    const guard = createServer((req, res) => {
-      void bodyOf(req).then((text) => {
-        note("フックの入力", text);
-        hooked.push(String(record(JSON.parse(text))["tool_name"]));
-        const out = {
-          hookSpecificOutput: {
-            hookEventName: "PreToolUse",
-            permissionDecision: "deny",
-            permissionDecisionReason: "probe",
-          },
-        };
-        res.end(text.includes(denyMark) ? JSON.stringify(out) : "{}");
+      // フックの受け手。アプリの中のガードの代わり
+      const hooked: string[] = [];
+      const sock = at("h.sock");
+      const guard = createServer((req, res) => {
+        void bodyOf(req).then((text) => {
+          note("フックの入力", text);
+          hooked.push(String(record(JSON.parse(text))["tool_name"]));
+          const out = {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: "probe",
+            },
+          };
+          res.end(text.includes(denyMark) ? JSON.stringify(out) : "{}");
+        });
       });
-    });
-    servers.push(guard);
-    await listen(guard, sock);
-    writeFileSync(
-      at("hook.sh"),
-      `/usr/bin/curl -sS -f -m 5 --unix-socket '${sock}' --data-binary @- http://tsumugi/ || { echo 'tsumugi: 確かめられません' >&2; exit 2; }\n`,
-    );
+      servers.push(guard);
+      await listen(guard, sock);
+      writeFileSync(
+        at("hook.sh"),
+        `/usr/bin/curl -sS -f -m 5 --unix-socket '${sock}' --data-binary @- http://tsumugi/ || { echo 'tsumugi: 確かめられません' >&2; exit 2; }\n`,
+      );
 
-    const hookCommand = `/bin/sh '${at("hook.sh")}'`;
-    const args = [
-      ...profile,
-      "-c",
-      `model_providers.probe={name="probe",base_url="http://127.0.0.1:${port}/v1",wire_api="responses",env_key="PROBE_KEY"}`,
-      "-c",
-      `projects={${JSON.stringify(wt)}={trust_level="untrusted"},${JSON.stringify(at("repo"))}={trust_level="untrusted"}}`,
-      "-c",
-      `hooks.PreToolUse=[{hooks=[{type="command",command=${JSON.stringify(hookCommand)},timeout=10}]}]`,
-    ];
-    const open = async (extra: readonly string[]) => {
-      const a = new App([...args, ...extra], wt, env);
-      apps.push(a);
-      await a.init();
-      return a;
-    };
-    const hooksOf = async (a: App) => {
-      const r = await a.request("hooks/list", { cwds: [wt] });
-      note("hooks/list", r);
-      const data = Array.isArray(r["data"]) ? r["data"] : [];
-      return data.flatMap((d) => (record(d)["hooks"] as unknown[]).map(record));
-    };
+      const hookCommand = `/bin/sh '${at("hook.sh")}'`;
+      const args = [
+        ...profile,
+        "-c",
+        `model_providers.probe={name="probe",base_url="http://127.0.0.1:${port}/v1",wire_api="responses",env_key="PROBE_KEY"}`,
+        "-c",
+        `projects={${JSON.stringify(wt)}={trust_level="untrusted"},${JSON.stringify(at("repo"))}={trust_level="untrusted"}}`,
+        "-c",
+        `hooks.PreToolUse=[{hooks=[{type="command",command=${JSON.stringify(hookCommand)},timeout=10}]}]`,
+      ];
+      const open = async (extra: readonly string[]) => {
+        const a = new App([...args, ...extra], wt, env);
+        apps.push(a);
+        await a.init();
+        return a;
+      };
+      const hooksOf = async (a: App) => {
+        const r = await a.request("hooks/list", { cwds: [wt] });
+        note("hooks/list", r);
+        const data = Array.isArray(r["data"]) ? r["data"] : [];
+        return data.flatMap((d) => (record(d)["hooks"] as unknown[]).map(record));
+      };
 
-    // ハッシュを聞いてから、信頼済みとして起動し直す
-    const before = await open([]);
-    const mine = (await hooksOf(before)).find((h) => h["source"] === "sessionFlags");
-    before.stop();
-    if (mine === undefined) throw new Error("渡したフックが一覧にありません");
-    const trust = [
-      "-c",
-      `hooks.state={${JSON.stringify(mine["key"])}={trusted_hash=${JSON.stringify(mine["currentHash"])}}}`,
-    ];
-    let app = await open(trust);
-    const hooks = await hooksOf(app);
-    check(
-      "フックが信頼済みになる",
-      hooks.some((h) => h["source"] === "sessionFlags" && h["trustStatus"] === "trusted"),
-    );
-    check("リポの .codex のフックを読まない", !hooks.some((h) => h["source"] === "project"));
+      // ハッシュを聞いてから、信頼済みとして起動し直す
+      const before = await open([]);
+      const mine = (await hooksOf(before)).find((h) => h["source"] === "sessionFlags");
+      before.stop();
+      if (mine === undefined) throw new Error("渡したフックが一覧にありません");
+      const trust = [
+        "-c",
+        `hooks.state={${JSON.stringify(mine["key"])}={trusted_hash=${JSON.stringify(mine["currentHash"])}}}`,
+      ];
+      let app = await open(trust);
+      const hooks = await hooksOf(app);
+      judge(
+        "フックが信頼済みになる",
+        hooks.some((h) => h["source"] === "sessionFlags" && h["trustStatus"] === "trusted"),
+      );
+      judge("リポの .codex のフックを読まない", !hooks.some((h) => h["source"] === "project"));
 
-    const thread = await app.request("thread/start", {
-      cwd: wt,
-      model: modelName,
-      modelProvider: "probe",
-      permissions: "tsumugi",
-      developerInstructions: "probe",
-      dynamicTools: [
-        {
-          type: "function",
-          name: "ws_msg",
-          description: "probe",
-          inputSchema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+      const thread = await app.request("thread/start", {
+        cwd: wt,
+        model: modelName,
+        modelProvider: "probe",
+        permissions: "tsumugi",
+        developerInstructions: "probe",
+        dynamicTools: [
+          {
+            type: "function",
+            name: "ws_msg",
+            description: "probe",
+            inputSchema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+          },
+        ],
+      });
+      note("thread/start", thread);
+      const id = String(record(thread["thread"])["id"]);
+      judge("使われるモデルが分かる", thread["model"] === modelName);
+
+      const turn = async (name: string, extra: Json = {}) => {
+        // 1 つ失敗しても残りを流す(流し直しを減らすため)
+        const r = await app.turn(id, name, extra).catch((e: unknown) => ({ id: "", status: String(e) }));
+        log.push(`[turn ${name}] ${JSON.stringify(r)} hooked=${hooked.join(",")} approvals=${app.approvals.join(",")}`);
+        if (r.status !== "completed") judge(`ターン ${name} が終わる`, false, r.status);
+        return r;
+      };
+      const made = (name: string) => existsSync(path.join(wt, name));
+
+      await turn("shell-allow");
+      judge("シェルが動く", made("shell-allow.txt"));
+      judge("フックがシェルに掛かる", hooked.length > 0, hooked.join(","));
+      await turn("shell-deny");
+      judge("フックでシェルを拒否できる", api.ran.has("shell-deny") && !made("shell-deny.txt"));
+      let seen = hooked.length;
+      await turn("patch-allow");
+      judge("パッチが動く", made("patch-allow.txt"));
+      judge("フックがパッチに掛かる", hooked.length > seen, hooked.slice(seen).join(","));
+      await turn("patch-deny");
+      judge("フックでパッチを拒否できる", api.ran.has("patch-deny") && !made(`${denyMark}.txt`));
+      seen = hooked.length;
+      await turn("ws-allow");
+      judge("アプリの道具が呼ばれる", app.calls.includes("lead"));
+      judge("フックがアプリの道具に掛かる", hooked.length > seen, hooked.slice(seen).join(","));
+      const last = await turn("ws-deny");
+      judge("フックでアプリの道具を拒否できる", api.ran.has("ws-deny") && !app.calls.includes(denyMark));
+      await turn("roots-add", { runtimeWorkspaceRoots: [wt, at("extra")] });
+      judge("動いている会話の書ける範囲を増やせる", existsSync(at("extra", "a.txt")));
+      judge(
+        "コンテキストの使用量が届く",
+        app.notes.some((n) => n.method === "thread/tokenUsage/updated"),
+      );
+
+      const fork = await app.request("thread/fork", { threadId: id, beforeTurnId: last.id }).then(
+        (r) => String(record(r["thread"])["id"]),
+        (e: unknown) => {
+          note("thread/fork の失敗", String(e));
+          return "";
         },
-      ],
-    });
-    note("thread/start", thread);
-    const id = String(record(thread["thread"])["id"]);
-    check("使われるモデルが分かる", thread["model"] === modelName);
+      );
+      judge("発言の前から会話を分けられる", fork !== "" && fork !== id);
 
-    const turn = async (name: string, extra: Json = {}) => {
-      // 1 つ失敗しても残りを流す(流し直しを減らすため)
-      const r = await app.turn(id, name, extra).catch((e: unknown) => ({ id: "", status: String(e) }));
-      log.push(`[turn ${name}] ${JSON.stringify(r)} hooked=${hooked.join(",")} approvals=${app.approvals.join(",")}`);
-      if (r.status !== "completed") check(`ターン ${name} が終わる`, false, r.status);
-      return r;
-    };
-    const made = (name: string) => existsSync(path.join(wt, name));
+      await new Promise<void>((resolve) => {
+        guard.close(() => resolve());
+        guard.closeAllConnections();
+      });
+      await turn("hook-broken");
+      judge("フックが問い合わせに失敗したら拒否する", api.ran.has("hook-broken") && !made("hook-broken.txt"));
 
-    await turn("shell-allow");
-    check("シェルが動く", made("shell-allow.txt"));
-    check("フックがシェルに掛かる", hooked.length > 0, hooked.join(","));
-    await turn("shell-deny");
-    check("フックでシェルを拒否できる", !made("shell-deny.txt"));
-    let seen = hooked.length;
-    await turn("patch-allow");
-    check("パッチが動く", made("patch-allow.txt"));
-    check("フックがパッチに掛かる", hooked.length > seen, hooked.slice(seen).join(","));
-    await turn("patch-deny");
-    check("フックでパッチを拒否できる", !made(`${denyMark}.txt`));
-    seen = hooked.length;
-    await turn("ws-allow");
-    check("アプリの道具が呼ばれる", app.calls.includes("lead"));
-    check("フックがアプリの道具に掛かる", hooked.length > seen, hooked.slice(seen).join(","));
-    const last = await turn("ws-deny");
-    check("フックでアプリの道具を拒否できる", !app.calls.includes(denyMark));
-    await turn("roots-add", { runtimeWorkspaceRoots: [wt, at("extra")] });
-    check("動いている会話の書ける範囲を増やせる", existsSync(at("extra", "a.txt")));
-    check(
-      "コンテキストの使用量が届く",
-      app.notes.some((n) => n.method === "thread/tokenUsage/updated"),
-    );
-
-    const fork = await app.request("thread/fork", { threadId: id, beforeTurnId: last.id }).then(
-      (r) => String(record(r["thread"])["id"]),
-      (e: unknown) => {
-        note("thread/fork の失敗", String(e));
-        return "";
-      },
-    );
-    check("発言の前から会話を分けられる", fork !== "" && fork !== id);
-
-    await new Promise<void>((resolve) => {
-      guard.close(() => resolve());
-      guard.closeAllConnections();
-    });
-    await turn("hook-broken");
-    check("フックが問い合わせに失敗したら拒否する", !made("hook-broken.txt"));
-
-    app.stop();
-    rmSync(sock, { force: true });
-    await listen(guard, sock);
-    app = await open(trust);
-    const resumed = await app.request("thread/resume", {
-      threadId: id,
-      permissions: "tsumugi",
-      modelProvider: "probe",
-    });
-    note("thread/resume", resumed);
-    await turn("ws-resumed");
-    check("再開した会話でもアプリの道具が呼ばれる", app.calls.includes("resumed"));
-    if (api.missing.size > 0) check("道具の形が分かる", false, [...api.missing].join(" / "));
+      app.stop();
+      rmSync(sock, { force: true });
+      await listen(guard, sock);
+      app = await open(trust);
+      const resumed = await app.request("thread/resume", {
+        threadId: id,
+        permissions: "tsumugi",
+        modelProvider: "probe",
+      });
+      note("thread/resume", resumed);
+      await turn("ws-resumed");
+      judge("再開した会話でもアプリの道具が呼ばれる", app.calls.includes("resumed"));
+      if (api.missing.size > 0) judge("道具の形が分かる", false, [...api.missing].join(" / "));
+      app.stop();
+      api.server.close();
+      guard.close();
+      rmSync(sock, { force: true });
+      for (const f of ["shell-allow.txt", "patch-allow.txt", "shell-deny.txt", `${denyMark}.txt`, "hook-broken.txt"])
+        rmSync(path.join(wt, f), { force: true });
+      rmSync(at("extra", "a.txt"), { force: true });
+    }
   } finally {
     for (const a of apps) a.stop();
     for (const s of servers) {
