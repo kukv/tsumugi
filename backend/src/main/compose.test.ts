@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as remotetest from "../app/remote/remotetest/fake";
@@ -13,6 +13,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
 import * as gittest from "../infra/git/helpers.test";
+import { createIdentity, fingerprint } from "../infra/remotelink/certificate";
 import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
 import { leadTask, soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
@@ -104,6 +105,8 @@ function unusedTransport(calls: string[]): System["transport"] {
 }
 
 const keysDir = () => path.join(dir, "local", "keys");
+// もう片方のアプリの鍵の置き場所の代わり。親ごと無い。
+const otherKeysDir = () => path.join(dir, "local-dev", "keys");
 
 // fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
 function fakeSystem(over: Partial<System> = {}) {
@@ -123,7 +126,7 @@ function fakeSystem(over: Partial<System> = {}) {
     // 状態の置き場所とは別の親を渡す(Windows の形)
     remoteDir: () => {
       calls.push("remoteDir");
-      return { dir: fspath.newAbs(keysDir()), unavailable: undefined };
+      return { dir: fspath.newAbs(keysDir()), others: [fspath.newAbs(otherKeysDir())], unavailable: undefined };
     },
     ghqRoot: async () => {
       calls.push("ghqRoot");
@@ -346,8 +349,8 @@ describe("compose", () => {
       const opts = mine();
       expect(opts?.configRoot?.toString()).toBe(copy);
       expect(ready).toEqual([true]);
-      expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir()]);
+      expect(opts?.hidden.map(String)).toEqual([keysDir(), otherKeysDir()]);
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir(), otherKeysDir()]);
     },
     gittest.timeout,
   );
@@ -368,7 +371,7 @@ describe("compose", () => {
       const cli = new sessiontest.Adapter(watch);
       const { c, calls } = await build({
         cli,
-        remoteDir: () => ({ dir: fspath.newAbs(keysDir()), unavailable }),
+        remoteDir: () => ({ dir: fspath.newAbs(keysDir()), others: [fspath.newAbs(otherKeysDir())], unavailable }),
       });
 
       const refused = {
@@ -390,8 +393,8 @@ describe("compose", () => {
       const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
       await watch.until("エージェントの起動", () => mine() !== undefined);
       const opts = mine();
-      expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir()]);
+      expect(opts?.hidden.map(String)).toEqual([keysDir(), otherKeysDir()]);
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secrets.map(String) : []).toEqual([keysDir(), otherKeysDir()]);
 
       expect(await c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
       expect(await c.handlers.remoteStatus(undefined)).toMatchObject({ ok: true, value: { code: "", peers: [] } });
@@ -401,6 +404,20 @@ describe("compose", () => {
     },
     gittest.timeout,
   );
+
+  test("リモート接続をオンにして自分の鍵の置き場所を使っても、ほかの置き場所は作らない", async () => {
+    // 鍵の部品は保存の前に鍵と証明書の組を確かめるので、偽の通信でも本物の鍵を作る
+    const transport = new remotetest.FakeTransport(new remotetest.FakeNetwork(), "192.0.2.1");
+    transport.createIdentity = createIdentity;
+    transport.fingerprint = fingerprint;
+    const { c } = await build({ transport });
+
+    expect(await c.handlers.setRemote({ on: true })).toEqual({ ok: true, value: undefined });
+    expect(await c.handlers.issueRemoteCode(undefined)).toMatchObject({ ok: true });
+
+    expect(readdirSync(keysDir())).not.toEqual([]);
+    expect(existsSync(path.dirname(otherKeysDir()))).toBe(false);
+  });
 
   test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {
     const { tk, a } = soloTask();

@@ -96,6 +96,7 @@ async function secretDenial(
   if (!fspath.isAbs(cwd)) {
     return reasonUnreadable;
   }
+  // 置き場所はどれも同じ OS の絶対パスなので、先頭で決める
   const style = guard.styleOf(secrets[0].toString());
   const targets = guard.secretTargets(toolName, input, cwd, homedir(), style);
   if (targets === undefined) {

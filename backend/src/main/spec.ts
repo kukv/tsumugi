@@ -12,7 +12,7 @@ import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import { errorText } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
-import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
+import type { AgentGuard, LeadGuard, Secrets } from "../domain/guard/guard";
 import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
@@ -28,7 +28,7 @@ export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
   readonly pluginDir: fspath.Abs;
   // エージェントとリードに読ませず、書かせないフォルダ(鍵の置き場所)。
-  readonly remoteDir: fspath.Abs;
+  readonly secrets: Secrets;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
   // 動作の確認のための起動のユースケース。
@@ -68,7 +68,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
-      hidden: [d.remoteDir],
+      hidden: d.secrets,
       guard: leadGuard(t, d),
       sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
@@ -89,7 +89,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
     disallowedTools: [],
     // 写しのスキルなどの補足のファイルは、作業フォルダにあるときと同じく確認なしで読ませる
     readable: [d.attachments.dir(a.id), ...["skills", "commands", "agents"].map((n) => configRoot.join(".claude", n))],
-    hidden: [d.remoteDir],
+    hidden: d.secrets,
     guard: agentGuard(t, a, d, w.specReview),
     sandbox: w.sandbox ? await agentScope(a, d, signal) : undefined,
     tools,
@@ -123,7 +123,7 @@ function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean):
         return now.role === "agent" && now.approval === "approved";
       }
     : async () => true;
-  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, secrets: [d.remoteDir] };
+  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, secrets: d.secrets };
 }
 
 // leadGuard はリードのガードの範囲を組む。エージェントを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
@@ -131,7 +131,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   return {
     kind: "lead",
     taskDir: t.dir,
-    secrets: [d.remoteDir],
+    secrets: d.secrets,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
       return { own: task.leadCheckouts(now).map((c) => c.worktree), agents: now.agentWorktrees() };
@@ -149,7 +149,7 @@ async function agentScope(a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Pr
     repoDir: a.repoDir,
     copies: d.configRoots.root,
     copyGitDir: copy.gitDir,
-    secrets: [d.remoteDir],
+    secrets: d.secrets,
   });
 }
 
@@ -168,7 +168,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
     agents: t.agentWorktrees(),
     taskDir: t.dir,
     copies: d.configRoots.root,
-    secrets: [d.remoteDir],
+    secrets: d.secrets,
   });
 }
 

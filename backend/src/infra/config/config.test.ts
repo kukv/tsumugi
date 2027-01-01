@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as config from "./config";
@@ -50,6 +50,9 @@ describe("TestDirsOnWindows", () => {
       expect(got.unavailable).toBe(
         "この PC の鍵の置き場所が分からないので、リモート接続を使えません。環境変数 LOCALAPPDATA を確かめて、tsumugi を開き直してください",
       );
+      expect(got.others.map(String)).toEqual([
+        path.join(homedir(), "AppData", "Local", "dev.kukv.tsumugi.dev", "remote"),
+      ]);
     },
   );
 
@@ -105,10 +108,38 @@ describe("TSUMUGI_PROFILE", () => {
     expect(log.startsWith(keys)).toBe(false);
   });
 
+  test.each([
+    ["", ["dev.kukv.tsumugi.dev"]],
+    ["dev", ["dev.kukv.tsumugi"]],
+    ["foo", ["dev.kukv.tsumugi", "dev.kukv.tsumugi.dev"]],
+  ])(
+    "印が %p なら、ふだんと開発モードのうち自分でない鍵の置き場所を others で返し、フォルダは作らない",
+    (profile, names) => {
+      const home = mkdtempSync(path.join(tmpdir(), "tsumugi-config-"));
+      try {
+        setenv("HOME", home);
+        setenv("APPDATA", home);
+        setenv("LOCALAPPDATA", home);
+        setenv("TSUMUGI_PROFILE", profile);
+        const keys = (name: string) =>
+          process.platform === "win32"
+            ? path.join(home, name, "remote")
+            : path.join(home, "Library", "Application Support", name, "remote");
+        const got = config.remoteDir();
+        expect(got.others.map(String)).toEqual(names.map(keys));
+        expect(got.others.map(String)).not.toContain(got.dir.toString());
+        expect(readdirSync(home)).toEqual([]);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
   test("使えない値は投げ、ふだんの置き場所に落とさない", () => {
     at("../x");
     expect(() => config.appSupportDir()).toThrow(
       "環境変数 TSUMUGI_PROFILE には、英小文字と数字とハイフンだけを使えます",
     );
+    expect(() => config.remoteDir()).toThrow("環境変数 TSUMUGI_PROFILE には、英小文字と数字とハイフンだけを使えます");
   });
 });

@@ -145,8 +145,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   await sys.importEnv();
 
   const support = sys.appSupportDir();
-  // dir はエージェントから守る場所。鍵を置けないときも、守りは掛ける
-  const { dir: remoteDir, unavailable } = sys.remoteDir();
+  // dir と others はエージェントから守る場所。鍵を置けないときも、守りは掛ける。開くのは自分の dir だけ
+  const { dir: remoteDir, others, unavailable } = sys.remoteDir();
   // 置き場所の候補に使う。ghq が無ければ undefined のままにする
   const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
@@ -206,7 +206,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         a,
         {
           pluginDir,
-          remoteDir,
+          secrets: [remoteDir, ...others],
           handlers: () => {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
             return orchestration;

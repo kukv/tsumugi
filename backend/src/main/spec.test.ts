@@ -78,6 +78,12 @@ const unused = async (): Promise<never> => {
 
 const wsDir = () => fspathtest.abs("/ws/alpha");
 
+// 守るフォルダ。自分の鍵の置き場所と、もう片方のアプリのもの。
+const secrets = (): [fspath.Abs, fspath.Abs] => [
+  fspathtest.abs("/support/remote"),
+  fspathtest.abs("/support-dev/remote"),
+];
+
 function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptions> {
   const tasks = o.find ?? (async () => tk);
   const findWorkspace: FindWorkspace =
@@ -91,7 +97,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
     a,
     {
       pluginDir: plugin(),
-      remoteDir: fspathtest.abs("/support/remote"),
+      secrets: secrets(),
       handlers: () => handlers(o.callers ?? []),
       launches: { launch: unused, list: unused, stop: unused },
       tasks: { find: tasks },
@@ -180,7 +186,7 @@ describe("TestSpec", () => {
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
-    expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
+    expect(strs(got.hidden)).toEqual(strs(secrets()));
     expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_branch", "ws_launch", "ws_launches", "ws_launch_stop"]);
     expect(await lsCaller(got, callers)).toBe(a.id.toString());
   });
@@ -199,7 +205,7 @@ describe("TestSpecLead", () => {
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
-    expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
+    expect(strs(got.hidden)).toEqual(strs(secrets()));
     expect(leadGuard(got).taskDir.equals(tk.dir)).toBe(true);
     onlyKeepCwd(got);
     const want =
@@ -500,16 +506,15 @@ describe("TestSpecReviewLive", () => {
 });
 
 describe("TestSpecSecret", () => {
-  test("エージェントにもリードにも、サンドボックスを使わなくても、鍵の置き場所を守らせる", async () => {
+  test("エージェントにもリードにも、サンドボックスを使わなくても、鍵の置き場所を全部守らせる", async () => {
     const solo = soloTask();
     const lead = leadTask();
     for (const on of [true, false]) {
-      const a = agentGuard(await build(solo.tk, solo.a, { sandbox: on }));
-      const l = leadGuard(await build(lead.tk, lead.o, { sandbox: on }));
-      expect(strs([...a.secrets, ...l.secrets])).toEqual([
-        fspathtest.path("/support/remote"),
-        fspathtest.path("/support/remote"),
-      ]);
+      const a = await build(solo.tk, solo.a, { sandbox: on });
+      const l = await build(lead.tk, lead.o, { sandbox: on });
+      for (const got of [a.hidden, agentGuard(a).secrets, l.hidden, leadGuard(l).secrets]) {
+        expect(strs(got)).toEqual(strs(secrets()));
+      }
     }
   });
 });
@@ -532,7 +537,7 @@ describe("TestSpecSandbox", () => {
         repoDir: a.repoDir,
         copies,
         copyGitDir: fakeGitDirs(copyDir(a.id)).gitDir,
-        secrets: [fspathtest.abs("/support/remote")],
+        secrets: secrets(),
       }),
     );
     expect(asked).toEqual([a.worktree.toString(), copyDir(a.id).toString()]);
@@ -557,7 +562,7 @@ describe("TestSpecSandbox", () => {
         agents,
         taskDir: tk.dir,
         copies,
-        secrets: [fspathtest.abs("/support/remote")],
+        secrets: secrets(),
       }),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)
@@ -575,7 +580,7 @@ describe("TestSpecSandbox", () => {
       });
       expect(got.sandbox).toBeUndefined();
       expect(got.configRoot).toEqual(ag.role === "agent" ? copyDir(ag.id) : undefined);
-      expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
+      expect(strs(got.hidden)).toEqual(strs(secrets()));
       noWsEnv(got);
     }
   });

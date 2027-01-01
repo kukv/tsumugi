@@ -25,31 +25,46 @@ export function isWindows(): boolean {
 
 // アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi、Windows は %AppData%\dev.kukv.tsumugi。
 export function appSupportDir(): fspath.Abs {
-  if (process.platform === "win32") {
-    return under(userConfigDir(), "アプリの設定の置き場所が分かりません", dirName());
-  }
-  return underHome("Library", "Application Support", dirName());
+  return supportDirOf(dirName());
 }
 
-// 鍵の置き場所。dir はエージェントから守る場所。unavailable があれば鍵を置かず、その文を出してリモート接続を使わせない。
-export type RemoteDir = { readonly dir: fspath.Abs; readonly unavailable: string | undefined };
+// name のフォルダ名を持つ、状態の置き場所。
+function supportDirOf(name: string): fspath.Abs {
+  if (process.platform === "win32") {
+    return under(userConfigDir(), "アプリの設定の置き場所が分かりません", name);
+  }
+  return underHome("Library", "Application Support", name);
+}
+
+// 鍵の置き場所。dir は自分のもの、others はふだんと開発モードのアプリのうち自分でないもので、どれもエージェントから守る。
+// アプリが開くのは dir だけ。unavailable があれば鍵を置かず、その文を出してリモート接続を使わせない。
+export type RemoteDir = {
+  readonly dir: fspath.Abs;
+  readonly others: readonly fspath.Abs[];
+  readonly unavailable: string | undefined;
+};
 
 // 別の PC とつなぐ鍵と、許した相手の記録を置く場所。エージェントとリードの道具には触らせない。
 // macOS は状態の置き場所の直下の remote、Windows は移動プロファイルでほかの PC に写らないよう %LOCALAPPDATA% の側。
 // %LOCALAPPDATA% が使えなくても投げない。前に置いた鍵が残りうるので、ホームから組んだ既定の場所を守る。
 export function remoteDir(): RemoteDir {
-  if (process.platform !== "win32") return { dir: appSupportDir().join("remote"), unavailable: undefined };
   const name = dirName();
-  const local = process.env["LOCALAPPDATA"] ?? "";
-  try {
-    return { dir: fspath.newAbs(local).join(name, "remote"), unavailable: undefined };
-  } catch {
-    return {
-      dir: fspath.newAbs(homedir()).join("AppData", "Local", name, "remote"),
-      unavailable:
-        "この PC の鍵の置き場所が分からないので、リモート接続を使えません。環境変数 LOCALAPPDATA を確かめて、tsumugi を開き直してください",
-    };
+  const otherNames = [appID, `${appID}.dev`].filter((n) => n !== name);
+  if (process.platform !== "win32") {
+    const at = (n: string) => supportDirOf(n).join("remote");
+    return { dir: at(name), others: otherNames.map(at), unavailable: undefined };
   }
+  let local: fspath.Abs;
+  let unavailable: string | undefined;
+  try {
+    local = fspath.newAbs(process.env["LOCALAPPDATA"] ?? "");
+  } catch {
+    local = fspath.newAbs(homedir()).join("AppData", "Local");
+    unavailable =
+      "この PC の鍵の置き場所が分からないので、リモート接続を使えません。環境変数 LOCALAPPDATA を確かめて、tsumugi を開き直してください";
+  }
+  const at = (n: string) => local.join(n, "remote");
+  return { dir: at(name), others: otherNames.map(at), unavailable };
 }
 
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。
