@@ -1,6 +1,6 @@
 # tsumugi
 
-複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS と Windows のデスクトップアプリ。Electrobun（Bun）と Claude Agent SDK のバックエンド(`backend/`)と React の画面(`frontend/`)を、Electrobun の RPC(契約は `backend/src/rpc/`)でつなぐ。ビルドした本物のアプリを動かす E2E は `e2e/` に置く。
+複数リポのタスクを、リポごとの Claude Code か Codex のエージェントで進める macOS と Windows のデスクトップアプリ。Electrobun（Bun）と、Claude Agent SDK と `codex app-server` でエージェントを動かすバックエンド(`backend/`)と React の画面(`frontend/`)を、Electrobun の RPC(契約は `backend/src/rpc/`)でつなぐ。ビルドした本物のアプリを動かす E2E は `e2e/` に置く。
 
 ## コミュニケーション言語
 

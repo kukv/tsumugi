@@ -657,7 +657,7 @@ export const sampleNoticeTimeline: ItemView[] = [
 ];
 
 // 前の会話の記録が消えていて、新しい会話で始め直したとき。アプリから利用者への知らせ(from が "@tsumugi:user")。
-// 本文はバックエンドの timeline.sessionRestarted と同じにする
+// 本文はバックエンドの timeline.sessionRestarted("claude") と同じにする
 export const sampleRestartedTimeline: ItemView[] = [
   item({ at: "2026-12-21T10:00:00Z", role: "user", text: "先月の続きをお願い", outgoing: true }),
   item({
@@ -847,6 +847,7 @@ export const sampleSettings: SettingsView = {
     threshold: 80,
   },
   remote: false,
+  codexUnavailable: "",
 };
 
 // Claude も Codex もオンの設定
