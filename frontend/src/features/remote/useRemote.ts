@@ -76,6 +76,38 @@ export function useChangeRemoteAddress(id: string) {
   return { change, changing: useIsMutating({ mutationKey }) > 0, sending: pendings[pendings.length - 1] };
 }
 
+const renewKey = ["renew-remote-key"];
+
+// この PC の鍵を作り直す。失敗しても状態が変わるので、どちらでも取り直す。
+// renewing は、確かめを閉じて開き直したあとも、返事を待っているか(二重に送らない)。
+// sending は、返事を待っている間に確かめに出し続ける、送った時点の中身。
+// 送った確かめを閉じたあとの失敗は通知で知らせる(消えたかどうかを利用者が知る必要があるので、オフでも出す)
+export function useRenewRemoteKey<T>() {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  // 呼んだ確かめがまだ開いているか。開いていれば、失敗の理由はその中に出る
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const renew = useMutation({
+    mutationKey: renewKey,
+    mutationFn: (_shown: T) => api.renewRemoteKey(),
+    onError: (error) => {
+      if (!open.current) showErrorNotice(error);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
+  });
+  const pendings = useMutationState({
+    filters: { mutationKey: renewKey, status: "pending" },
+    select: (mutation) => mutation.state.variables as T,
+  });
+  return { renew, renewing: useIsMutating({ mutationKey: renewKey }) > 0, sending: pendings[pendings.length - 1] };
+}
+
 const connectKey = ["connect-remote"];
 
 export function useConnectRemote() {

@@ -329,6 +329,7 @@ export function remoteView(s: RemoteStatus): RemoteView {
     waitingNumber: s.waitingNumber ?? null,
     blocked: s.blocked ?? null,
     listenError: s.listenError ?? null,
+    canRenewKey: s.canRenewKey,
   };
 }
 

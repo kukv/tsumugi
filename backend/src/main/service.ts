@@ -470,6 +470,11 @@ export class Service {
     await this.d.remote.changeAddress(remote.newFingerprint(id), remote.newAddress(address));
   }
 
+  // renewRemoteKey はこの PC の鍵と覚えた相手を消す。新しい鍵は、次に接続コードを作るか入れるときにできる。
+  async renewRemoteKey(): Promise<void> {
+    await this.d.remote.renewKey();
+  }
+
   // remoteTasks はつないだ相手のタスクの一覧を相手に頼んで返す。peerId は remoteStatus の peers の id。
   async remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]> {
     return remoteWorkspaceViews(await this.d.remote.tasks(remote.newFingerprint(peerId)));
