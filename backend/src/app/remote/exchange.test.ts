@@ -474,6 +474,17 @@ describe("会話を頼む側", () => {
     expect(await third.done).toEqual(conversation("本文"));
   });
 
+  test("差し替えた会話の頼みは、待っていた順のまま送る", async () => {
+    const e = setup();
+    await ask(e);
+    await open(e, "a1");
+    await ask(e);
+    await open(e, "a2");
+    reply(e, 1);
+    await e.clock.advance(750);
+    expect(requests(e).map((m) => m.agent)).toEqual([undefined, "a2"]);
+  });
+
   test("待っている同じ会話と一覧は、結果を一緒に待つ", async () => {
     const e = setup();
     await open(e, "a0");
@@ -551,6 +562,19 @@ describe("相手の会話の変化の知らせ", () => {
     expect(e.conversations).toEqual(["a1", "a1"]);
     await e.clock.advance(5000);
     expect(e.conversations).toHaveLength(2);
+  });
+
+  test("同じ会話を取り直しても、伝えるのは 1 秒に 1 回まで", async () => {
+    const e = setup();
+    await open(e, "a1");
+    for (let i = 0; i < 3; i++) {
+      e.exchange.receive(changed("a1"));
+      await open(e, "a1");
+    }
+    e.exchange.receive(changed("a1"));
+    expect(e.conversations).toEqual(["a1"]);
+    await e.clock.advance(1000);
+    expect(e.conversations).toEqual(["a1", "a1"]);
   });
 
   test("別の会話に移ったら、前の会話のまだ伝えていない分は捨てる", async () => {
@@ -739,6 +763,35 @@ describe("会話の変化の知らせ", () => {
     e.exchange.markTimeline(id);
     await e.clock.advance(1000);
     expect(e.sent).toEqual([changed(id)]);
+  });
+
+  test("busy で断った会話も覚え、増えたら知らせる", async () => {
+    const e = setup();
+    const a = member(e);
+    const b = member(e);
+    e.catalog.timelineGate = new Gate();
+    e.exchange.receive(requestTimeline(1, a));
+    await settle();
+    e.exchange.receive(requestTimeline(2, b));
+    expect(e.sent).toEqual([{ type: "refused", id: 2, reason: "busy" }]);
+    e.exchange.markTimeline(b);
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([changed(b)]);
+  });
+
+  test("前の頼みの not_found は、busy で断った会話の覚えを消さない", async () => {
+    const e = setup();
+    const b = member(e);
+    const gate = new Gate();
+    e.catalog.gate = gate;
+    e.exchange.receive(requestTimeline(1, "none"));
+    e.exchange.receive(requestTimeline(2, b));
+    gate.open();
+    await settle();
+    expect(e.sent.at(-1)).toEqual({ type: "refused", id: 1, reason: "not_found" });
+    e.exchange.markTimeline(b);
+    await e.clock.advance(1000);
+    expect(changes(e)).toEqual([changed(b)]);
   });
 
   test("not_found だったエージェントの変化は送らない", async () => {

@@ -216,3 +216,14 @@ test("negotiate は共通で一番大きい番号を選び、無ければ更新�
   expect(remote.negotiate([3, 4], [1, 2])).toEqual({ kind: "update", who: "peer" });
   expect(remote.negotiate([1], [])).toEqual({ kind: "update", who: "peer" });
 });
+
+describe("checkAgentID", () => {
+  test.each(["a", "UUID でなくてよい", "a".repeat(128), "😀".repeat(64)])("%p は通る", (id) => {
+    expect(() => remote.checkAgentID(id)).not.toThrow();
+  });
+
+  test.each(["", "a".repeat(129), "😀".repeat(65)])("%p は断る", (id) => {
+    expect(() => remote.checkAgentID(id)).toThrow(ValidationError);
+    expect(() => remote.checkAgentID(id)).toThrow("入力が正しくありません: エージェントの ID が正しくありません");
+  });
+});

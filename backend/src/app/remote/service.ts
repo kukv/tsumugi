@@ -271,6 +271,7 @@ export class Service implements RemoteSwitch {
 
   // つながっている相手の会話を頼む。agentId は相手の PC のエージェントの ID。
   async timeline(fingerprint: remote.Fingerprint, agentId: string): Promise<remote.SharedTimeline> {
+    remote.checkAgentID(agentId);
     const peer = this.connected.get(fingerprint);
     if (peer === undefined) throw notConnected();
     if (peer.exchange.canReadTimeline) this.reading.set(fingerprint, agentId);

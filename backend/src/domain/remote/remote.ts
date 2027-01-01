@@ -6,6 +6,7 @@ export * from "./code";
 export * from "./parts";
 export * from "./peer";
 export {
+  checkAgentID,
   cleanName,
   type Message,
   type Negotiated,

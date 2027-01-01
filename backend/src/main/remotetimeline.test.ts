@@ -164,16 +164,26 @@ describe("偽の Transport", () => {
         ?.send(JSON.stringify({ type: "request", id: 99, operation: "timeline", agent: leadOf(sa.shown) }));
       await wire.until("生の頼みへの返事", () => answers().length > 0);
 
+      const events = () => a.sent.filter((name) => name === "agentEvent").length;
+      const before = events();
       expect(await a.c.handlers.send({ agentId: leadOf(sa.shown), text: added("a"), attachments: [] })).toMatchObject({
         ok: true,
       });
-      // 知らせは 1 秒ぶんをまとめて送るので、それより長く待つ
-      await Bun.sleep(1_500);
+      await a.messages.until("会話の記録の追加", () => events() > before);
+      // 知らせは 1 秒ぶんをまとめて送る。記録が増えたあとに出た一覧の知らせを 1 通待ち、もう一度変化を起こして次の 1 通を待つ。
+      // 次の 1 通のタイマーは記録の追加より後に始まるので、会話の知らせがあればそれより先に出ている
+      const tasksChanges = () =>
+        parsed(fromA.sent).filter((m) => m["type"] === "changed" && m["operation"] === "tasks").length;
+      for (const renamed of ["改名 1", "改名 2"]) {
+        const count = tasksChanges();
+        expect(await a.c.handlers.renameTask({ taskId: sa.shown.id.toString(), title: renamed })).toMatchObject({
+          ok: true,
+        });
+        await wire.until("一覧の知らせ", () => tasksChanges() > count);
+      }
 
       expect(answers()).toEqual([{ type: "refused", id: 99, reason: "unsupported" }]);
       const changed = parsed(lines).filter((m) => m["type"] === "changed");
-      // 一覧の知らせは届いているので、待ち足りている
-      expect(changed.map((m) => m["operation"])).toContain("tasks");
       expect(changed.map((m) => m["operation"])).not.toContain("timeline");
       expect(reads).not.toHaveBeenCalled();
 

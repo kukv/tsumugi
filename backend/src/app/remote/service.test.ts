@@ -3580,6 +3580,27 @@ describe("相手の会話", () => {
     expect(timelineChanged(a)).toEqual([]);
   });
 
+  test("この PC の操作に timeline が無ければ、頼んだあとのつなぎ直しでも取り直しを促さない", async () => {
+    const { a, b } = await pair(remote.operations, both);
+    const id = member(b);
+    await fails(askTimeline(a, id).done, "いまの状態ではできません: 相手の tsumugi では使えません");
+    lastLink().dialed.close();
+    await settle();
+    a.events.clear();
+    await join(b, a, await issue(a));
+    await settle();
+    expect(timelineChanged(a)).toEqual([]);
+  });
+
+  test.each(["", "a".repeat(129)])("エージェントの ID が %p なら、相手に送らずに断る", async (id) => {
+    const { a } = await pair();
+    const sent = lastLink().accepted.sent.length;
+    const e = await askTimeline(a, id).done.catch((err: unknown) => err);
+    expect(e).toBeInstanceOf(ValidationError);
+    expect((e as Error).message).toBe("入力が正しくありません: エージェントの ID が正しくありません");
+    expect(lastLink().accepted.sent).toHaveLength(sent);
+  });
+
   // 会話の返事と、会話の変化の知らせ
   const shares = (sent: readonly string[]) =>
     messages(sent)

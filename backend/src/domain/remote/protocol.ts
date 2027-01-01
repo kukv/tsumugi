@@ -74,9 +74,18 @@ function isID(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 }
 
+function isAgentID(v: unknown): v is string {
+  return typeof v === "string" && v !== "" && v.length <= maxAgentLength;
+}
+
+// 相手に頼むエージェントの ID を、送る前に確かめる。形は相手の決めるものなので、長さだけを見る。
+export function checkAgentID(id: string): void {
+  if (!isAgentID(id)) throw new ValidationError("エージェントの ID が正しくありません");
+}
+
 function agentID(v: unknown): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "string" || v === "" || v.length > maxAgentLength) throw malformed();
+  if (!isAgentID(v)) throw malformed();
   return v;
 }
 

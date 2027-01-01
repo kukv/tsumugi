@@ -262,6 +262,8 @@ export class Exchange {
     const { id, agent } = m;
     const operation = this.own.find((o) => o === m.operation);
     if (operation === undefined) return this.refuse(id, "unsupported");
+    // busy で断っても相手はその会話を開いているので覚える。読んでいる途中の変化も知らせるので、答える前に覚える
+    if (operation === "timeline" && agent !== undefined) this.watch(agent);
     if (this.answering) return this.refuse(id, "busy");
     switch (operation) {
       case "tasks":
@@ -275,8 +277,6 @@ export class Exchange {
         return;
       case "timeline":
         if (agent === undefined) return this.refuse(id, "failed");
-        // 読んでいる途中の変化も知らせるので、答える前に覚える
-        this.watch(agent);
         void this.answer(
           id,
           () => this.readTimeline(agent),
@@ -310,7 +310,8 @@ export class Exchange {
     const { catalog } = this.d;
     const id = remote.openAgent(await catalog.tasks(), agent);
     if (id === undefined) {
-      this.watch(undefined);
+      // 読んでいる間に別の会話を頼まれていれば、そちらの覚えは消さない
+      if (this.watched === agent) this.watch(undefined);
       return undefined;
     }
     return remote.formatTimeline(remote.shareTimeline(await catalog.timeline(id)));
