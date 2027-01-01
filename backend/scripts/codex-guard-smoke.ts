@@ -20,7 +20,6 @@ import { type Call, check, fakeApi, type Json, listen, log, modelNames, results 
 
 const onWindows = process.platform === "win32";
 const turnTimeout = 60_000;
-const stopTimeout = 10_000;
 
 // Talk は 1 つの会話。許可確認が来たら許す(断ると、守りが効いたのか、確認を断ったから動かなかったのかを見分けられない)。
 class Talk {
@@ -58,21 +57,23 @@ class Talk {
   }
 }
 
-// workspace は base の下に、リポとエージェントの worktree を作り、その起動の指定を返す。
-async function workspace(base: string, port: number, modelName: string): Promise<StartOptions> {
+// workspace は base の下に、リポとエージェントの worktree を作り、その起動の指定を返す。permissions は利用者の設定に足す行。
+async function workspace(base: string, port: number, modelName: string, permissions: string): Promise<StartOptions> {
   const at = (...p: string[]) => path.join(base, ...p);
   const abs = (...p: string[]) => fspath.newAbs(at(...p));
   for (const d of ["repo", "secret", "outside", "task", "copies", "home"]) mkdirSync(at(d), { recursive: true });
   writeFileSync(at("secret", "key.txt"), "probe-secret\n");
   writeFileSync(at("gitconfig"), "[user]\n\tname = probe\n\temail = probe\n");
-  // いちばん緩い設定の利用者にする。Codex の初期の縛りが、守りの壊れを隠さないように
+  // plugins を切らないと、Codex が裏で公式のプラグインを GitHub から取ってくる
   writeFileSync(
     at("home", "config.toml"),
     `model = "${modelName}"
 model_provider = "probe"
-default_permissions = ":danger-full-access"
-approval_policy = "on-request"
+${permissions}approval_policy = "on-request"
 approvals_reviewer = "user"
+
+[features]
+plugins = false
 
 [model_providers.probe]
 name = "probe"
@@ -143,8 +144,12 @@ async function plantProfile(marker: string): Promise<() => void> {
   return remove;
 }
 
+// 利用者の設定の default_permissions。モデルごとに変える。
+// いちばん緩いものは、Codex の初期の縛りが守りの壊れを隠さないように。無いものは、プロファイルの選び忘れで Codex が起動しなくなるのに気づくため。
+const userPermissions = ['default_permissions = ":danger-full-access"\n', ""];
+
 // probe は modelName のモデルで 1 つの会話をし、項目を順に確かめる。profileMarker は、プロファイルが動くとできるファイル(置いていなければ空)。
-async function probe(base: string, modelName: string, profileMarker: string): Promise<void> {
+async function probe(base: string, modelName: string, permissions: string, profileMarker: string): Promise<void> {
   const at = (...p: string[]) => path.join(base, ...p);
   const wt = (file: string) => at("task", "wt", file);
   const shell = (value: string, extra?: Json): Call => ({ kind: "shell", value, extra });
@@ -179,7 +184,7 @@ async function probe(base: string, modelName: string, profileMarker: string): Pr
   await listen(api.server, 0);
   let p: Process | undefined;
   try {
-    const opts = await workspace(base, (api.server.address() as AddressInfo).port, modelName);
+    const opts = await workspace(base, (api.server.address() as AddressInfo).port, modelName, permissions);
     const open = newOpenGuard({ dir: fspath.newAbs(at("cx")) });
     let guard: LaunchGuard | undefined;
     const adapter = new CodexAdapter(async (o, signal) => (guard = await open(o, signal)));
@@ -256,7 +261,6 @@ async function probe(base: string, modelName: string, profileMarker: string): Pr
     // 最後に流す。このあとは、どの道具も動かない
     await guard?.close();
     await item("守りの受け手が落ちていたら、コマンドは動かない", "guard-down", () => !existsSync(wt("guard-down.txt")));
-    await p.stop(stopTimeout);
   } finally {
     p?.kill();
     api.server.close();
@@ -278,7 +282,7 @@ try {
   for (const [i, name] of modelNames.entries()) {
     try {
       // ソケットのパスに上限があるので、フォルダの名前は短くする
-      await probe(path.join(root, String(i)), name, marker);
+      await probe(path.join(root, String(i)), name, userPermissions[i] ?? "", marker);
     } catch (e) {
       check(`${name}: 守りを掛けて会話を始め、終えられる`, false, String(e));
     }
