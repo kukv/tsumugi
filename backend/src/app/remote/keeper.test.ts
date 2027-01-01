@@ -231,3 +231,109 @@ describe("錠", () => {
     expect(repository.peerSaves).toBe(0);
   });
 });
+
+describe("鍵と記録を消す", () => {
+  const addIssued = (old: remote.KnownPeer | undefined) => remote.withIssued(old, fingerprint, "相手");
+  const addAddress = (old: remote.KnownPeer | undefined) => remote.withAddress(old, fingerprint, "相手", address);
+
+  // 鍵と相手が 1 件ある、開いた状態
+  async function filled() {
+    const s = setup();
+    await s.keeper.open();
+    await s.keeper.ensureIdentity(s.create);
+    await s.keeper.save(fingerprint, addAddress);
+    return s;
+  }
+
+  test("呼んだその場で手放し、消したあとは錠を持ったまま空で開いていて、違う鍵を作る", async () => {
+    const { repository, lock, create, keeper } = await filled();
+    const old = keeper.identity;
+    const done = keeper.reset();
+    expect([keeper.identity, keeper.peers()]).toEqual([undefined, []]);
+    expect(await done).toBe("cleared");
+    expect([repository.identity, [...repository.peers.values()]]).toEqual([undefined, []]);
+    expect(lock.held).toBe(true);
+    const made = await keeper.ensureIdentity(create);
+    expect(made).not.toEqual(old);
+    await keeper.save(fingerprint, addIssued);
+    expect(repository.peers.get(fingerprint)).toEqual(peer);
+  });
+
+  test("走っている保存のあとに消し、記録も持っているものも戻らない", async () => {
+    const { repository, keeper } = await filled();
+    repository.saveGate = new Gate();
+    const saved = keeper.save(fingerprint, addIssued);
+    await settle();
+    const done = keeper.reset();
+    await settle();
+    repository.saveGate.open();
+    await Promise.all([saved, done]);
+    expect([...repository.peers.values()]).toEqual([]);
+    expect([keeper.identity, keeper.peers()]).toEqual([undefined, []]);
+  });
+
+  test("走っている鍵の保存も、消したあとに持たない", async () => {
+    const { repository, create, keeper } = setup();
+    await keeper.open();
+    repository.saveGate = new Gate();
+    const made = keeper.ensureIdentity(create);
+    await settle();
+    const done = keeper.reset();
+    await settle();
+    repository.saveGate.open();
+    await Promise.all([made, done]);
+    expect([repository.identity, keeper.identity]).toEqual([undefined, undefined]);
+  });
+
+  test("読めずに錠を外したあとでも、取り直して消す", async () => {
+    const { repository, lock, create, keeper } = setup();
+    repository.identity = create();
+    repository.failLoad = true;
+    await expect(keeper.open()).rejects.toThrow("peers.json が壊れています");
+    expect(await keeper.reset()).toBe("cleared");
+    expect(repository.identity).toBeUndefined();
+    expect(lock.held).toBe(true);
+    expect((await keeper.ensureIdentity(create)).key).toBe("private-key-2");
+  });
+
+  test("別の tsumugi が錠を持てば、何も消さない", async () => {
+    const { repository, lock, create, keeper } = setup();
+    repository.identity = create();
+    repository.peers.set(fingerprint, peer);
+    lock.busy = true;
+    expect(await keeper.reset()).toBe("busy");
+    expect([repository.identity !== undefined, repository.peers.size]).toEqual([true, 1]);
+    await expect(keeper.save(fingerprint, addIssued)).rejects.toThrow("鍵の置き場所を開いていません");
+  });
+
+  test("消せなければ錠を外して投げ、次の open が残っているものを読み直す", async () => {
+    const { repository, lock, keeper } = await filled();
+    const old = repository.identity;
+    repository.failClear = true;
+    await expect(keeper.reset()).rejects.toThrow("peers.json を消せません: EACCES");
+    expect(lock.held).toBe(false);
+    await expect(keeper.save(fingerprint, addIssued)).rejects.toThrow("鍵の置き場所を開いていません");
+    // 途中まで消えた形
+    repository.peers.delete(fingerprint);
+    expect(await keeper.open()).toBe("open");
+    expect([keeper.identity, keeper.peers()]).toEqual([old, []]);
+    // 前の役を引き継がない
+    await keeper.save(fingerprint, addIssued);
+    expect(repository.peers.get(fingerprint)).toEqual(peer);
+  });
+
+  test("消す途中で閉じたら、消してから錠を外し、中身を持たない", async () => {
+    const { repository, lock, create, keeper } = setup();
+    repository.identity = create();
+    lock.gate = new Gate();
+    const done = keeper.reset();
+    await settle();
+    keeper.close();
+    lock.gate.open();
+    await done;
+    await keeper.settled();
+    expect(repository.identity).toBeUndefined();
+    expect(lock.held).toBe(false);
+    expect([keeper.identity, keeper.peers()]).toEqual([undefined, []]);
+  });
+});

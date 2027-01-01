@@ -129,7 +129,7 @@ function checkPair(i: Identity): void {
 type State = { readonly identity: Identity | undefined; readonly entries: readonly PeerEntry[] };
 
 // RemotePeersRepository は app/remote の Repository の実装。dir は remote/ のフォルダ。
-// どの操作も先にリンクと権限を確かめてから全部を読み、壊れていれば何も書かずに投げる。
+// どの操作も先にリンクと権限を確かめる。clear のほかは全部を読み、壊れていれば何も書かずに投げる。
 export class RemotePeersRepository implements appremote.Repository {
   private readonly dir: fspath.Abs;
   private readonly io: FileOps;
@@ -178,6 +178,21 @@ export class RemotePeersRepository implements appremote.Repository {
       const { entries } = await this.read();
       const next = entries.filter((e) => fingerprintOf(e) !== f);
       if (next.length < entries.length) await this.writePeers(next);
+    });
+  }
+
+  clear(): Promise<void> {
+    return this.locked(async () => {
+      await secureRemoteDir(this.dir, this.setMode);
+      // 相手を先に消す。途中で落ちても、古い鍵で相手が 0 件の、読める形で止まる。
+      // 錠のファイルは、消すと錠が効かなくなるので残す
+      for (const name of [peersFile, `${peersFile}.tmp`, identityFile, `${identityFile}.tmp`]) {
+        try {
+          await rm(this.path(name), { force: true });
+        } catch (e) {
+          throw osError(`${name} を消せません`, e);
+        }
+      }
     });
   }
 

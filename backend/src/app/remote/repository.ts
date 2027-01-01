@@ -13,6 +13,8 @@ export interface Repository {
   savePeer(p: KnownPeer): Promise<void>;
   // 1 件を消す。無ければ何もしない。
   removePeer(f: Fingerprint): Promise<void>;
+  // 鍵と相手の記録を、中身を読まずに消す(壊れていても消せる)。無いものは飛ばす。錠のファイルは残す。
+  clear(): Promise<void>;
 }
 
 // 鍵の置き場所を使ってよいのは、同時に 1 つの tsumugi だけにする錠。

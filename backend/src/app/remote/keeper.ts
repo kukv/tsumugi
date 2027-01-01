@@ -10,14 +10,14 @@ export class Keeper {
   private readonly repository: Repository;
   private readonly lock: Lock;
   private readonly serial = new Serial();
-  // close のたびに進める。閉じる前に呼んだ仕事の結果は、持たない
+  // close と reset のたびに進める。その前に呼んだ仕事の結果は、持たない
   private epoch = 0;
   // 錠を取って読めたか。並びの中でだけ変える
   private held = false;
   private key: Identity | undefined;
   // 覚えた順
   private readonly known = new Map<Fingerprint, KnownPeer>();
-  // 置き場所にある相手。並びの中でだけ変える。known は close でその場で空になるので、
+  // 置き場所にある相手。並びの中でだけ変える。known は close と reset でその場で空になるので、
   // 閉じる前に呼んだ保存が、前の役を失わないように別に持つ
   private readonly stored = new Map<Fingerprint, KnownPeer>();
 
@@ -76,6 +76,29 @@ export class Keeper {
         await this.lock.release();
       })
       .catch((e: unknown) => console.warn("リモート接続の錠を外せません", { err: errorText(e) }));
+  }
+
+  // 鍵と相手をこの場で手放し、先に呼んだ仕事のあとで記録を消す。読めずに錠を外したあとでも、取り直して消す。
+  // 消せたら、錠を持ったまま、空の置き場所を開いている。別の tsumugi が持っていれば、何も消さずに "busy"。
+  // 投げるときは錠を外し、次の open が残っているものを読み直す。
+  reset(): Promise<"cleared" | "busy"> {
+    this.epoch++;
+    this.key = undefined;
+    this.known.clear();
+    return this.serial.run(async () => {
+      try {
+        if (!this.held && !(await this.lock.acquire())) return "busy";
+        await this.repository.clear();
+        this.held = true;
+        this.stored.clear();
+        return "cleared";
+      } catch (e) {
+        this.held = false;
+        this.stored.clear();
+        await this.lock.release();
+        throw e;
+      }
+    });
   }
 
   // 呼んだ仕事が全部終わるのを待つ。reject しない。
