@@ -67,7 +67,7 @@ export function forAgent(o: {
 
 // コミットと fetch で書く、共通の置き場の下の場所。
 // packed-refs.lock と packed-refs.new は、git が packed-refs を書き換えるときに作る。
-function writable(dirs: GitDirs): fspath.Abs[] {
+export function writable(dirs: GitDirs): fspath.Abs[] {
   const shared = ["objects", "refs", "logs", "packed-refs", "packed-refs.lock", "packed-refs.new"];
   return [dirs.gitDir, ...shared.map((name) => dirs.commonDir.join(name))];
 }

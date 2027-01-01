@@ -21,6 +21,8 @@ export type RunOptions = {
   readonly stdin?: string;
   // 取り消すと子のプロセスを止め、signal.reason で投げる。
   readonly signal?: AbortSignal;
+  // Windows で、引数を引用符で包まずにつないで渡す(cmd に、ほかのアプリと同じ 1 行を渡すときに使う)。
+  readonly windowsVerbatimArguments?: boolean;
 };
 
 export type RunResult = {
@@ -54,6 +56,7 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
       env,
       shell: false,
       windowsHide: true,
+      windowsVerbatimArguments: opts.windowsVerbatimArguments ?? false,
       stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];

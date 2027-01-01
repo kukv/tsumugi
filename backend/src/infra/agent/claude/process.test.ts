@@ -20,10 +20,11 @@ import * as timeline from "../../../domain/timeline/timeline";
 import * as timelinetest from "../../../timelinetest/timelinetest";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
+import type { SandboxEnv } from "../sandbox";
 import { ClaudeAdapter } from "./adapter";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { ClaudeProcess } from "./process";
-import { type SandboxEnv, sandboxSettings } from "./sandbox";
+import { sandboxSettings } from "./sandbox";
 import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
