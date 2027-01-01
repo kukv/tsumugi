@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { StartOptions } from "../../../app/session/cli";
 import { ConflictError } from "../../../domain/errors";
@@ -47,7 +48,8 @@ describe("start", () => {
     const arg = str(codex.last.args[2]);
     expect(codex.last.args.slice(0, 2)).toEqual(["app-server", "-c"]);
     expect(arg).toStartWith("projects={");
-    for (const dir of [wt, repo]) expect(arg).toContain(`${JSON.stringify(dir)}={trust_level="untrusted"}`);
+    for (const dir of [wt, realpathSync.native(wt), realpathSync.native(repo)])
+      expect(arg).toContain(`${JSON.stringify(dir)}={trust_level="untrusted"}`);
     await p.stop(1000);
   });
 

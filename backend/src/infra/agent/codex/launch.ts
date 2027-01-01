@@ -165,11 +165,6 @@ async function closeGuard(guard: LaunchGuard): Promise<void> {
 async function untrusted(cwd: string, signal?: AbortSignal): Promise<string[]> {
   const dirs = new Set([cwd]);
   try {
-    dirs.add(realpathSync(cwd));
-  } catch {
-    // 無いフォルダは、起動のときに失敗する
-  }
-  try {
     const args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     const res = await run("git", ["-C", cwd, ...args], { signal: withTimeout(signal, gitTimeout) });
     // リードの作業場所はリポでないので、失敗してよい
@@ -177,6 +172,14 @@ async function untrusted(cwd: string, signal?: AbortSignal): Promise<string[]> {
   } catch (e) {
     signal?.throwIfAborted();
     console.warn("リポの本体の場所を調べられません", { cwd, err: errorText(e) });
+  }
+  for (const d of dirs) {
+    try {
+      // native は、Windows の短い名前(RUNNER~1 など)も本当の名前に直す
+      dirs.add(realpathSync.native(d));
+    } catch {
+      // 無いフォルダは、起動のときに失敗する
+    }
   }
   // Windows の codex は、フォルダの名前を小文字にして比べる
   if (process.platform === "win32") for (const d of dirs) dirs.add(d.toLowerCase());
