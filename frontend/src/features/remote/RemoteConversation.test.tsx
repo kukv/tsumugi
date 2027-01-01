@@ -19,6 +19,7 @@ import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleAgent, sampleRemoteTask, sampleRemoteTimeline } from "../../testing/samples";
 import { stubScroll } from "../../testing/stubScroll";
 import { drawDiagram } from "../conversation/diagram";
+import { clock } from "../conversation/itemParts";
 import { Markdown } from "../conversation/Markdown";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
 import { createRemoteDrafts } from "./remoteDrafts";
@@ -26,6 +27,7 @@ import { createRemoteDrafts } from "./remoteDrafts";
 // 図を描いたかと、本文を整えた回数を見る(中身はそのまま)
 vi.mock("../conversation/diagram", { spy: true });
 vi.mock("react-markdown", { spy: true });
+vi.mock("../conversation/itemParts", { spy: true });
 
 type Peer = RemoteView["peers"][number];
 const peer: Peer = { ...sampleActiveRemote.peers[0], name: "WIN-PC", canReadTimeline: true, canSend: true };
@@ -442,9 +444,11 @@ const sources = () => vi.mocked(ReactMarkdown).mock.calls.map(([p]) => p.childre
 test("入力欄に書いても、会話の項目を描き直さない", async () => {
   setup({ remoteTimeline: async () => all });
   await screen.findByText("この版では表示できません");
-  const rendered = vi.mocked(ReactMarkdown).mock.calls.length;
+  // 時刻は項目を描くたびに作るので、描き直すと回数が増える(整えた本文は覚えているので、数に出ない)
+  const rendered = vi.mocked(clock).mock.calls.length;
+  expect(rendered).toBeGreaterThan(0);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "お願い" } });
-  expect(vi.mocked(ReactMarkdown).mock.calls.length).toBe(rendered);
+  expect(vi.mocked(clock).mock.calls.length).toBe(rendered);
 });
 
 test("整えるのに時間がかかりすぎたら、残りの古い文は書いたまま全文を出し、あとから変えない", async () => {

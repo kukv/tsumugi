@@ -40,7 +40,10 @@ export const 届いたか分からない: Story = {
 };
 export const 断られた: Story = {
   args: {
-    drafts: draftsWith("テストも足してください", { kind: "failed", message: "相手の PC とつながっていません" }),
+    drafts: draftsWith("テストも足してください", {
+      kind: "failed",
+      message: "いまの状態ではできません: 相手の PC とつながっていません",
+    }),
   },
 };
 export const 上限超え: Story = { args: { drafts: draftsWith("長".repeat(10_001)) } };

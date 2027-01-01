@@ -17,6 +17,9 @@ const [lead, member] = sampleRemoteTask.agents;
 const unknownText =
   "届いたか分かりません。会話を確かめ、届いていなければ、もう一度送信してください。会話にあるのに返事が無ければ、文を変えて送信してください";
 const tooLongText = "10,000 文字以内で入力してください";
+// 断りは、画面には前置きの付いた形で届く
+const notConnected = "いまの状態ではできません: 相手の PC とつながっていません";
+const rejected = "いまの状態ではできません: 相手の PC で受け付けられませんでした";
 
 type Props = { peer: Peer; agent: RemoteAgentView };
 
@@ -96,12 +99,12 @@ test("分からないときは文を残し、理由を読み上げる形で出�
 });
 
 test.each([
-  "相手の PC とつながっていません",
-  "相手の PC で送信が許可されていません。相手の PC の「リモート接続」で許可してください",
-  "相手の PC のこのエージェントには送信できません",
-  "相手の PC にこのタスクかエージェントはありません",
-  "相手の PC が混み合っています。少し待って、もう一度送信してください",
-  "相手の PC で受け付けられませんでした",
+  "いまの状態ではできません: 相手の PC とつながっていません",
+  "いまの状態ではできません: 相手の PC で送信が許可されていません。相手の PC の「リモート接続」で許可してください",
+  "いまの状態ではできません: 相手の PC のこのエージェントには送信できません",
+  "いまの状態ではできません: 相手の PC にこのタスクかエージェントはありません",
+  "いまの状態ではできません: 相手の PC が混み合っています。少し待って、もう一度送信してください",
+  "いまの状態ではできません: 相手の PC で受け付けられませんでした",
 ])("断られたら、届いた文をそのまま出して文を残す: %s", async (reason) => {
   const { send } = setup(async () => {
     throw new ApiError("conflict", reason);
@@ -133,6 +136,62 @@ test("文を変えずに送り直すと同じ ID、変えると別の ID。書�
   expect(b1).not.toBe(a1);
   expect([b2, b3]).toEqual([b1, b1]);
   expect(b4).not.toBe(b1);
+});
+
+test("別の相手のエージェントの ID が同じでも、文と結果は混ざらず、開いている相手に送る", async () => {
+  const other: Peer = { ...peer, id: "peer-2", name: "MAC-PC" };
+  const { sendRemote, answer } = deferred();
+  const { send, set } = setup(sendRemote);
+  type("WIN への文");
+  await press();
+
+  set({ peer: other });
+  expect(box().value).toBe("");
+  type("MAC への文");
+  expect(button().disabled).toBe(false);
+  await press();
+  await answer("unknown");
+  expect(send.mock.calls.map((c) => c.slice(0, 3))).toEqual([
+    [peer.id, lead.id, "WIN への文"],
+    [other.id, lead.id, "MAC への文"],
+  ]);
+
+  set({ peer });
+  expect(box().value).toBe("WIN への文");
+  expect(screen.queryByRole("alert")).toBeNull();
+  set({ peer: other });
+  expect(box().value).toBe("MAC への文");
+  expect(screen.getByRole("alert").textContent).toBe(unknownText);
+});
+
+test("分からなかった文は、途中で断られても、同じ ID で送り直す", async () => {
+  const { sendRemote, answer, fail } = deferred();
+  const { send, set } = setup(sendRemote);
+  type("お願い");
+  await press();
+  await answer("unknown");
+  await press();
+  await fail(notConnected);
+  set({ peer: { ...peer, connected: false, canSend: false } });
+  set({ peer });
+  await press();
+
+  const ids = sendIds(send);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
+  await answer("sent");
+});
+
+test("送り直すと、返事を待つ間は前の結果を出さない", async () => {
+  const { sendRemote, answer } = deferred();
+  setup(sendRemote);
+  type("お願い");
+  await press();
+  await answer("unknown");
+  expect(screen.getByRole("alert").textContent).toBe(unknownText);
+  await press();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await answer("sent");
 });
 
 test("連打しても 1 回だけ呼び、返事の前は Enter でも送らない。文は書ける", async () => {
@@ -189,11 +248,11 @@ test("会話を移っても、結果は元の会話に入る", async () => {
   await press();
   set({ agent: member });
   expect(box().value).toBe("");
-  await fail("相手の PC で受け付けられませんでした");
+  await fail(rejected);
   expect(screen.queryByRole("alert")).toBeNull();
   set({ agent: lead });
   expect(box().value).toBe("お願い");
-  expect(screen.getByRole("alert").textContent).toBe("相手の PC で受け付けられませんでした");
+  expect(screen.getByRole("alert").textContent).toBe(rejected);
 });
 
 test("切れて戻ると、文と「届いたか分かりません」が残っている", async () => {
