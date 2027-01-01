@@ -726,6 +726,23 @@ test("送っている間は、開き直しても二重に送らない", async ()
   expect(changeRemoteAddress).toHaveBeenCalledTimes(1);
 });
 
+test("返事を待つ間に開き直すと送った値で始まり、成功したあとも前のアドレスを送らない", async () => {
+  let resolve = () => {};
+  const changeRemoteAddress = vi.fn<Api["changeRemoteAddress"]>(() => new Promise<void>((ok) => (resolve = ok)));
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("変更"));
+  await user.click(inAddress("キャンセル"));
+  await askAddress(user, joinedPeer.name);
+  expect(addressInput().value).toBe("192.168.1.30");
+
+  await act(async () => resolve());
+  await waitFor(() => expect(inAddress("変更").disabled).toBe(false));
+  await user.click(inAddress("変更"));
+  expect(changeRemoteAddress.mock.calls.map(([, address]) => address)).toEqual(["192.168.1.30", "192.168.1.30"]);
+});
+
 test("読み直しでアドレスが変わっても、入力中の値は変えない", async () => {
   const { user, set, reload } = openRemembered([joinedPeer]);
   await askAddress(user, joinedPeer.name);

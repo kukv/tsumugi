@@ -12,11 +12,11 @@ type Props = {
   onClose: () => void;
 };
 
-// 覚えた相手のアドレスだけを直す。欄は開いたときの値で始め、開いている間の読み直しでは変えない
+// 覚えた相手のアドレスだけを直す。欄は開いたときの値(返事を待っていれば、送った値)で始め、開いている間は読み直しでも変えない
 export function AddressDialog({ peer, onClose }: Props) {
   const formId = useId();
-  const [address, setAddress] = useState(peer.address);
-  const { change, changing } = useChangeRemoteAddress(peer.id);
+  const { change, changing, sending } = useChangeRemoteAddress(peer.id);
+  const [address, setAddress] = useState(sending ?? peer.address);
   const ready = address.trim() !== "";
   return (
     <Dialog

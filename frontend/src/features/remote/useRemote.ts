@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
@@ -58,7 +58,8 @@ export function useRevokeRemote(id: string) {
   return { revoke, revoking: useIsMutating({ mutationKey }) > 0 };
 }
 
-// 覚えた相手のアドレスを直す。changing は、ダイアログを閉じて開き直したあとも、返事を待っているか(二重に送らない)
+// 覚えた相手のアドレスを直す。changing は、ダイアログを閉じて開き直したあとも、返事を待っているか(二重に送らない)。
+// sending は、返事を待っているアドレス(開き直した欄が、直す前の値に戻らないように使う)
 export function useChangeRemoteAddress(id: string) {
   const { api } = useApp();
   const queryClient = useQueryClient();
@@ -68,7 +69,11 @@ export function useChangeRemoteAddress(id: string) {
     mutationFn: (address: string) => api.changeRemoteAddress(id, address),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
   });
-  return { change, changing: useIsMutating({ mutationKey }) > 0 };
+  const pendings = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: (mutation) => mutation.state.variables as string,
+  });
+  return { change, changing: useIsMutating({ mutationKey }) > 0, sending: pendings[pendings.length - 1] };
 }
 
 const connectKey = ["connect-remote"];
