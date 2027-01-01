@@ -26,7 +26,8 @@ function setup() {
     if (found.value instanceof Error) throw found.value;
     return found.value;
   };
-  const accept = (sendId: string, peer = one, r = run) => inbox.accept(peer, sendId, r, hasMessage);
+  const accept = (sendId: string, peer = one, r = run, admitted = () => false, has = hasMessage) =>
+    inbox.accept(peer, sendId, r, has, admitted);
   return { state, found, accept };
 }
 
@@ -162,7 +163,7 @@ describe("許可と上限", () => {
     expect(await first).toBe("accepted");
   });
 
-  test("未確認の ID を処理中も、同じ ID は busy", async () => {
+  test("記録に無いと分かった ID を受け付け直している間、同じ ID は busy", async () => {
     const e = setup();
     e.state.result = { kind: "unconfirmed", messageID: "m1" };
     await e.accept("s1");
@@ -197,5 +198,88 @@ describe("許可と上限", () => {
     e.state.result = new Error("失敗");
     for (let i = 0; i < 10; i++) await expect(e.accept(`s${i}`)).rejects.toThrow("失敗");
     expect(await e.accept("s10")).toBe("busy");
+  });
+});
+
+describe("処理中の ID の送り直し", () => {
+  test("記録に進んでいれば uncertain", async () => {
+    const e = setup();
+    const held = Promise.withResolvers<Received>();
+    let admitted = false;
+    const first = e.accept(
+      "s1",
+      one,
+      () => held.promise,
+      () => admitted,
+    );
+    expect(await e.accept("s1")).toBe("busy");
+    admitted = true;
+    e.state.allowed = false;
+    expect(await e.accept("s1")).toBe("uncertain");
+    held.resolve({ kind: "accepted" });
+    expect(await first).toBe("accepted");
+    expect(await e.accept("s1")).toBe("accepted");
+  });
+
+  test("未確認の ID を読み直している間は uncertain", async () => {
+    const e = setup();
+    e.state.result = { kind: "unconfirmed", messageID: "m1" };
+    await e.accept("s1");
+    const held = Promise.withResolvers<boolean>();
+    const again = e.accept("s1", one, undefined, undefined, () => held.promise);
+    expect(await e.accept("s1")).toBe("uncertain");
+    held.resolve(true);
+    expect(await again).toBe("uncertain");
+  });
+});
+
+describe("覚えている ID の送り直しは busy にしない", () => {
+  // s1 を result で覚えてから、1 分の上限まで使うか、別の送信を処理中にする
+  async function remembered(result: Received, blocked: "ほかの送信の処理中" | "1 分の上限") {
+    const e = setup();
+    e.state.result = result;
+    await e.accept("s1");
+    e.state.result = { kind: "accepted" };
+    const held = Promise.withResolvers<Received>();
+    if (blocked === "ほかの送信の処理中") void e.accept("other", one, () => held.promise);
+    else for (let i = 0; i < 9; i++) await e.accept(`t${i}`);
+    // どちらでも、新しい ID は busy
+    expect(await e.accept("new")).toBe("busy");
+    return { ...e, release: () => held.resolve({ kind: "accepted" }) };
+  }
+
+  test.each([
+    ["accepted", "ほかの送信の処理中", "accepted"],
+    ["accepted", "1 分の上限", "accepted"],
+    ["recorded", "ほかの送信の処理中", "uncertain"],
+    ["recorded", "1 分の上限", "uncertain"],
+  ] as const)("%s で覚えた ID は、%sでも同じ答え", async (kind, blocked, want) => {
+    const e = await remembered({ kind }, blocked);
+    expect(await e.accept("s1")).toBe(want);
+    e.release();
+  });
+
+  test("未確認の ID は、ほかの送信の処理中は読み直さず uncertain で、空いてから読み直す", async () => {
+    const e = await remembered({ kind: "unconfirmed", messageID: "m1" }, "ほかの送信の処理中");
+    e.state.allowed = false;
+    expect(await e.accept("s1")).toBe("uncertain");
+    expect(e.found.asked).toEqual([]);
+    e.state.allowed = true;
+    e.release();
+    await settle();
+    const runs = e.state.runs;
+    expect(await e.accept("s1")).toBe("accepted");
+    expect(e.found.asked).toEqual(["m1"]);
+    expect(e.state.runs).toBe(runs + 1);
+  });
+
+  test.each([
+    ["記録にあれば uncertain", true, "uncertain"],
+    ["記録に無ければ busy", false, "busy"],
+  ] as const)("1 分の上限で未確認の ID を読み直し、%s", async (_, found, want) => {
+    const e = await remembered({ kind: "unconfirmed", messageID: "m1" }, "1 分の上限");
+    e.found.value = found;
+    expect(await e.accept("s1")).toBe(want);
+    expect(e.found.asked).toEqual(["m1"]);
   });
 });

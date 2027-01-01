@@ -27,7 +27,8 @@ type Remembered =
 
 type Peer = {
   readonly ids: Map<string, Remembered>; // 覚えた順
-  processing: string | undefined; // 処理中の送信の ID
+  // 処理中の送信。admitted は、記録に進んだか
+  processing: { readonly sendId: string; readonly admitted: () => boolean } | undefined;
   starts: number[]; // 処理を始めた時刻
 };
 
@@ -44,20 +45,25 @@ export class Inbox {
 
   // 終わった ID には、許可を見ずに同じ結果を返す(前に届いた文に「許可が無い」と答えると、届いていないことになる)。
   // run が投げた ID は覚えないので、送り直せる。
+  // busy は、その ID の文が届いていないと言い切れるときだけ返す。admitted は、この送信が記録に進んだかを返す。
   async accept(
     fingerprint: remote.Fingerprint,
     sendId: string,
     run: () => Promise<Received>,
     hasMessage: (messageID: string) => Promise<boolean>,
+    admitted: () => boolean,
   ): Promise<"accepted" | "busy" | "uncertain"> {
     const known = this.peers.get(fingerprint)?.ids.get(sendId);
     if (known !== undefined && known.kind !== "unconfirmed") return known.kind;
-    // 処理中の ID は届くかもしれないので、許可を見る前に busy を返す(denied は届いていないという意味になる)
-    if (this.peers.get(fingerprint)?.processing === sendId) return "busy";
+    // 処理中の ID は届くかもしれないので、許可を見る前に返す(denied は届いていないという意味になる)。
+    // 記録に進んだものと、読み直し中の未確認のものは、記録に残っているかもしれない
+    const processing = this.peers.get(fingerprint)?.processing;
+    if (processing?.sendId === sendId) return known !== undefined || processing.admitted() ? "uncertain" : "busy";
     if (known === undefined) this.allow(fingerprint);
     const peer = this.peerOf(fingerprint);
-    if (peer.processing !== undefined) return "busy";
-    peer.processing = sendId;
+    // 未確認の ID は、ほかの送信が終わるまで読み直さない
+    if (peer.processing !== undefined) return known === undefined ? "busy" : "uncertain";
+    peer.processing = { sendId, admitted };
     try {
       if (known !== undefined) {
         const found = await hasMessage(known.messageID).catch(() => undefined);

@@ -562,8 +562,8 @@ describe("返事は 20 秒で打ち切る", () => {
     expect(g.state.waiting).toBe(1);
     await clock.advance(20_000);
     expect(sending.answer()).toBe("uncertain");
-    // 処理中の同じ ID
-    expect(await e.send()).toBe("busy");
+    // 記録に進んだ ID を、処理中に送り直す
+    expect(await e.send()).toBe("uncertain");
 
     e.env.tl.append = append;
     const fail = new Error(`書けません ${text}`);
@@ -610,6 +610,7 @@ describe("返事は 20 秒で打ち切る", () => {
       expect(g.state.waiting).toBe(1);
       await clock.advance(20_000);
       expect(sending.answer()).toBe("uncertain");
+      expect(await e.send("s1")).toBe("uncertain");
 
       p.sendUser = sendUser;
       g.open(
@@ -646,6 +647,8 @@ describe("返事は 20 秒で打ち切る", () => {
     const sending = await e.post();
     await clock.advance(20_000);
     expect(sending.answer()).toBe("uncertain");
+    // 読み直しが終わらないうちに送り直す
+    expect(await e.send()).toBe("uncertain");
 
     e.env.tl.list = list;
     g.open();
@@ -753,6 +756,55 @@ describe("返事は 20 秒で打ち切る", () => {
     expect(logs.flatMap((l) => l.mock.calls)).toContainEqual([expect.any(String), { err: "TypeError" }]);
     e.env.cli.failStart(undefined);
     expect(await e.send()).toBe("accepted");
+  });
+
+  test("切れたと分からないまま接続が置き換わったら、前の接続の文は記録せず、同じ ID の busy のあとも届かない", async () => {
+    const e = await setup();
+    const release = e.env.cli.holdStart();
+    await e.post();
+    // 相手の側だけが切れて、つなぎ直す
+    const old = e.link();
+    old.dialed.other = undefined;
+    old.dialed.close();
+    await clock.advance(5_000);
+    expect(e.link()).not.toBe(old);
+    expect(old.accepted.isClosed).toBe(true);
+    const again = await e.post();
+    await clock.advance(500);
+    expect(again.answer()).toBe("busy");
+
+    release();
+    await settle();
+    expect(await e.messages()).toEqual([]);
+    expect(await e.send()).toBe("accepted");
+    expect(await e.messages()).toHaveLength(1);
+  });
+
+  test("前の頼みに待たされた分だけ、打ち切りまでの残りは短い", async () => {
+    const e = await setup();
+    const append = e.env.tl.append.bind(e.env.tl);
+    const g = gated(append);
+    let messages = 0;
+    // 宛先の 2 通目の記録の保存だけを止める(リードへの写しは数えない)
+    const mine = (id: agent.ID) => id.toString() === e.env.id.toString();
+    e.env.tl.append = (id, ev) =>
+      mine(id) && ev.kind === "message" && ++messages === 2 ? g.held(id, ev) : append(id, ev);
+    const release = e.env.cli.holdStart();
+    await e.post("s1");
+    const second = await e.post("s2");
+    await clock.advance(15_000);
+    release();
+    await settle();
+    // 次に答えるまでの間隔をあけたあとで、2 通目を始める
+    await clock.advance(500);
+    expect(g.state.waiting).toBe(1);
+
+    await clock.advance(4_499);
+    expect(second.answer()).toBeUndefined();
+    await clock.advance(1);
+    expect(second.answer()).toBe("uncertain");
+    g.open();
+    await settle();
   });
 
   test("処理が先に終われば、打ち切りの時計は残らない", async () => {

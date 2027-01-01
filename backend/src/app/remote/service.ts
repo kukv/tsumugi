@@ -551,6 +551,7 @@ export class Service implements RemoteSwitch {
               if (id === undefined) throw new Refused("not_found");
               return this.d.catalog.hasMessage(id, messageID);
             }),
+          () => claim.admitted,
         );
       } catch (e) {
         if (e instanceof Refused) throw e;

@@ -7,6 +7,11 @@ export class Claim {
     return this.state === "expired";
   }
 
+  // 記録に進んだか
+  get admitted(): boolean {
+    return this.state === "admitted";
+  }
+
   // admit は記録してよいことを取る。打ち切りが先なら false。
   admit(): boolean {
     if (this.expired) return false;
