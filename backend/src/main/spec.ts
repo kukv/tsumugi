@@ -58,7 +58,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
-      choice: t.choice,
+      choice: a.choice,
       resume: undefined,
       resumeAt: "",
       configRoot: undefined,
@@ -78,7 +78,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
   return {
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
-    choice: t.choice,
+    choice: a.choice,
     resume: undefined,
     resumeAt: "",
     configRoot,

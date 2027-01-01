@@ -543,7 +543,11 @@ describe("TestCommandsFromOwnProcess", () => {
     e.cli.last().emitCommands(commands("compact", "doctor"));
 
     await waitCommands(e, commands("compact"));
-    await waitFor(e, "saved", () => JSON.stringify(e.cmds.saved()) === JSON.stringify(commands("compact", "doctor")));
+    await waitFor(
+      e,
+      "saved",
+      () => JSON.stringify(e.cmds.saved("claude")) === JSON.stringify(commands("compact", "doctor")),
+    );
   });
 });
 
@@ -551,7 +555,7 @@ describe("TestCommandsFromOwnProcess", () => {
 describe("TestCommandsFallBackToLast", () => {
   test("CommandsFallBackToLast", async () => {
     const e = newEnv("");
-    await e.cmds.saveLast(commands("review-skill"));
+    await e.cmds.saveLast("claude", commands("review-skill"));
     // 最後の一覧を返すはず
     expect(await e.m.commands(e.id)).toEqual(commands("review-skill"));
   });
@@ -566,7 +570,7 @@ describe("TestCommandsKeepAfterStop", () => {
     await waitCommands(e, commands("compact"));
 
     await e.m.stop(e.id);
-    await e.cmds.saveLast(commands("other"));
+    await e.cmds.saveLast("claude", commands("other"));
     // 自分の一覧を返すはず
     expect(await e.m.commands(e.id)).toEqual(commands("compact"));
   });
@@ -595,7 +599,7 @@ describe("TestCommandsEmptyWhenStoreBroken", () => {
 describe("TestCommandsWatcherEndsWithoutList", () => {
   test("CommandsWatcherEndsWithoutList", async () => {
     const e = newEnv("");
-    await e.cmds.saveLast(commands("review-skill"));
+    await e.cmds.saveLast("claude", commands("review-skill"));
     await send(e, "hello");
     e.cli.last().close();
     await waitStatus(e, "stopped");

@@ -98,7 +98,7 @@ export const 添付あり: Story = {
 };
 
 export const モデルとエフォートを選んだとき: Story = {
-  args: { agent: working, initial: "続けて", task: { ...sampleTask, model: "opus", effort: "high" } },
+  args: { agent: { ...working, choice: { ai: "claude", model: "opus", effort: "high" } }, initial: "続けて" },
   decorators: [withApi()],
 };
 
@@ -109,6 +109,6 @@ export const 既定の中身が分かるとき: Story = {
 
 // 対応する段階が無いモデルでは、エフォートを出さない
 export const エフォートの無いモデル: Story = {
-  args: { task: { ...sampleTask, model: "haiku" } },
+  args: { agent: { ...sampleAgent, status: "idle", choice: { ai: "claude", model: "haiku", effort: "" } } },
   decorators: [withApi()],
 };

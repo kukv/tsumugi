@@ -34,13 +34,13 @@ import type {
   AttachmentView,
   BlockerView,
   ChangesView,
+  ChoiceView,
   CommandView,
   ContextUsageView,
   CreateTaskInput,
   ItemView,
   LocationsInput,
   LocationView,
-  ModelChoiceInput,
   ModelView,
   PlanUsageView,
   PolicySavedView,
@@ -264,9 +264,9 @@ export class Service {
     return contextUsageView(await this.d.sessions.contextUsage(id));
   }
 
-  // models は選べるモデルを返す。先頭は「既定」(id が空)。一度も一覧を取れていなければ「既定」だけ。
-  async models(): Promise<ModelView[]> {
-    return modelViews(await this.d.sessions.models());
+  // models は ai の、選べるモデルを返す。先頭は「既定」(id が空)。一度も一覧を取れていなければ「既定」だけ。
+  async models(ai: string): Promise<ModelView[]> {
+    return modelViews(await this.d.sessions.models(model.parseAI(ai)));
   }
 
   // appliedModel は、エージェント(かリード)がいまの選択で実際に使うモデルとエフォートを返す。分からなければ空。
@@ -275,12 +275,15 @@ export class Service {
     return got !== undefined ? { model: got.name, effort: got.effort } : { model: "", effort: "" };
   }
 
-  // setModel はタスクのモデルとエフォートを変える(空は既定)。モデルが対応しないエフォートは既定に戻る。
-  // リードとエージェントには、それぞれが次にメッセージを受け取ったときから効く。保存のあと taskChanged を送る。
-  async setModel(taskId: string, choice: ModelChoiceInput): Promise<void> {
-    const id = task.parseID(taskId);
-    const c = new model.Choice({ model: model.parseID(choice.model), effort: model.parseEffort(choice.effort) });
-    await this.d.tasks.chooseModel(id, c);
+  // setModel は、エージェント(かリード)だけの AI とモデルとエフォートを変える(モデルとエフォートの空は既定)。
+  // モデルが対応しないエフォートは既定に戻る。その会話が次にメッセージを受け取ったときから効く。
+  async setModel(agentId: string, choice: ChoiceView): Promise<void> {
+    await this.d.tasks.chooseModel(agent.parseID(agentId), parseChoice(choice));
+  }
+
+  // setSpawnModel は、タスクのこれから作るエージェント用の選択を変える。今いるエージェントには効かない。
+  async setSpawnModel(taskId: string, choice: ChoiceView): Promise<void> {
+    await this.d.tasks.chooseSpawnModel(task.parseID(taskId), parseChoice(choice));
   }
 
   // addAttachment は送る前の添付のコピーを置く。data は base64。名前は使える形に整えるので、返した名前が元と違うことがある。
@@ -531,6 +534,14 @@ export function createInput(input: CreateTaskInput): CreateInput {
   const name = task.newName(input.name);
   const repos = repoChoices(input.repos);
   return { workspace: ws, name, repos };
+}
+
+function parseChoice(c: ChoiceView): model.Choice {
+  return new model.Choice({
+    ai: model.parseAI(c.ai),
+    model: model.parseID(c.model),
+    effort: model.parseEffort(c.effort),
+  });
 }
 
 // repoChoices は画面で選んだリポを値オブジェクトにする。base が空なら undefined(デフォルトブランチを使う)にする。

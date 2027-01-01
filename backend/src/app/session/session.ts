@@ -148,13 +148,13 @@ export class Session {
     });
   }
 
-  // appliedModel は、いまのタスクの選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
+  // appliedModel は、いまの自分の選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
   // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じてエージェントが消えたときは undefined。
   async appliedModel(signal?: AbortSignal): Promise<model.Applied | undefined> {
     const { id } = this.journal;
-    let t: task.Task;
+    let a: agent.Member;
     try {
-      ({ t } = await this.journal.find(signal));
+      ({ a } = await this.journal.find(signal));
     } catch (err) {
       if (err instanceof NotFoundError) return undefined;
       throw err;
@@ -162,7 +162,7 @@ export class Session {
     const p = await this.runner.running();
     if (p !== undefined) await this.runner.watchApplied(p);
     try {
-      return model.appliedOf(await this.deps.applied.list(signal), id, t.choice);
+      return model.appliedOf(await this.deps.applied.list(signal), id, a.choice);
     } catch (err) {
       console.warn("実際のモデルとエフォートの記録を読めません", { agent: id.toString(), err: errorText(err) });
       return undefined;
@@ -170,12 +170,14 @@ export class Session {
   }
 
   // commands は入力欄の「/」の候補にするコマンドの一覧を返す。自分のプロセスから届いた一覧があればそれを、
-  // 無ければ最後に取れた一覧を、使えるものだけにして返す。最後の一覧を読めないときはログに残して空として扱う。
+  // 無ければ自分の AI の最後に取れた一覧を、使えるものだけにして返す。最後の一覧を読めないときと、
+  // タスクを閉じてエージェントが消えたときはログに残して空として扱う。
   async commands(signal?: AbortSignal): Promise<readonly command.Command[]> {
     const own = this.runner.ownCommands();
     let last: readonly command.Command[] = [];
     try {
-      last = await this.deps.commands.last(signal);
+      const { a } = await this.journal.find(signal);
+      last = await this.deps.commands.last(a.choice.ai, signal);
     } catch (err) {
       console.warn("最後のコマンドの一覧を読めません", { agent: this.journal.id.toString(), err: errorText(err) });
     }

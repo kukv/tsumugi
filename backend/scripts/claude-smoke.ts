@@ -59,7 +59,7 @@ const stepTimeout = 3 * 60_000;
 const atStepTimeout = 6 * 60_000;
 // 止めるときに claude が自分で終わるのを待つ上限。
 const stopTimeout = 5000;
-const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
+const choice = new model.Choice({ ai: "claude", model: model.newID("haiku"), effort: "" });
 // まとめと失敗の文に手元のパスを出さない。scrubRoot は main が作る一時ディレクトリ
 let scrubRoot = "";
 const scrub = (text: string) => (scrubRoot === "" ? text : text.replaceAll(scrubRoot, "<tmp>"));

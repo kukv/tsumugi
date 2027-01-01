@@ -476,8 +476,8 @@ async function refreshCatalog(
   // 取れなかった理由はアダプターがログに残す
   if (got === undefined) return;
   try {
-    await commands.saveLast(got.commands);
-    await models.saveLast(got.models);
+    await commands.saveLast("claude", got.commands);
+    await models.saveLast("claude", got.models);
   } catch (e) {
     console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
   }

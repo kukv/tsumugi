@@ -43,9 +43,9 @@ export interface Outbox {
 
 // CommandStore は最後に取れたコマンドの一覧の保存先。実装は infra/filestore に置く。
 export interface CommandStore {
-  // last は最後に保存した一覧を返す。まだ保存していなければ空。
-  last(signal?: AbortSignal): Promise<command.Command[]>;
-  saveLast(cmds: readonly command.Command[], signal?: AbortSignal): Promise<void>;
+  // last は ai の、最後に保存した一覧を返す。まだ保存していなければ空。
+  last(ai: model.AI, signal?: AbortSignal): Promise<command.Command[]>;
+  saveLast(ai: model.AI, cmds: readonly command.Command[], signal?: AbortSignal): Promise<void>;
 }
 
 // AttachmentStore は添付のコピーの置き場所。実装は infra/attachments に置く。
@@ -56,9 +56,9 @@ export interface AttachmentStore {
 
 // ModelStore は最後に取れたモデルの一覧の保存先。実装は infra/filestore に置く。
 export interface ModelStore {
-  // last は最後に保存した一覧を返す。まだ保存していなければ空。
-  last(signal?: AbortSignal): Promise<model.Model[]>;
-  saveLast(models: readonly model.Model[], signal?: AbortSignal): Promise<void>;
+  // last は ai の、最後に保存した一覧を返す。まだ保存していなければ空。
+  last(ai: model.AI, signal?: AbortSignal): Promise<model.Model[]>;
+  saveLast(ai: model.AI, models: readonly model.Model[], signal?: AbortSignal): Promise<void>;
 }
 
 // AppliedStore は、実際に使われたモデルとエフォートの記録の保存先。実装は infra/filestore に置く。

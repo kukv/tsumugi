@@ -9,13 +9,14 @@ import { code, replaceFile, wrap } from "./files";
 import * as schema from "./schema";
 import type { Store } from "./store";
 
-// applied.json の配列の 1 件。model と effort は選んだもの(空は既定)、name と appliedEffort は実際のもの。
+// applied.json の配列の 1 件。model と effort は選んだもの(空は既定)、name と appliedEffort は実際のもの。ai は無ければ claude。
 const appliedRow = schema.row({
   agent: schema.text,
   model: schema.text,
   effort: schema.text,
   name: schema.text,
   appliedEffort: schema.text,
+  ai: schema.optionalText,
 });
 type AppliedRow = z.infer<typeof appliedRow>;
 
@@ -24,7 +25,11 @@ const appliedRows = schema.list(appliedRow);
 function toRecord(r: AppliedRow): model.AppliedRecord {
   return {
     agent: agent.parseID(r.agent),
-    choice: new model.Choice({ model: model.parseID(r.model), effort: model.parseEffort(r.effort) }),
+    choice: new model.Choice({
+      ai: model.parseAI(r.ai ?? "claude"),
+      model: model.parseID(r.model),
+      effort: model.parseEffort(r.effort),
+    }),
     applied: { name: r.name, effort: model.parseEffort(r.appliedEffort) },
   };
 }
@@ -36,6 +41,7 @@ function toRow(r: model.AppliedRecord): AppliedRow {
     effort: r.choice.effort,
     name: r.applied.name,
     appliedEffort: r.applied.effort,
+    ai: r.choice.ai === "claude" ? undefined : r.choice.ai,
   };
 }
 
