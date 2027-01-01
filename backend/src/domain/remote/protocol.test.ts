@@ -126,12 +126,29 @@ describe("タスクと会話のやり取りの 1 通", () => {
   });
 
   test("知らない reason は failed にする", () => {
-    for (const reason of ["unsupported", "busy", "failed"]) {
+    for (const reason of ["unsupported", "busy", "failed", "not_found"]) {
       expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason });
     }
-    for (const reason of ["later", "not_found"]) {
-      expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason: "failed" });
+    expect(parse({ type: "refused", id: 1, reason: "later" })).toMatchObject({ reason: "failed" });
+  });
+
+  test("頼みと変わったは、エージェントを持てる", () => {
+    const longest = "a".repeat(128);
+    expect(parse({ type: "request", id: 1, operation: "timeline", agent: longest })).toMatchObject({ agent: longest });
+    expect(parse({ type: "changed", operation: "timeline", agent: "a1" })).toMatchObject({ agent: "a1" });
+    for (const agent of [1, null, "", `${longest}a`, "😀".repeat(65)]) {
+      expect(() => parse({ type: "request", id: 1, operation: "timeline", agent })).toThrow(ValidationError);
+      expect(() => parse({ type: "changed", operation: "timeline", agent })).toThrow(ValidationError);
     }
+  });
+
+  // 前の版の相手には、今までと同じ行を送る
+  test("エージェントの無い頼みと変わったは、送る JSON に agent が出ない", () => {
+    const request: remote.Message = { type: "request", id: 1, operation: "tasks", agent: undefined };
+    const changed: remote.Message = { type: "changed", operation: "tasks", agent: undefined };
+    expect(JSON.stringify(request)).toBe('{"type":"request","id":1,"operation":"tasks"}');
+    expect(JSON.stringify(changed)).toBe('{"type":"changed","operation":"tasks"}');
+    expect(parse(request)).toMatchObject({ agent: undefined });
   });
 
   test("形の違う行を断り、文にも cause にも中身を入れない", () => {
@@ -169,6 +186,8 @@ describe("hello の operations", () => {
 
   test("知っている値だけを、重ねずに残す", () => {
     expect(operations(["tasks", "later", 1, null, "tasks"])).toMatchObject({ operations: ["tasks"] });
+    // この版が相手に許していない操作も、相手が出すなら残す
+    expect(operations(["timeline", "tasks"])).toMatchObject({ operations: ["tasks", "timeline"] });
     expect(operations(["later"])).toMatchObject({ operations: [] });
   });
 
@@ -184,7 +203,7 @@ describe("hello の operations", () => {
       type: "hello",
       protocols: remote.protocols,
       name: "あ".repeat(255),
-      operations: remote.operations,
+      operations: ["tasks", "timeline"] satisfies remote.Operation[],
     });
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(1024);
   });

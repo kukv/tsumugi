@@ -2,11 +2,14 @@
 // 1 通は JSON 1 行。届いた中身は、エラーの文と cause に入れない。
 import { ValidationError } from "../errors";
 
-// 相手に頼めること。
-export const operations = ["tasks"] as const;
-export type Operation = (typeof operations)[number];
+// この版の知っている、相手への頼み。
+const knownOperations = ["tasks", "timeline"] as const;
+export type Operation = (typeof knownOperations)[number];
 
-const refusedReasons = ["unsupported", "busy", "failed"] as const;
+// この版が相手に許し、こちらからも頼む操作。会話を渡し始めるのは、この 1 行に "timeline" を足すとき。
+export const operations: readonly Operation[] = ["tasks"];
+
+const refusedReasons = ["unsupported", "busy", "failed", "not_found"] as const;
 export type RefusedReason = (typeof refusedReasons)[number];
 
 export type Message =
@@ -21,14 +24,16 @@ export type Message =
   | { readonly type: "ping" }
   // 送った PC が、受けた PC を取り消した
   | { readonly type: "revoked" }
-  // operation は知らない値も通す。答える側が unsupported で断るため
-  | { readonly type: "request"; readonly id: number; readonly operation: string }
+  // operation は知らない値も通す。答える側が unsupported で断るため。agent は会話を頼むエージェントの ID
+  | { readonly type: "request"; readonly id: number; readonly operation: string; readonly agent?: string | undefined }
   // body は返事の JSON を split したもの。last が最後の 1 通
   | { readonly type: "response"; readonly id: number; readonly body: string; readonly last: boolean }
   | { readonly type: "refused"; readonly id: number; readonly reason: RefusedReason }
-  | { readonly type: "changed"; readonly operation: string };
+  | { readonly type: "changed"; readonly operation: string; readonly agent?: string | undefined };
 
 const maxNameLength = 64;
+// 届いたエージェントの ID の長さの上限(UTF-16)。
+const maxAgentLength = 128;
 const unnamed = "名前の分からない PC";
 
 function malformed(): ValidationError {
@@ -69,12 +74,18 @@ function isID(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 }
 
+function agentID(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "string" || v === "" || v.length > maxAgentLength) throw malformed();
+  return v;
+}
+
 // 新しい版が足した種類と項目で切れないように、知らない type は "unknown"、知らない項目は落とす。
 export function parseMessage(line: string): Message | "unknown" {
   const value = decode(line);
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw malformed();
   const fields = value as Record<string, unknown>;
-  const { type, version, secret, protocols, name, id, operation, body, last, reason } = fields;
+  const { type, version, secret, protocols, name, id, operation, body, last, reason, agent } = fields;
   if (typeof type !== "string") throw malformed();
   switch (type) {
     case "pair":
@@ -93,11 +104,11 @@ export function parseMessage(line: string): Message | "unknown" {
         type,
         protocols,
         name: cleanName(name),
-        operations: operations.filter((o) => Array.isArray(theirs) && theirs.includes(o)),
+        operations: knownOperations.filter((o) => Array.isArray(theirs) && theirs.includes(o)),
       };
     case "request":
       if (!isID(id) || typeof operation !== "string") throw malformed();
-      return { type, id, operation };
+      return { type, id, operation, agent: agentID(agent) };
     case "response":
       if (!isID(id) || typeof body !== "string" || typeof last !== "boolean") throw malformed();
       return { type, id, body, last };
@@ -106,7 +117,7 @@ export function parseMessage(line: string): Message | "unknown" {
       return { type, id, reason: refusedReasons.find((r) => r === reason) ?? "failed" };
     case "changed":
       if (typeof operation !== "string") throw malformed();
-      return { type, operation };
+      return { type, operation, agent: agentID(agent) };
     default:
       return "unknown";
   }
