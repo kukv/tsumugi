@@ -108,7 +108,8 @@ describe("start", () => {
       ac.abort();
       return {};
     });
-    expect(await failure(adapter(codex).start(startOpts(), ac.signal))).toBe(ac.signal.reason);
+    const err: unknown = await failure(adapter(codex).start(startOpts(), ac.signal));
+    expect(err).toBe(ac.signal.reason);
     expect(codex.servers.every((s) => s.exitCode !== null)).toBe(true);
     expect(codex.guards.map((g) => g.closed)).toEqual([true]);
   });
