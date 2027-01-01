@@ -12,7 +12,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
 import * as handoffImpl from "./handoff";
-import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
+import type { Deleted, AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
 // Tasks はエージェント(リードを含む)からタスクを引く。
 export interface Tasks {
@@ -56,6 +56,8 @@ export interface Spawner {
   closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean>;
   // reopenAgent は閉じたエージェントを開き直す。起動はしない。開き直したら true、閉じていなければ何もせず false。
   reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean>;
+  // deleteAgents は閉じたエージェントを消し、失うものがあって消さなかったものを返す。discard なら変更ごと全部消す。
+  deleteAgents(ids: readonly agent.ID[], discard: boolean, signal?: AbortSignal): Promise<readonly task.Remains[]>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -95,6 +97,7 @@ export type Deps = {
 const emptyInstruction = "最初の指示が空です。エージェントに渡す指示を書いてください";
 const emptyText = "本文が空です。送る文を書いてください";
 const emptySpec = "spec が空です。spec の本文を書いてください";
+const discardAll = "変更ごと消すときは、エージェントの名前を 1 体ずつ渡してください";
 const specGuide = "ws_approve で通すか、ws_msg で理由を送って差し戻してください。";
 const rewrittenHead = "（前の発言を書き直しました）";
 const withdrawnNotice = "この前に届いた spec の承認の依頼は取り下げです。";
@@ -241,6 +244,23 @@ export class Service implements WsHandlers {
   // reopen はリード caller の依頼で、名前の閉じたエージェントを開き直す。開き直したら true、閉じていなければ false。
   async reopen(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
     return this.deps.spawner.reopenAgent(await this.managed(caller, name, signal), signal);
+  }
+
+  // delete はリード caller の依頼で、名前の閉じたエージェントを消す。name が undefined なら、閉じたものを全部消す。
+  // discard(変更ごと消す)は、確かめていないものまで消さないよう、名前を渡したときだけ受ける。
+  async delete(
+    caller: agent.ID,
+    name: agent.Name | undefined,
+    discard: boolean,
+    signal?: AbortSignal,
+  ): Promise<Deleted> {
+    if (discard && name === undefined) throw new ValidationError(discardAll);
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    task.requireLead(t, caller);
+    const targets = name === undefined ? task.closedAgents(t) : [task.closableNamed(t, name)];
+    const ids = targets.map((a) => a.id);
+    const kept = await this.deps.spawner.deleteAgents(ids, discard, signal);
+    return { deleted: targets.filter((a) => !kept.some((k) => k.agent.id.equals(a.id))), kept };
   }
 
   // managed はリード caller のタスクの、名前のエージェントの ID を返す。

@@ -144,6 +144,7 @@ describe("setRemote", () => {
       d: new EnsureDirs(),
       importer: e.deps.workspaces,
       models: { last: async () => [] },
+      sweepClosed: async () => {},
       checker: { check: async () => {} },
       stopper: e.deps.sessions,
     });
@@ -434,6 +435,7 @@ describe("TestServiceSettings", () => {
         d: new EnsureDirs(),
         importer: deps.workspaces,
         models: { last: async () => [] },
+        sweepClosed: async () => {},
         checker: { check: async () => {} },
         stopper: deps.sessions,
       }),
@@ -443,6 +445,7 @@ describe("TestServiceSettings", () => {
       workspaceRoot: "",
       ready: false,
       remote: false,
+      keepClosed: 5,
       codexUnavailable: "",
       ai: {
         claude: { enabled: true, model: "", effort: "" },

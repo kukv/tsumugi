@@ -155,6 +155,18 @@ describe("Service.list と stop", () => {
   });
 });
 
+test("stopWorktree はその worktree の起動だけを止めて忘れ、isRunning は動いているかを返す", async () => {
+  const e = newEnv();
+  await e.svc.launch(e.aurora, { command: dev, worktree: undefined }, e.ask);
+  const worktree = e.t.agent(e.aurora).worktree;
+  expect([e.svc.isRunning(worktree), e.svc.isRunning(e.t.dir)]).toEqual([true, false]);
+  await e.svc.stopWorktree(e.t.dir);
+  expect(e.svc.isRunning(worktree)).toBe(true);
+  await e.svc.stopWorktree(worktree);
+  expect(e.svc.isRunning(worktree)).toBe(false);
+  expect(await e.svc.list(e.lead)).toEqual([]);
+});
+
 describe("launchTools", () => {
   test("起動の結果に、番号と状態と出力を載せ、失敗して終わったら道具のエラーにする", async () => {
     const e = newEnv();

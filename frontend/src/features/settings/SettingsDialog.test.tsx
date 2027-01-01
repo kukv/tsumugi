@@ -362,6 +362,29 @@ test("保存したあとに開き直すと、新しい値が出る", async () =>
   expect(checkbox.checked).toBe(true);
 });
 
+test("クローズ済みのエージェントを残す数だけを保存できる。範囲の外なら保存できない", async () => {
+  const user = userEvent.setup();
+  const saveKeepClosed = vi.fn(async () => {});
+  const saveLocations = vi.fn(async () => {});
+  const onOpenChange = vi.fn();
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
+    api: fakeApi({ saveKeepClosed, saveLocations }),
+  });
+  const field = await screen.findByRole("spinbutton", { name: "クローズ済みのエージェントを残す数" });
+  expect(field).toHaveProperty("value", "5");
+  const save = screen.getByRole("button", { name: "保存" });
+
+  for (const bad of ["101", "1.5", ""]) {
+    fireEvent.change(field, { target: { value: bad } });
+    expect(save).toHaveProperty("disabled", true);
+  }
+  fireEvent.change(field, { target: { value: "0" } });
+  await user.click(save);
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(saveKeepClosed.mock.calls).toEqual([[0]]);
+  expect(saveLocations).not.toHaveBeenCalled();
+});
+
 describe("AI の設定", () => {
   const load = async () => {
     const dialog = await screen.findByRole("dialog", { name: "設定" });
@@ -385,7 +408,8 @@ describe("AI の設定", () => {
     expect([box("Codex を使う").checked, box("Codex を使う").disabled]).toEqual([false, true]);
     expect(within(dialog).getByText(windows)).toBeTruthy();
     expect(within(dialog).queryByRole("radiogroup", { name: "優先する AI" })).toBeNull();
-    expect(within(dialog).queryByRole("spinbutton")).toBeNull();
+    // 数の欄は、閾値が無く、クローズ済みを残す数だけ
+    expect(within(dialog).getAllByRole("spinbutton")).toHaveLength(1);
   });
 
   test("Codex を使えない OS でも、もうオンなら、オフに戻せる", async () => {

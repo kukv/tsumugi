@@ -18,6 +18,8 @@ export type Deps = {
   readonly models: ModelLister;
   readonly checker: AIChecker;
   readonly stopper: AIStopper;
+  // 閉じたエージェントのうち、残す数からはみ出したものを裏で消す。投げない。実装は task.Service。
+  readonly sweepClosed: () => Promise<void>;
 };
 
 // Service は設定のユースケース。
@@ -79,6 +81,15 @@ export class Service {
       await this.deps.r.save(new settings.Settings({ ...st, locations: l }), signal);
     });
     await this.deps.importer.importOnce(signal);
+  }
+
+  // 閉じたエージェントをタスクごとに残す数だけを変えて保存し、はみ出したものを裏で消す。
+  async saveKeepClosed(n: number, signal?: AbortSignal): Promise<void> {
+    await this.saving.run(async () => {
+      const st = await this.deps.r.load(signal);
+      await this.deps.r.save(new settings.Settings({ ...st, keepClosed: n }), signal);
+    });
+    void this.deps.sweepClosed();
   }
 
   // AI の設定だけを変えて保存し、オフにした AI の動いている会話を止める(止まることは画面が確かめる)。

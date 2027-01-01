@@ -168,6 +168,7 @@ export type AgentInit = {
   readonly session?: SessionID;
   readonly approval?: Approval;
   readonly closed?: boolean;
+  readonly closedAt?: Date | undefined;
   readonly choice?: model.Choice;
 };
 
@@ -187,6 +188,8 @@ export class Agent {
   readonly approval: Approval;
   // 作業が終わって閉じたか。worktree も記録も残したまま、動かさず、上限にも数えない。
   readonly closed: boolean;
+  // 閉じた時刻。閉じていないか、時刻を残さない前の版で閉じたなら undefined。
+  readonly closedAt: Date | undefined;
   // 選んだ AI、モデル、エフォート。このエージェントだけに効く。
   readonly choice: model.Choice;
 
@@ -204,6 +207,7 @@ export class Agent {
     this.sessionID = init.session;
     this.approval = init.approval ?? "approved";
     this.closed = init.closed ?? false;
+    this.closedAt = init.closedAt;
     this.choice = init.choice ?? model.defaultChoice;
   }
 
@@ -231,6 +235,7 @@ export class Agent {
       session: this.sessionID,
       approval: this.approval,
       closed: this.closed,
+      closedAt: this.closedAt,
       choice: this.choice,
       ...changes,
     });

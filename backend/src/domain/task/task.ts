@@ -15,6 +15,7 @@ import type { Title } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
 export { closableNamed, closeAgent, isAgentClosed, reopenAgent, requireReachable } from "./agentclose";
+export { closedAgents, isDisposable, overflowing, type Remains, removeAgent } from "./agentdelete";
 export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
 export {
   addCheckouts,
@@ -100,6 +101,7 @@ export type TaskInit = {
   readonly checkouts?: readonly Checkout[];
   readonly spawnChoice?: model.Choice;
   readonly archived?: boolean;
+  readonly retired?: readonly agent.Name[];
 };
 
 export class Task {
@@ -122,6 +124,8 @@ export class Task {
   readonly spawnChoice: model.Choice;
   // アーカイブしたか。worktree も記録も残したまま、一覧から外してエージェントを動かさない。
   readonly archived: boolean;
+  // 消したエージェントの名前。新しいエージェントに使わない。
+  readonly retired: readonly agent.Name[];
 
   constructor(init: TaskInit) {
     this.id = init.id;
@@ -136,6 +140,7 @@ export class Task {
     this.checkouts = init.checkouts ?? [];
     this.spawnChoice = init.spawnChoice ?? model.defaultChoice;
     this.archived = init.archived ?? false;
+    this.retired = init.retired ?? [];
   }
 
   // changes のフィールドを差し替えたコピーを返す。元の Task は変えない。
@@ -153,6 +158,7 @@ export class Task {
       checkouts: this.checkouts,
       spawnChoice: this.spawnChoice,
       archived: this.archived,
+      retired: this.retired,
       ...changes,
     });
   }

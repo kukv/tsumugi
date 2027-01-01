@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../../domain/erro
 import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as settings from "../../domain/settings/settings";
+import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
@@ -800,6 +801,37 @@ describe("エージェントを閉じる・開き直す", () => {
     const [a, b] = [at(tk.agents, 0), at(tk.agents, 1)];
     await expect(e.svc.close(a.id, b.name)).rejects.toBeInstanceOf(ConflictError);
     await expect(e.svc.reopen(a.id, b.name)).rejects.toBeInstanceOf(ConflictError);
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
+describe("delete", () => {
+  // aurora だけを閉じたタスク
+  function closedTask() {
+    const tk = teamTask();
+    const a = at(tk.agents, 0);
+    return { tk: task.closeAgent(tk, a.id, new Date(0)), a };
+  }
+
+  test("名前を省くと閉じたものだけを消し、消さなかったものを分けて返す", async () => {
+    const { tk, a } = closedTask();
+    const e = newEnv(tk);
+    const got = await e.svc.delete(leadOf(tk).id, undefined, false);
+    expect(got.deleted.map((x) => x.id)).toEqual([a.id]);
+    expect(e.log.calls()).toMatchObject([{ method: "DeleteAgent", agent: a.id, review: false }]);
+
+    const kept = [{ agent: at(tk.agents, 0), dirtiness: new task.Dirtiness({ uncommitted: ["a"] }), stray: 0 }];
+    e.spawner.kept = kept;
+    expect(await e.svc.delete(leadOf(tk).id, a.name, false)).toEqual({ deleted: [], kept });
+  });
+
+  test("名前の無い discard と、リードでない caller は断る", async () => {
+    const { tk, a } = closedTask();
+    const e = newEnv(tk);
+    await expect(e.svc.delete(leadOf(tk).id, undefined, true)).rejects.toThrow(
+      "入力が正しくありません: 変更ごと消すときは、エージェントの名前を 1 体ずつ渡してください",
+    );
+    await expect(e.svc.delete(at(tk.agents, 1).id, a.name, false)).rejects.toBeInstanceOf(ConflictError);
     expect(e.log.calls()).toEqual([]);
   });
 });

@@ -1,9 +1,10 @@
-// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve・ws_close・ws_reopen。
+// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve・ws_close・ws_reopen・ws_delete。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(返す文は tools.test.ts が確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { errorText } from "../../domain/errors";
+import { errorText, ValidationError } from "../../domain/errors";
+import type * as task from "../../domain/task/task";
 import type { Ask, ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -59,7 +60,16 @@ export interface WsHandlers {
   close(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
   // reopen はリード caller の依頼で閉じたエージェントを開き直す。開き直したら true、閉じていなければ false。
   reopen(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
+  // delete はリード caller の依頼で閉じたエージェントを消す。name が undefined なら、閉じたものを全部消す。
+  // discard は変更ごと消す(名前を渡したときだけ)。
+  delete(caller: agent.ID, name: agent.Name | undefined, discard: boolean, signal?: AbortSignal): Promise<Deleted>;
 }
+
+// Deleted は delete の結果。kept は、失うものがあって消さなかったもの。
+export type Deleted = {
+  readonly deleted: readonly agent.Agent[];
+  readonly kept: readonly task.Remains[];
+};
 
 // Approved は approve の結果。approved はこの呼び出しで承認したか(もう承認済みなら偽)。
 // notified はエージェントに承認の知らせを届けた(か、次の起動で届くよう溜めた)か。approved が偽なら偽。
@@ -96,6 +106,31 @@ export function addedText(a: Added): string {
   return `${head}worktree は ${c.worktree.toString()} にあります。`;
 }
 
+// deletedText は ws_delete の結果の文。消さなかったものは、1 体 1 行で理由を書く。
+function deletedText({ deleted, kept }: Deleted): string {
+  if (deleted.length === 0 && kept.length === 0) return "クローズ済みのエージェントはいません";
+  const label = (a: agent.Agent) =>
+    a.title === undefined ? a.name.toString() : `${a.name.toString()}（${a.title.toString()}）`;
+  const lines: string[] = [];
+  if (deleted.length > 0) lines.push(`削除しました: ${deleted.map(label).join("、")}`);
+  if (kept.length > 0) {
+    lines.push(
+      "次のエージェントは、変更が残っているので削除していません。残った変更を利用者に伝え、捨ててよいと答えたものだけ、名前と discard を渡して削除してください",
+      ...kept.map((r) => `${label(r.agent)}: ${remainsText(r)}`),
+    );
+  }
+  return lines.join("\n");
+}
+
+// remainsText は、discard で失うものを並べた文。
+function remainsText({ dirtiness }: task.Remains): string {
+  const parts: string[] = [];
+  if (dirtiness.uncommitted.length > 0) parts.push(`未コミットの変更（${dirtiness.uncommitted.join("、")}）`);
+  if (dirtiness.unpushed > 0) parts.push(`未 push のコミット ${dirtiness.unpushed} 件`);
+  if (dirtiness.submodules) parts.push("中の変更を確かめられないサブモジュール");
+  return parts.join("、");
+}
+
 export function ok(text: string): ToolResult {
   return { text, isError: false };
 }
@@ -118,7 +153,7 @@ export function guarded(
   };
 }
 
-// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add と ws_close と ws_reopen はリードだけに出す。
+// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add と ws_close と ws_reopen と ws_delete はリードだけに出す。
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
 // review(ワークスペースが spec の承認を求める)なら、エージェントに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
@@ -258,6 +293,32 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         const raw = args["name"] ?? "";
         const reopened = await h.reopen(caller, agent.newName(raw), signal);
         return ok(reopened ? `${raw} を開き直しました。ws_msg で指示を送ってください` : `${raw} は閉じていません`);
+      }),
+    });
+  }
+  if (role === "lead") {
+    tools.push({
+      name: "ws_delete",
+      description:
+        "閉じたエージェントを削除する。worktree と会話を消し、元に戻せない。利用者に片付けや削除を頼まれたときだけ使う(古いものはアプリが自動で消す)。push 済みのブランチと PR は残り、未 push のコミットはローカルのブランチに残る。未コミットの変更などがあるものは消さず、理由を返す",
+      input: {
+        name: {
+          description: "削除するエージェントの名前。省くと、閉じたエージェントを全部削除する",
+          optional: true,
+        },
+        discard: {
+          description:
+            "残った変更を見せたうえで、利用者が捨ててよいと答えたときだけ yes を渡す。変更もローカルのブランチも消す。name と一緒に渡す",
+          optional: true,
+        },
+      },
+      handle: guarded(async (args, signal) => {
+        // 空は「渡していない」
+        const raw = args["name"] ?? "";
+        const name = raw === "" ? undefined : agent.newName(raw);
+        const discard = args["discard"] ?? "";
+        if (discard !== "" && discard !== "yes") throw new ValidationError("discard には yes だけを渡せます");
+        return ok(deletedText(await h.delete(caller, name, discard === "yes", signal)));
       }),
     });
   }

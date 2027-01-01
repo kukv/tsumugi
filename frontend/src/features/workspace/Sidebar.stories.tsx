@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import type { AgentStatus } from "../../api/client";
 import {
+  cleanRemains,
   sampleActiveRemote,
   sampleLead,
   sampleTask,
@@ -35,6 +36,7 @@ const meta: Meta<typeof Sidebar> = {
     onRestore: () => {},
     onCloseAgent: () => {},
     onReopenAgent: () => {},
+    onDeleteAgents: () => {},
   },
   decorators: [
     (Story) => (
@@ -133,6 +135,17 @@ export const クローズ済みのエージェントあり: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "クローズ済み 1" }));
   },
+};
+
+// 自動では削除しない、変更の残るもの
+export const クローズ済みに変更が残っている: Story = {
+  ...クローズ済みのエージェントあり,
+  decorators: [
+    withApi({
+      checkDeleteAgents: async (ids) =>
+        ids.map((id) => ({ ...cleanRemains(id), uncommitted: ["main.tf"], disposable: false })),
+    }),
+  ],
 };
 
 export const アーカイブ済みあり: Story = {

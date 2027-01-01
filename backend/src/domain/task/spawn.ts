@@ -22,6 +22,7 @@ export type SpawnPlan = {
 // c のリポにエージェントを 1 体増やす計画を返す。
 // b は resolveBranch を通したブランチ名。c をまだ誰も使っておらず、リードも触っていなければ(touched が false)、
 // c の worktree とブランチ b を使う。リードの作業を消さないよう、触っていれば使われていなくても渡さない。
+// 消したエージェントの名前(t.retired)は使い回さないので、c の名前を消していても渡さない。
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、閉じていないエージェントが maxAgents 体いるときは ConflictError。
 export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
@@ -29,13 +30,13 @@ export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
   }
   requireRoom(t);
-  if (!inUse(t, c) && !touched) {
+  if (!inUse(t, c) && !touched && !isRetired(t, c.name)) {
     return { name: c.name, checkout: c, worktree: c.worktree, branch: b, newWorktree: false };
   }
   for (let i = 2; ; i++) {
     const name = agent.newName(`${c.name.toString()}-${i}`);
     // 名前は worktree のディレクトリ名も兼ねるので、チェックアウトの名前も避ける
-    if (memberNamed(t, name) || t.checkouts.some((o) => sameDir(o.name, name))) {
+    if (memberNamed(t, name) || isRetired(t, name) || t.checkouts.some((o) => sameDir(o.name, name))) {
       continue;
     }
     const br = b.suffixed(i);
@@ -67,6 +68,11 @@ export function requireRoom(t: Task): void {
   if (t.agents.filter((a) => !a.closed).length >= maxAgents) {
     throw new ConflictError(`エージェントは ${maxAgents} 体までです。終わったエージェントをクローズすると空きます`);
   }
+}
+
+// name が消したエージェントの名前か(大文字と小文字を区別しない)を返す。
+function isRetired(t: Task, name: agent.Name): boolean {
+  return t.retired.some((n) => sameDir(n, name));
 }
 
 // name がメンバーの名前とぶつかるか(大文字と小文字を区別しない)を返す。

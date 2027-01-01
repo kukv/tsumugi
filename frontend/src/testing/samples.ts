@@ -1,4 +1,5 @@
 import type {
+  AgentRemainsView,
   AgentView,
   BlockerView,
   ChangesView,
@@ -37,6 +38,15 @@ export const sampleAgent: AgentView = {
   started: true,
   choice: defaultChoice,
 };
+
+// 変更の残っていない、クローズ済みのエージェント
+export const cleanRemains = (agentId: string): AgentRemainsView => ({
+  agentId,
+  uncommitted: [],
+  unpushed: 0,
+  submodules: false,
+  disposable: true,
+});
 
 // エージェントの行。リードの worktree の行は sampleLeadOutcome
 const outcomeOf = (a: AgentView): OutcomeView => ({
@@ -846,6 +856,7 @@ export const sampleSettings: SettingsView = {
     preferred: "claude",
     threshold: 80,
   },
+  keepClosed: 5,
   remote: false,
   codexUnavailable: "",
 };

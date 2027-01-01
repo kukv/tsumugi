@@ -142,9 +142,9 @@ async function requireClosable(d: Deps, t: task.Task, signal?: AbortSignal): Pro
   t.requireClosable(await dirtiness(d, t, signal));
 }
 
-// removeWorktree は worktree を消す。止めたあとの requireClosable を通ったか、変更を捨てると決めたあとなので、サブモジュールがあっても消せるよう force で消す。
+// removeWorktree は worktree を消す。失うものが無いと確かめたか、変更を捨てると決めたあとなので、サブモジュールがあっても消せるよう force で消す。
 // ディレクトリがすでに無ければ、残った登録を prune で消す(登録が残るとブランチを消せないため)。
-async function removeWorktree(d: Deps, w: task.Worktree, signal?: AbortSignal): Promise<void> {
+export async function removeWorktree(d: Deps, w: task.Worktree, signal?: AbortSignal): Promise<void> {
   if (!(await d.dirs.exists(w.dir, signal))) {
     await d.git.pruneWorktrees(w.repoDir, signal);
     return;

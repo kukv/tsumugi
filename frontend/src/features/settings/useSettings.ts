@@ -45,6 +45,16 @@ export function useSaveAISettings() {
   });
 }
 
+// クローズ済みのエージェントを残す数を保存する。はみ出したものは裏で消え、消えるたびにイベントでツリーを取り直す
+export function useSaveKeepClosed() {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (count: number) => api.saveKeepClosed(count),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+  });
+}
+
 // 失敗しても切り替わっていることがある(オフは止めてから保存する)ので、そのときも取り直す
 export function useSetRemote() {
   const { api } = useApp();

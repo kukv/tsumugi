@@ -129,10 +129,11 @@ const sonnet = new model.Model({ id: model.newID("sonnet"), name: "Sonnet", effo
 function ai(
   stopped: model.AI[] = [],
   check: (ai: model.AI) => Promise<void> = async () => {},
-): Pick<Deps, "models" | "checker" | "stopper"> {
+): Pick<Deps, "models" | "checker" | "stopper" | "sweepClosed"> {
   return {
     checker: { check },
     models: { last: async () => [sonnet] },
+    sweepClosed: async () => {},
     stopper: {
       stopAI: async (x) => {
         stopped.push(x);
@@ -374,5 +375,27 @@ describe("saveAI", () => {
     await service.saveAI(def);
     expect(stopped).toEqual(["openai"]);
     expect(r.saved.ai).toEqual(def);
+  });
+});
+
+describe("saveKeepClosed", () => {
+  test("ほかの設定を変えずに保存してから、はみ出したものを消す", async () => {
+    const r = new FakeRepository();
+    await r.save(new settings.Settings({ locations: locations() }));
+    const seen: number[] = [];
+    const s = new Service({
+      r,
+      remote: new FakeRemote(),
+      remoteSwitch: new FakeSwitch(),
+      d: new FakeDirs(r),
+      importer: new FakeImporter(r),
+      ...ai(),
+      sweepClosed: async () => {
+        seen.push(r.saved.keepClosed);
+      },
+    });
+    await s.saveKeepClosed(2);
+    expect(r.saved).toEqual(new settings.Settings({ locations: locations(), keepClosed: 2 }));
+    expect(seen).toEqual([2]);
   });
 });

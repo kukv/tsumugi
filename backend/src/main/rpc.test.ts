@@ -34,6 +34,7 @@ const taskInput = {
 };
 const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
+const agentIds = ["agent"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
 const aiInput = {
   claude: { enabled: true, model: "", effort: "" },
@@ -81,6 +82,8 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   restoreTask: { params: { taskId: "task" }, args: ["task"] },
   closeAgent: { params: { agentId: "agent" }, args: ["agent"] },
   reopenAgent: { params: { agentId: "agent" }, args: ["agent"] },
+  checkDeleteAgents: { params: { agentIds }, args: [agentIds] },
+  deleteAgents: { params: { agentIds, discard: true }, args: [agentIds, true] },
   setViewing: { params: { agentId: "agent" }, args: ["agent"] },
   closeWorkspace: { params: { name: "name", removeDir: true }, args: ["name", true] },
   openPolicy: { params: { name: "name" }, args: ["name"] },
@@ -92,6 +95,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   settings: { params: undefined, args: [] },
   saveLocations: { params: { input: locations }, args: [locations] },
   saveAISettings: { params: { input: aiInput }, args: [aiInput] },
+  saveKeepClosed: { params: { count: 3 }, args: [3] },
   setRemote: { params: { on: true }, args: [true] },
   remoteStatus: { params: undefined, args: [] },
   issueRemoteCode: { params: undefined, args: [] },
