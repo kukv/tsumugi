@@ -148,7 +148,7 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       const input = pre("Edit", { file_path: wt.toString() + "/a.txt" }, wt.toString());
       expect(
         await call(
-          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secret: noSecret },
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secrets: [noSecret] },
           input,
         ),
       ).toEqual(
@@ -160,7 +160,7 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       // ブランチを切ったあとは何も書かない
       expect(
         await call(
-          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secret: noSecret },
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secrets: [noSecret] },
           input,
         ),
       ).toEqual({});
