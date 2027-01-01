@@ -1160,6 +1160,33 @@ test("やめるのを送っている間は、許可していない表示にな�
   expect(setRemoteSend).toHaveBeenCalledTimes(1);
 });
 
+test("やめるのを送っている間に開き直しても、押せない「許可をやめる」だけを出す", async () => {
+  let status = remembered(accepting);
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(() => new Promise<void>(() => {}));
+  let toggle = () => {};
+  function Screen() {
+    const [shown, setShown] = useState(true);
+    useEffect(() => {
+      toggle = () => setShown((v) => !v);
+    }, []);
+    return shown && <RemoteDialog onOpenChange={() => {}} />;
+  }
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<Screen />, {
+    api: fakeApi({ remoteStatus: async () => status, setRemoteSend }),
+  });
+  await user.click(await stop());
+
+  status = remembered(connectedPeer);
+  await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  await act(async () => toggle());
+  await act(async () => toggle());
+
+  expect((await stop()).disabled).toBe(true);
+  expect(await sendButtons()).toEqual(["許可をやめる"]);
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+});
+
 test("確かめの最中に相手が消えたら閉じ、戻っても開かない", async () => {
   const { user, set, queryClient, setRemoteSend } = openSending(connectedPeer);
   const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
