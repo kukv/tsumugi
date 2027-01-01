@@ -5,7 +5,6 @@
 // 待ちから戻ったら世代を見て、終わっていれば(オフか鍵の再作成)、開いたものを閉じて、終わった理由を投げる。
 import { ConflictError, errorText, NotFoundError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
-import { trimSpace } from "../../domain/strings";
 import type { Event, Publisher } from "../events";
 import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
@@ -515,9 +514,9 @@ export class Service implements RemoteSwitch {
 
   // 相手から届いた 1 通を受け付ける。断るときは Refused を投げる。文、名前、エラーの文はログに出さない。
   private async acceptSend(fingerprint: remote.Fingerprint, s: Sending): Promise<void> {
-    // 画面に出る文と、エージェントに渡る文を同じにする
+    // 画面に出る文と、エージェントに渡る文を同じにする。
+    // 見える文字があることは通信の側で確かめ済みで、ここで除くのは見えない文字だけなので、空かは確かめ直さない
     const text = remote.sentText(s.text);
-    if (trimSpace(text) === "") throw new Refused("failed");
     const elapsed = () => this.d.now().getTime() - s.receivedAt.getTime();
     const claim = new Claim();
     // 起動の前と記録の直前に呼ばれるので、同期で確かめる

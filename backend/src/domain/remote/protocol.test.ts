@@ -241,6 +241,13 @@ describe("相手に 1 通送る", () => {
     ["10,000 文字", "a".repeat(10_000), "s".repeat(64)],
     ["絵文字 10,000 文字", "😀".repeat(10_000), "😀".repeat(64)],
     ["前後に空白のある文", "\n a \u3000", "s"],
+    ["絵文字だけの文", "❤\ufe0f👩\u200d💻👍\u{1f3fd}", "s"],
+    ["国旗だけの文", "🇯🇵", "s"],
+    ["キーキャップだけの文", "1\ufe0f\u20e3", "s"],
+    ["アラビア文字だけの文", "مرحبا", "s"],
+    ["デーヴァナーガリーだけの文", "नमस्ते", "s"],
+    ["タイ文字だけの文", "สวัสดี", "s"],
+    ["記号だけの文", "?!…→★", "s"],
   ])("%s は送れる", (_, text, sendId) => {
     expect(remote.isSend(text, sendId)).toBe(true);
     expect(() => remote.checkSend(text, sendId)).not.toThrow();
@@ -253,6 +260,9 @@ describe("相手に 1 通送る", () => {
     ["文が無い", undefined, "s", badText],
     ["空の文", "", "s", badText],
     ["空白だけの文", " \t\r\n\u3000\u00a0", "s", badText],
+    ["見えない文字だけの文", "\u200b\u3164\u2800\ufff9\u0007", "s", badText],
+    ["表示を助ける文字だけの文", "\u200c\u200d\ufe0f \n", "s", badText],
+    ["片割れの文字だけの文", "\ud83d \ude00", "s", badText],
     ["10,001 文字", "a".repeat(10_001), "s", badText],
     ["絵文字 10,001 文字", "😀".repeat(10_001), "s", badText],
     ["ID が無い", "a", undefined, badID],

@@ -601,6 +601,15 @@ describe("sentText", () => {
     expect(remote.sentText(shown)).toBe(shown);
   });
 
+  test.each(["a\ud83d\u200b\ude00b", "a\ud83d\u0007\u3164\ude00b", "a\ude00\ud83db"])(
+    "片割れの文字を残さず、もう一度かけても変わらない %j",
+    (text) => {
+      const once = remote.sentText(text);
+      expect(once).toBe("ab");
+      expect(remote.sentText(once)).toBe(once);
+    },
+  );
+
   test("相手の会話の表示で除く文字は、変わらない", () => {
     const text = "a\u200b\u3164\ufff9b";
     const item = { kind: "error", at: at.toISOString(), text };

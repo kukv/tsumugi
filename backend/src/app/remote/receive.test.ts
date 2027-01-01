@@ -183,6 +183,22 @@ describe("相手からの送信", () => {
     expect(e.delivered()).toEqual([`ab${shown}`]);
   });
 
+  test.each(["\u200b\u3164\u2800", "\u200c\u200d\ufe0f", "\ud83d \ude00"])(
+    "見える文字が無い文は failed で、記録も起動もしない %j",
+    async (unseen) => {
+      const e = await setup();
+      expect(await e.send("s1", { text: unseen })).toBe("failed");
+      expect(e.env.cli.starts()).toEqual([]);
+      expect(await e.messages()).toEqual([]);
+    },
+  );
+
+  test.each(["🇯🇵", "1\ufe0f\u20e3", "مرحبا", "?!…→★"])("%s だけの文は受け付ける", async (shown) => {
+    const e = await setup();
+    expect(await e.send("s1", { text: shown })).toBe("accepted");
+    expect(e.delivered()).toEqual([shown]);
+  });
+
   test("長さは、除く前の受け取った文で数える", async () => {
     const e = await setup();
     const full = "a".repeat(remote.maxSendLength);

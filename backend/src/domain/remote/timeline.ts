@@ -31,7 +31,8 @@ function stripDisguising(s: string): string {
 }
 
 // 改行とタブ、絵文字や言葉の表示に要るものは残す。表示される文字もあるので、書式の文字をまとめては除かない。
-const unseen = /(?![\n\t\u200c\u200d\p{Variation_Selector}])[\p{Cc}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
+const unseen =
+  /(?![\n\t\u200c\u200d\p{Variation_Selector}])[\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
 
 // 受ける文から、画面に出ない文字を除く。画面に見えるものと、エージェントに渡るものをそろえる。
 export function sentText(s: string): string {

@@ -1,7 +1,6 @@
 // つないだ相手とやり取りする 1 通と、通信の番号。
 // 1 通は JSON 1 行。届いた中身は、エラーの文と cause に入れない。
 import { ValidationError } from "../errors";
-import { trimSpace } from "../strings";
 
 // この版の知っている、相手への頼み。
 const knownOperations = ["tasks", "timeline", "send"] as const;
@@ -108,8 +107,11 @@ function longerThan(s: string, max: number): boolean {
   return s.length > max && (s.length > max * 2 || [...s].length > max);
 }
 
+// 見える文字。画面にも同じ 1 行を置いて判定をそろえる
+const visible = /[^\p{White_Space}\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800\ufff9-\ufffb]/u;
+
 function isSendText(text: string | undefined): boolean {
-  return text !== undefined && !longerThan(text, maxSendLength) && trimSpace(text) !== "";
+  return text !== undefined && !longerThan(text, maxSendLength) && visible.test(text);
 }
 
 function isSendID(sendId: string | undefined): boolean {
