@@ -19,6 +19,7 @@ import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
   AgentView,
+  AgentRemainsView,
   AISettingsView,
   AIUseView,
   AnswerInput,
@@ -241,6 +242,16 @@ export function answerMap(input: readonly AnswerInput[]): Map<string, string> {
     out.set(a.question, parts.join(", "));
   }
   return out;
+}
+
+export function remainsViews(rs: readonly task.Remains[]): AgentRemainsView[] {
+  return rs.map((r) => ({
+    agentId: r.agent.id.toString(),
+    uncommitted: [...r.dirtiness.uncommitted],
+    unpushed: r.dirtiness.unpushed,
+    submodules: r.dirtiness.submodules,
+    disposable: task.isDisposable(r),
+  }));
 }
 
 export function blockerViews(bs: readonly task.Blocker[]): BlockerView[] {

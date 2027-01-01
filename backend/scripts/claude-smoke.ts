@@ -231,6 +231,10 @@ async function main(): Promise<void> {
       calls.push({ tool: "ws_reopen", caller: caller.toString(), args: name.toString() });
       return true;
     },
+    async delete(caller, name) {
+      calls.push({ tool: "ws_delete", caller: caller.toString(), args: name?.toString() ?? "" });
+      return { deleted: [], kept: [] };
+    },
     async approve(caller, name) {
       calls.push({ tool: "ws_approve", caller: caller.toString(), args: name.toString() });
       return { approved: true, notified: true };

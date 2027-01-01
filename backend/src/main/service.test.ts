@@ -144,6 +144,8 @@ describe("setRemote", () => {
       d: new EnsureDirs(),
       importer: e.deps.workspaces,
       models: { last: async () => [] },
+      sweepClosed: async () => {},
+      checker: { check: async () => {} },
       stopper: e.deps.sessions,
     });
     const s = new Service({ ...e.deps, settings: st });
@@ -433,6 +435,8 @@ describe("TestServiceSettings", () => {
         d: new EnsureDirs(),
         importer: deps.workspaces,
         models: { last: async () => [] },
+        sweepClosed: async () => {},
+        checker: { check: async () => {} },
         stopper: deps.sessions,
       }),
     });
@@ -441,6 +445,8 @@ describe("TestServiceSettings", () => {
       workspaceRoot: "",
       ready: false,
       remote: false,
+      keepClosed: 5,
+      codexUnavailable: "",
       ai: {
         claude: { enabled: true, model: "", effort: "" },
         openai: { enabled: false, model: "", effort: "" },

@@ -13,6 +13,7 @@ const meta: Meta<typeof AgentMenu> = {
     trigger: <BarButton icon={Ellipsis} label="エージェントのメニュー" />,
     onCloseAgent: () => {},
     onReopenAgent: () => {},
+    onDeleteAgents: () => {},
   },
   decorators: [
     withApi(),

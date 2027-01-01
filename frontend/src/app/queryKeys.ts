@@ -8,6 +8,8 @@ export const queryKeys = {
   remote: ["remote"],
   repos: ["repos"],
   warnings: ["warnings"],
+  // 全部の AI の分
+  allModels: ["models"],
   models: (ai: AI) => ["models", ai],
   planUsage: ["plan-usage"],
   suggestedRepoRoot: ["suggested-repo-root"],
@@ -23,6 +25,7 @@ export const queryKeys = {
   // 全部のタスクの分
   closeChecks: ["close-check"],
   closeCheck: (taskId: string) => ["close-check", taskId],
+  deleteCheck: (agentIds: string[]) => ["delete-check", ...agentIds],
   timeline: (agentId: string) => ["timeline", agentId],
   commands: (agentId: string) => ["commands", agentId],
   attachment: (attachmentId: string) => ["attachment", attachmentId],

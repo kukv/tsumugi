@@ -156,6 +156,8 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
         d: noDirs,
         importer: noImporter,
         models: { last: async () => [] },
+        sweepClosed: async () => {},
+        checker: { check: async () => {} },
         stopper: { stopAI: async () => {} },
       }),
     );

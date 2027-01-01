@@ -1,6 +1,7 @@
 // claude CLI が出す記録(Event)。
 import * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
+import * as model from "../model/model";
 
 // 記録の種類。
 export type Kind =
@@ -57,8 +58,9 @@ export const fromApp = "@tsumugi";
 export const fromAppToUser = "@tsumugi:user";
 
 // 前のセッションの記録が消えていて新しく始めたときに、会話に残すアプリからの知らせの本文。
-export const sessionRestarted =
-  "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。";
+export function sessionRestarted(ai: model.AI): string {
+  return `前の会話の記録が ${model.cliName(ai)} から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。`;
+}
 
 // メッセージの話し手。
 export type Role = "user" | "assistant";

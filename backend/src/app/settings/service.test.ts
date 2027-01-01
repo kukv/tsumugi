@@ -125,10 +125,15 @@ class FakeDirs implements Dirs {
 
 const sonnet = new model.Model({ id: model.newID("sonnet"), name: "Sonnet", efforts: ["low"] });
 
-// AI の設定を保存するときに使うもの。stopped は止めた AI。
-function ai(stopped: model.AI[] = []): Pick<Deps, "models" | "stopper"> {
+// AI の設定を保存するときに使うもの。stopped は止めた AI、check はオンにする AI の確かめ。
+function ai(
+  stopped: model.AI[] = [],
+  check: (ai: model.AI) => Promise<void> = async () => {},
+): Pick<Deps, "models" | "checker" | "stopper" | "sweepClosed"> {
   return {
+    checker: { check },
     models: { last: async () => [sonnet] },
+    sweepClosed: async () => {},
     stopper: {
       stopAI: async (x) => {
         stopped.push(x);
@@ -315,7 +320,7 @@ describe("setRemote", () => {
 describe("saveAI", () => {
   const def = settings.defaultAISettings;
   const both = settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } });
-  const setup = () => {
+  const setup = (check?: (ai: model.AI) => Promise<void>) => {
     const r = new FakeRepository();
     const stopped: model.AI[] = [];
     const service = new Service({
@@ -324,7 +329,7 @@ describe("saveAI", () => {
       remoteSwitch: new FakeSwitch(),
       d: new FakeDirs(r),
       importer: new FakeImporter(r),
-      ...ai(stopped),
+      ...ai(stopped, check),
     });
     return { r, stopped, service };
   };
@@ -339,12 +344,29 @@ describe("saveAI", () => {
     expect(stopped).toEqual([]);
   });
 
-  test("まだ動かせない AI はオンにできず、保存もしない", async () => {
-    const { r, service } = setup();
-    const err = await service.saveAI(both).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: OpenAI はまだ使えません");
+  test("新しくオンにした AI だけを確かめ、確かめてから保存する", async () => {
+    const checked: string[] = [];
+    const { r, service } = setup(async (x) => {
+      checked.push(`${x}(${r.ok ? "保存のあと" : "保存の前"})`);
+    });
+    await service.saveAI(both);
+    expect(checked).toEqual(["openai(保存の前)"]);
+    expect(r.saved.ai).toEqual(both);
+  });
+
+  test("オンにした AI が使えなければ、保存しない", async () => {
+    const err = new ConflictError("Codex にログインしていません");
+    const { r, service } = setup(() => Promise.reject(err));
+    await expect(service.saveAI(both)).rejects.toBe(err);
     expect(r.ok).toBe(false);
+  });
+
+  test("もうオンの AI は、使えなくなっていても、ほかの設定を変えられる", async () => {
+    const { r, service } = setup(() => Promise.reject(new ConflictError("Codex にログインしていません")));
+    await r.save(new settings.Settings({ locations: undefined, ai: both }));
+    const next = settings.newAISettings({ ...both, threshold: 50 });
+    await service.saveAI(next);
+    expect(r.saved.ai).toEqual(next);
   });
 
   test("オフにした AI の会話だけを止める", async () => {
@@ -353,5 +375,27 @@ describe("saveAI", () => {
     await service.saveAI(def);
     expect(stopped).toEqual(["openai"]);
     expect(r.saved.ai).toEqual(def);
+  });
+});
+
+describe("saveKeepClosed", () => {
+  test("ほかの設定を変えずに保存してから、はみ出したものを消す", async () => {
+    const r = new FakeRepository();
+    await r.save(new settings.Settings({ locations: locations() }));
+    const seen: number[] = [];
+    const s = new Service({
+      r,
+      remote: new FakeRemote(),
+      remoteSwitch: new FakeSwitch(),
+      d: new FakeDirs(r),
+      importer: new FakeImporter(r),
+      ...ai(),
+      sweepClosed: async () => {
+        seen.push(r.saved.keepClosed);
+      },
+    });
+    await s.saveKeepClosed(2);
+    expect(r.saved).toEqual(new settings.Settings({ locations: locations(), keepClosed: 2 }));
+    expect(seen).toEqual([2]);
   });
 });

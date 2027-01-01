@@ -5,6 +5,7 @@ export type AgentStatus = rpc.AgentStatus;
 export type AgentView = rpc.AgentView;
 export type AttachmentView = rpc.AttachmentView;
 export type AttachmentDataView = rpc.AttachmentDataView;
+export type AgentRemainsView = rpc.AgentRemainsView;
 export type AISettingsView = rpc.AISettingsView;
 export type ModelView = rpc.ModelView;
 export type AI = rpc.AI;
@@ -139,6 +140,11 @@ export interface Api {
   // エージェントを作業中でも止めて閉じる。worktree も会話も残り、reopenAgent のあとに送ると続きから動く
   closeAgent(agentId: string): Promise<void>;
   reopenAgent(agentId: string): Promise<void>;
+  // クローズ済みのエージェントを消す前に、worktree に残る変更を調べる
+  checkDeleteAgents(agentIds: string[]): Promise<AgentRemainsView[]>;
+  // クローズ済みのエージェントを、worktree も会話も消す。失うものがあって消さなかったものを返す。
+  // discard なら、変更とローカルブランチごと全部消す
+  deleteAgents(agentIds: string[], discard: boolean): Promise<AgentRemainsView[]>;
   // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
@@ -159,6 +165,8 @@ export interface Api {
   saveLocations(input: LocationsInput): Promise<void>;
   // AI の設定を保存する。オフにした AI の動いている会話は止まる
   saveAISettings(input: AISettingsView): Promise<void>;
+  // クローズ済みのエージェントをタスクごとに残す数を保存する。はみ出した古いものは裏で消える
+  saveKeepClosed(count: number): Promise<void>;
   // 別の PC の tsumugi とつなぐ機能のオンオフを保存する
   setRemote(on: boolean): Promise<void>;
   // いま有効な接続コード、この PC のアドレス、覚えた相手、許可を待つ相手と確認番号

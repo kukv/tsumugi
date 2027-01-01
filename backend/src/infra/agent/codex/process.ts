@@ -287,6 +287,11 @@ export class CodexProcess implements Process {
         if (isCurrent()) this.#asked(l.server, id, method, params);
       },
     });
+    // サブエージェントの道具は記録にしない(ほかの道具と同じ)
+    l.onDenied((d) => {
+      if (!isCurrent() || d.turnID !== this.#turn) return;
+      for (const ev of this.#transcript.denied(d)) this.#events.push(ev);
+    });
     void l.closed.then(() => {
       if (isCurrent()) this.#finish();
     });

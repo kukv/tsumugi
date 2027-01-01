@@ -112,11 +112,26 @@ export class Service implements LaunchHandlers {
 
   // stopTask は id のタスクで起動したものを全部止めて忘れる(タスクを閉じるときに worktree を消せるように)。
   stopTask(id: task.ID): Promise<void> {
+    return this.forget((e) => e.task.equals(id));
+  }
+
+  // forget は match するものを止め、終わるまで待って忘れる。
+  private forget(match: (e: Entry) => boolean): Promise<void> {
     return this.mu.run(async () => {
-      const gone = this.entries.filter((e) => e.task.equals(id));
+      const gone = this.entries.filter(match);
       await Promise.all(gone.map((e) => e.program.stop()));
       this.entries = this.entries.filter((e) => !gone.includes(e));
     });
+  }
+
+  // stopWorktree は worktree で起動したものを全部止めて忘れる(エージェントを消すときに worktree を消せるように)。
+  stopWorktree(worktree: fspath.Abs): Promise<void> {
+    return this.forget((e) => e.launch.worktree.equals(worktree));
+  }
+
+  // isRunning は worktree で起動したものが、いま動いているかを返す。
+  isRunning(worktree: fspath.Abs): boolean {
+    return this.entries.some((e) => e.launch.worktree.equals(worktree) && e.program.exitCode() === undefined);
   }
 
   // stopAll はアプリを終えるときに全部止める。止められなかったものはログに残すだけで、reject しない。

@@ -154,6 +154,11 @@ export class Git implements apptask.Git, appoutcome.Git {
     return new task.Dirtiness({ uncommitted: [], unpushed });
   }
 
+  // countStray は worktree の HEAD のコミットのうち、ローカルのどのブランチにも origin のどこにも無いものを数える。
+  countStray(worktree: fspath.Abs, signal?: AbortSignal): Promise<number> {
+    return revListCount(worktree, ["HEAD", "--not", "--branches", `--remotes=${remote}`], signal);
+  }
+
   // --force が無いと、git は消す前に中のリポの status を見る(その中の設定のコマンドが動く)。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
     await this.rejectLinkedRefs(repoDir, signal);
@@ -369,9 +374,18 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
 // エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+// 未追跡のファイルは、利用者の設定(status.showUntrackedFiles)で隠していても出す(変更が無いと見なして消さないため)。
 // サブモジュールの中は見ない(見ると、その中の設定のコマンドが動く)。指すコミットの変化は出る。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
-  const args = ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"];
+  const args = [
+    "--no-optional-locks",
+    "-C",
+    worktree.toString(),
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+    "--ignore-submodules=dirty",
+  ];
   const status = await run(args, signal);
   return status.split("\n").filter((line) => line !== "");
 }

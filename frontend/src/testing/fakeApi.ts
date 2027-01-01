@@ -1,5 +1,6 @@
 import { ApiError, type Api, type ItemView } from "../api/client";
 import {
+  cleanRemains,
   sampleChanges,
   sampleCommands,
   sampleNoPullRequest,
@@ -73,6 +74,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     restoreTask: async () => {},
     closeAgent: async () => {},
     reopenAgent: async () => {},
+    checkDeleteAgents: async (agentIds) => agentIds.map(cleanRemains),
+    deleteAgents: async () => [],
     setViewing: async () => {},
     closeWorkspace: async () => ({ dirKept: false, dir: "" }),
     openPolicy: async () => {},
@@ -84,6 +87,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     settings: async () => sampleSettings,
     saveLocations: async () => {},
     saveAISettings: async () => {},
+    saveKeepClosed: async () => {},
     setRemote: async () => {},
     remoteStatus: async () => sampleRemote,
     issueRemoteCode: async () => {},

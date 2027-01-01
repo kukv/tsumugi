@@ -176,13 +176,7 @@ export class App {
   #id = 0;
   #wake: () => void = () => {};
 
-  // decision は、届いた許可確認への答え。
-  constructor(
-    args: readonly string[],
-    cwd: string,
-    env: Record<string, string>,
-    readonly decision: "accept" | "decline" = "decline",
-  ) {
+  constructor(args: readonly string[], cwd: string, env: Record<string, string>) {
     this.#p = spawnGroup("codex", ["app-server", ...args], { cwd, env: mergeEnv(env) });
     createInterface({ input: this.#p.stdout }).on("line", (line) => this.#read(line));
     createInterface({ input: this.#p.stderr }).on("line", (line) => log.push(`[stderr] ${line}`));
@@ -218,7 +212,7 @@ export class App {
     }
     this.approvals.push(method);
     if (method.endsWith("/requestApproval") && method !== "item/permissions/requestApproval") {
-      this.#send({ id: m["id"], result: { decision: this.decision } });
+      this.#send({ id: m["id"], result: { decision: "decline" } });
     } else {
       this.#send({ id: m["id"], error: { code: -32601, message: "probe" } });
     }

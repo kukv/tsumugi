@@ -468,9 +468,22 @@ test("エージェントを閉じたときだけ書き、読み直しても残�
   expect(readFileSync(path.join(dir, "state.json"), "utf8")).not.toContain(`"closed"`);
   const [a] = tk.agents;
   if (a === undefined) throw new Error("エージェントがいない");
-  const closed = task.closeAgent(tk, a.id);
+  const closed = task.closeAgent(tk, a.id, new Date("2027-01-02T03:04:05.000Z"));
   await repo.save(closed);
   expect(await open(abs(dir)).tasks().find(tk.id)).toEqual(closed);
+});
+
+test("消したエージェントの名前は、あるときだけ書き、読み直しても残る", async () => {
+  const dir = tempDir();
+  const repo = open(abs(dir)).tasks();
+  const tk = newLeadTask();
+  await repo.save(tk);
+  expect(readFileSync(path.join(dir, "state.json"), "utf8")).not.toContain(`"retired"`);
+  const [a] = tk.agents;
+  if (a === undefined) throw new Error("エージェントがいない");
+  const removed = task.removeAgent(task.closeAgent(tk, a.id, new Date(0)), a.id);
+  await repo.save(removed);
+  expect(await open(abs(dir)).tasks().find(tk.id)).toEqual(removed);
 });
 
 describe("アーカイブの保存", () => {

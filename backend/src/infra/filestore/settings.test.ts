@@ -67,6 +67,20 @@ describe("TestSettingsIgnoresLegacyTerminalCommand", () => {
   });
 });
 
+test("クローズ済みを残す数は、初期値でなければ書き、読み直しても残る", async () => {
+  const dir = tempDir();
+  const save = (keepClosed: number) =>
+    open(abs(dir))
+      .settings()
+      .save(new settings.Settings({ locations: undefined, keepClosed }));
+  const text = () => readFileSync(path.join(dir, "state.json"), "utf8");
+  await save(0);
+  expect((await open(abs(dir)).settings().load()).keepClosed).toBe(0);
+  await save(settings.defaultKeepClosed);
+  expect(text()).not.toContain("keepClosed");
+  expect((await open(abs(dir)).settings().load()).keepClosed).toBe(5);
+});
+
 describe("AI の設定", () => {
   const def = settings.defaultAISettings;
   const file = (dir: string) => path.join(dir, "state.json");

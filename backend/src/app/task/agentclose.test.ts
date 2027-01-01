@@ -10,8 +10,8 @@ describe("closeAgent", () => {
     e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"] }));
     e.git.calls = [];
 
-    expect(await e.svc.closeAgent(a.id, false)).toBe(true);
-    expect(await e.tasks.find(tk.id)).toEqual(task.closeAgent(tk, a.id));
+    expect(await e.svc.closeAgent(a.id, true)).toBe(true);
+    expect(await e.tasks.find(tk.id)).toEqual(task.closeAgent(tk, a.id, new Date("2027-01-02T03:04:05.000Z")));
     expect(e.stopper.retired).toEqual([a.id]);
     expect(e.git.calls).toEqual([]);
     expect(e.dirs.removed).toEqual([]);
@@ -20,6 +20,19 @@ describe("closeAgent", () => {
     // もう閉じていれば何もしない
     expect(await e.svc.closeAgent(a.id, false)).toBe(false);
     expect(e.stopper.retired).toEqual([a.id]);
+  });
+
+  test("リードからは、未コミットの変更があればファイル名を添えて断り、未 push だけなら閉じる", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    const a = first(tk.agents);
+    e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go", "?? b.log"] }));
+    expect(messageOf(await caught(e.svc.closeAgent(a.id, false)))).toBe(
+      "いまの状態ではできません: 未コミットの変更があるエージェントはクローズできません（ M a.go、?? b.log）。コミットするか片付けさせてから、もう一度クローズしてください",
+    );
+    expect(e.stopper.retired).toEqual([]);
+    e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ unpushed: 1 }));
+    expect(await e.svc.closeAgent(a.id, false)).toBe(true);
   });
 
   test("作業中なら断り、busyToo なら止めて閉じる", async () => {

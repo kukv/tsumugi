@@ -430,6 +430,42 @@ describe("TestBranchDirtinessWithoutWorktree", () => {
   );
 });
 
+describe("status.showUntrackedFiles=no", () => {
+  it(
+    "未追跡のファイルも未コミットの変更に数える",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "config", "status.showUntrackedFiles", "no");
+      await Bun.write(clone.join("new.txt").toString(), "x");
+      expect((await new Git().dirtiness(clone)).uncommitted).toEqual(["?? new.txt"]);
+    },
+    timeout,
+  );
+});
+
+describe("countStray", () => {
+  it(
+    "どのブランチにも origin にも無いコミットだけを数える",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = clone.dir().join("stray");
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await g.switchCreate(wt, name("feat/y"));
+      const commit = () => gitT(wt.toString(), "commit", "--allow-empty", "-m", "x");
+      await commit();
+      expect(await g.countStray(wt)).toBe(0);
+      await gitT(wt.toString(), "switch", "--detach");
+      await commit();
+      expect(await g.countStray(wt)).toBe(1);
+      // 別のブランチに残っていれば数えない
+      await gitT(wt.toString(), "branch", "other");
+      expect(await g.countStray(wt)).toBe(0);
+    },
+    timeout,
+  );
+});
+
 describe("TestPruneWorktreesThenDeleteBranch", () => {
   it(
     "PruneWorktreesThenDeleteBranch",

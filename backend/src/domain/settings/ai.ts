@@ -19,8 +19,6 @@ export type AIInit = {
   readonly threshold: number;
 };
 
-const ais: readonly model.AI[] = ["claude", "openai"];
-
 let create: (init: AIInit) => AISettings;
 
 export class AISettings {
@@ -48,7 +46,7 @@ export class AISettings {
 
   // オンの AI を返す。
   enabled(): readonly model.AI[] {
-    return ais.filter((ai) => this[ai].enabled);
+    return model.ais.filter((ai) => this[ai].enabled);
   }
 
   // オフの AI なら ConflictError を投げる。会話を送るか、選ぶ前に呼ぶ。
@@ -67,6 +65,11 @@ export class AISettings {
   // next に変えるとオフになる AI を返す。
   turnedOff(next: AISettings): readonly model.AI[] {
     return this.enabled().filter((ai) => !next[ai].enabled);
+  }
+
+  // next に変えるとオンになる AI を返す。
+  turnedOn(next: AISettings): readonly model.AI[] {
+    return next.enabled().filter((ai) => !this[ai].enabled);
   }
 
   // モデルが対応しないエフォートを「既定」に戻したコピーを返す。lists は AI ごとのモデルの一覧。
@@ -89,7 +92,7 @@ export class AISettings {
 // 両方がオフか、使用率が 1〜100 の整数でなければ ValidationError を投げる。
 // 初期値の AI がオフなら、もう一方の「既定」に直す。
 export function newAISettings(init: AIInit): AISettings {
-  const on = ais.find((ai) => init[ai].enabled);
+  const on = model.ais.find((ai) => init[ai].enabled);
   if (on === undefined) throw new ValidationError("使う AI を 1 つ以上オンにしてください");
   if (!Number.isInteger(init.threshold) || init.threshold < 1 || init.threshold > 100) {
     throw new ValidationError("使用率の閾値は 1〜100 の整数で指定してください");

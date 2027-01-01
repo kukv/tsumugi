@@ -164,6 +164,16 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   restoreTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
   closeAgent: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
   reopenAgent: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
+  checkDeleteAgents: {
+    args: [["agent"]],
+    params: { agentIds: ["agent"] },
+    value: [{ agentId: "agent", uncommitted: ["file"], unpushed: 1, submodules: false, disposable: false }],
+  },
+  deleteAgents: {
+    args: [["agent"], true],
+    params: { agentIds: ["agent"], discard: true },
+    value: [{ agentId: "agent", uncommitted: ["file"], unpushed: 1, submodules: false, disposable: false }],
+  },
   setViewing: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
   closeWorkspace: {
     args: ["name", true],
@@ -183,10 +193,19 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   settings: {
     args: [],
     params: undefined,
-    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true, ai, remote: true },
+    value: {
+      repoRoots: ["repoRoot"],
+      workspaceRoot: "workspaceRoot",
+      ready: true,
+      ai,
+      keepClosed: 5,
+      remote: true,
+      codexUnavailable: "",
+    },
   },
   saveLocations: { args: [locations], params: { input: locations }, value: undefined },
   saveAISettings: { args: [ai], params: { input: ai }, value: undefined },
+  saveKeepClosed: { args: [3], params: { count: 3 }, value: undefined },
   setRemote: { args: [true], params: { on: true }, value: undefined },
   remoteStatus: {
     args: [],

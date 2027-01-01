@@ -1,7 +1,7 @@
 // 偽の codex app-server(テストを持たない)。プロセスを起こさず、標準入出力の行だけをまねる。
 import { PassThrough } from "node:stream";
 import type { StartOptions } from "../../../app/session/cli";
-import type { LaunchGuard, OpenGuard } from "./guard";
+import type { Denied, LaunchGuard, OpenGuard } from "./guard";
 import { type Obj, obj, str } from "./json";
 import type { Spawner } from "./launch";
 import type { Spawned } from "./server";
@@ -13,17 +13,21 @@ type Handler = (params: Obj, s: FakeServer) => Obj;
 
 export type Received = { readonly server: FakeServer; readonly method: string; readonly params: Obj };
 
+// 開いた守り。deny は、フックが道具を断ったことにする。
+type FakeGuard = { readonly opts: StartOptions; closed: boolean; deny: (d: Denied) => void };
+
 export const threadID = "th-1";
 
 // FakeCodex は起こされた偽の app-server の全部。on で返事を差し替える。
 export class FakeCodex {
   readonly servers: FakeServer[] = [];
   readonly received: Received[] = [];
-  readonly guards: { readonly opts: StartOptions; closed: boolean }[] = [];
+  readonly guards: FakeGuard[] = [];
   turns = 0;
   #wake: (() => void)[] = [];
   readonly #handlers: Record<string, Handler> = {
     initialize: () => ({}),
+    "account/read": () => ({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }),
     "hooks/list": (_, s) => ({ data: [{ hooks: [hookRow(s.args.includes("trust"))] }] }),
     "skills/extraRoots/set": () => ({}),
     "skills/list": () => ({
@@ -68,12 +72,15 @@ export class FakeCodex {
 
   // openGuard は、フックを信頼済みにする引数が trust だけの守りを開く。
   readonly openGuard: OpenGuard = (opts) => {
-    const row = { opts, closed: false };
+    const row: FakeGuard = { opts, closed: false, deny: () => {} };
     this.guards.push(row);
     const guard: LaunchGuard = {
       args: ["guard"],
       profile: "tsumugi",
       trustArgs: () => ["trust"],
+      onDenied: (listener) => {
+        row.deny = listener;
+      },
       close: () => {
         row.closed = true;
         return Promise.resolve();

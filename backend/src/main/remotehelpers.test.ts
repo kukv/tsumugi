@@ -239,7 +239,11 @@ export async function boot(
     ghqRoot: async () => {
       throw new Error("ghq: not found");
     },
-    cli: new sessiontest.Adapter(new sessiontest.Watch()),
+    clis: () => {
+      const cli = new sessiontest.Adapter(new sessiontest.Watch());
+      return { claude: cli, openai: cli };
+    },
+    codexUnavailable: undefined,
     transport,
     checkVersion: async () => ({ warning: "" }),
   };

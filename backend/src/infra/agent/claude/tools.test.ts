@@ -75,6 +75,7 @@ const noHandlers: WsHandlers = {
   approve: async () => ({ approved: true, notified: true }),
   close: async () => true,
   reopen: async () => true,
+  delete: async () => ({ deleted: [], kept: [] }),
 };
 
 const unused = async (): Promise<never> => {

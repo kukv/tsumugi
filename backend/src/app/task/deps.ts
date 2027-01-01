@@ -45,6 +45,10 @@ export interface SettingsReader {
 export interface Launches {
   // stopTask は id のタスクで起動したものを全部止め、終わるまで待つ。
   stopTask(id: task.ID): Promise<void>;
+  // stopWorktree は worktree で起動したものを全部止め、終わるまで待つ。
+  stopWorktree(worktree: fspath.Abs): Promise<void>;
+  // isRunning は worktree で起動したものが、いま動いているかを返す。
+  isRunning(worktree: fspath.Abs): boolean;
 }
 
 // Sender は利用者のメッセージをエージェントに送る。実装は session.Manager。
@@ -106,6 +110,7 @@ export type Deps = {
   readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
+  readonly now: () => Date;
   readonly newTaskID: () => task.ID;
   readonly newAgentID: () => agent.ID;
 };

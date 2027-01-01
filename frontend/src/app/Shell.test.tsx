@@ -1136,6 +1136,13 @@ function closingAgents(): Partial<Api> {
     tree: async () => tree,
     closeAgent: vi.fn(async (id: string) => set(id, true)),
     reopenAgent: vi.fn(async (id: string) => set(id, false)),
+    deleteAgents: vi.fn(async (ids: string[]) => {
+      tree = tree.map((w) => ({
+        ...w,
+        tasks: w.tasks.map((t) => ({ ...t, agents: t.agents.filter((a) => !ids.includes(a.id)) })),
+      }));
+      return [];
+    }),
   };
 }
 
@@ -1161,6 +1168,23 @@ test("動いているエージェントは、止まることを確かめてか�
   expect(api.closeAgent).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole("button", { name: "クローズ" }));
   expect(await row("クローズ済み 1")).toBeTruthy();
+});
+
+test("会話を見ているクローズ済みのエージェントを削除すると、一覧から消えてリードの会話に戻る", async () => {
+  const { user } = await start(closingAgents());
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
+  await user.click(await row("warden-tf 待機中"));
+  await pick(user, "warden-tf のメニュー", "エージェントをクローズ");
+  await screen.findByText("クローズ済みのエージェントです");
+  await user.click(await row("クローズ済み 1"));
+  await pick(user, "warden-tf のメニュー", "エージェントを削除");
+
+  const dialog = await screen.findByRole("dialog", { name: "エージェントを削除" });
+  await user.click(await within(dialog).findByRole("button", { name: "削除" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("クローズ済み 1")).toBeNull();
+  expect(screen.queryByText("クローズ済みのエージェントです")).toBeNull();
+  expect(await screen.findByRole("textbox")).toBeTruthy();
 });
 
 test("アーカイブ済みのタスクを削除できる", async () => {

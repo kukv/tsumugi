@@ -479,7 +479,7 @@ describe("TestBuildKeepsAppNotice", () => {
 describe("TestBuildLeadShowsNoticeToUser", () => {
   test("BuildLeadShowsNoticeToUser", () => {
     const items = buildLead(
-      [message({ role: user, from: timeline.fromAppToUser, text: timeline.sessionRestarted })],
+      [message({ role: user, from: timeline.fromAppToUser, text: timeline.sessionRestarted("claude") })],
       neverLive,
     );
     expect(itemKinds(items)).toEqual(["message"]);

@@ -30,15 +30,34 @@ export function newLocations(repoRoots: readonly fspath.Abs[], workspaceRoot: fs
   return { repoRoots: roots, workspaceRoot };
 }
 
-// 利用者の設定。ai を省けば、何も変えていない設定。
+// 閉じたエージェントを、タスクごとに残す数の初期値。
+export const defaultKeepClosed = 5;
+const maxKeepClosed = 100;
+
+// 閉じたエージェントをタスクごとに残す数を確かめて返す。0〜100 の整数でなければ ValidationError を投げる。
+export function newKeepClosed(n: number): number {
+  if (!Number.isInteger(n) || n < 0 || n > maxKeepClosed) {
+    throw new ValidationError(`クローズ済みのエージェントを残す数は 0〜${maxKeepClosed} の整数で指定してください`);
+  }
+  return n;
+}
+
+// 利用者の設定。locations のほかを省けば、何も変えていない設定。
 export class Settings {
   // undefined は「未設定」。
   readonly locations: Locations | undefined;
   readonly ai: AISettings;
+  // 閉じたエージェントを、タスクごとに新しい順に残す数。はみ出したものは自動で消す。
+  readonly keepClosed: number;
 
-  constructor(init: { readonly locations: Locations | undefined; readonly ai?: AISettings }) {
+  constructor(init: {
+    readonly locations: Locations | undefined;
+    readonly ai?: AISettings;
+    readonly keepClosed?: number;
+  }) {
     this.locations = init.locations;
     this.ai = init.ai ?? defaultAISettings;
+    this.keepClosed = init.keepClosed ?? defaultKeepClosed;
   }
 
   // 置き場所が決まっていて、ワークスペースとタスクを作れるかを返す。

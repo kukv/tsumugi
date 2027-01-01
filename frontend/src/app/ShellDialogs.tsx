@@ -4,6 +4,7 @@ import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
 import { CloseAgentDialog } from "../features/task/CloseAgentDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
+import { DeleteAgentsDialog } from "../features/task/DeleteAgentsDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
@@ -76,6 +77,8 @@ export function ShellDialogs({
           }}
         />
       );
+    case "deleteAgents":
+      return <DeleteAgentsDialog agents={dialog.agents} onOpenChange={onOpenChange} />;
     case "closeWorkspace":
       return (
         <CloseWorkspaceSheet

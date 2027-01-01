@@ -298,6 +298,65 @@ jobs:
           node -p 'require("node:path").resolve("package", process.env.BIN)' >> "$GITHUB_PATH"
 
       - name: Guard smoke
-        shell: bash
         working-directory: backend
-        run: bun scripts/codex-guard-smoke.ts || { tail -c 200000 "$(node -p 'require("node:os").tmpdir()')/tsumugi-codex-guard-smoke.log"; exit 1; }
+        run: bun scripts/codex-guard-smoke.ts
+
+  claude-guard:
+    # Claude の守り(backend/src/infra/agent/claude/)を本物の Claude Code に渡して確かめる。
+    # 接続先は手元の偽の API なので、ログインも利用枠も要らない。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            target: darwin-arm64
+            integrity: sha512-ygAGn2BPSlrr3kACiuPG5P3keIb4MEJaUFVWIdquH2Y+3cTrIwWKCowp1HqBfQi3UUS+q0YCMK0v3LqucM0Q2A==
+          - os: windows-latest
+            target: win32-x64
+            integrity: sha512-b9yS5gEnQTGbNsu3FIhbqlgQ9g7Yplc9VCZWuOHR2Y4Wc996iZ/u8+3BE8W2IkPGn0+iqnaX/7gQ+NZbL3OHGA==
+    name: claude-guard (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # CRLF で checkout させない
+      - name: Keep LF on checkout
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # 版はアプリが動作を確かめた版(claude/version.ts の testedVersion)に固定し、中身を npm の dist.integrity と照らす。
+      # testedVersion を上げるときは、ここの版と上の integrity も手で上げる
+      - name: Install Claude Code
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          INTEGRITY: ${{ matrix.integrity }}
+        run: |
+          mkdir "$RUNNER_TEMP/claude"
+          cd "$RUNNER_TEMP/claude"
+          curl -fsSL --retry 3 -o claude.tgz "https://registry.npmjs.org/@anthropic-ai/claude-code-$TARGET/-/claude-code-$TARGET-2.1.358.tgz"
+          node -e 'const h = "sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync("claude.tgz")).digest("base64"); if (h !== process.env.INTEGRITY) { console.error("claude のハッシュが違います: " + h); process.exit(1); }'
+          tar -xzf claude.tgz
+          ls -l package
+          node -p 'require("node:path").resolve("package")' >> "$GITHUB_PATH"
+
+      - name: Guard smoke
+        working-directory: backend
+        run: bun scripts/claude-guard-smoke.ts

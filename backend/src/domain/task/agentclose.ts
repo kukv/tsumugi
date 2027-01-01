@@ -20,15 +20,15 @@ export function isAgentClosed(t: Task, id: agent.ID): boolean {
   return closable(t, id).closed;
 }
 
-// id のエージェントを閉じたコピーを返す。
-export function closeAgent(t: Task, id: agent.ID): Task {
-  return t.replaceAgent(closable(t, id).with({ closed: true }));
+// id のエージェントを、時刻 at に閉じたコピーを返す。
+export function closeAgent(t: Task, id: agent.ID, at: Date): Task {
+  return t.replaceAgent(closable(t, id).with({ closed: true, closedAt: at }));
 }
 
 // id のエージェントを開き直したコピーを返す。閉じていないエージェントが maxAgents 体いれば ConflictError。
 export function reopenAgent(t: Task, id: agent.ID): Task {
   requireRoom(t);
-  return t.replaceAgent(closable(t, id).with({ closed: false }));
+  return t.replaceAgent(closable(t, id).with({ closed: false, closedAt: undefined }));
 }
 
 // id のメンバーを動かしてよいかを確かめる。アーカイブしたタスクか、閉じたエージェントなら ConflictError。

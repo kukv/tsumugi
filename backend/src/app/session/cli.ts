@@ -1,5 +1,5 @@
-// CLI(claude)を起動するときの境界の型。
-// 実装は infra/agent/claude に置く。app は Agent SDK の型を知らない。
+// CLI(claude と codex)を起動するときの境界の型。
+// 実装は infra/agent に置く。app は Agent SDK と app-server の型を知らない。
 import type * as activity from "../../domain/activity/activity";
 import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
@@ -73,13 +73,13 @@ export type Catalog = {
   readonly models: readonly model.Model[];
 };
 
-// Adapter は CLI ごとの起動方法。実装は infra/agent/claude に置く。
+// Adapter は CLI ごとの起動方法。実装は infra/agent/claude と infra/agent/codex に置く。
 export interface Adapter {
-  // prepare は起動の前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(claude が無い・古い等)は投げる。
+  // prepare は起動の前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(CLI が無い・古い等)は投げる。
   prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions>;
   start(opts: StartOptions, signal?: AbortSignal): Promise<Process>;
   // catalog はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)とモデルの一覧を取る。
-  // 取れなければ undefined。
+  // 取れなければ undefined。利用者が直せる理由(CLI が無い、ログインしていない)は ConflictError で投げる。
   catalog(opts: StartOptions, signal?: AbortSignal): Promise<Catalog | undefined>;
   // planUsage はエージェントを起動せずに(会話を始めずに)、プランの使用率を取る。
   // 起動できないときも取れないときも投げずに undefined。呼び出し元の取り消しだけは signal.reason で投げる。

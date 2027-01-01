@@ -28,6 +28,8 @@ export const toolWsSpec = "mcp__tsumugi__ws_spec";
 // リードがエージェントを閉じる道具と、開き直す道具。
 export const toolWsClose = "mcp__tsumugi__ws_close";
 export const toolWsReopen = "mcp__tsumugi__ws_reopen";
+// リードが閉じたエージェントを消す道具。
+export const toolWsDelete = "mcp__tsumugi__ws_delete";
 // サンドボックスの外で起動する道具と、起動したものを見る道具、止める道具。
 export const toolWsLaunch = "mcp__tsumugi__ws_launch";
 export const toolWsLaunches = "mcp__tsumugi__ws_launches";
@@ -46,6 +48,7 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolWsBranch, "ブランチを作成"],
   [toolWsClose, "エージェントをクローズ"],
   [toolWsReopen, "エージェントを再開"],
+  [toolWsDelete, "エージェントを削除"],
   [toolWsLaunch, "アプリを起動"],
   [toolWsLaunches, "起動したアプリの確認"],
   [toolWsLaunchStop, "アプリを停止"],

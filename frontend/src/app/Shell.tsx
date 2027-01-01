@@ -110,6 +110,7 @@ export function Shell() {
       else openDialog({ kind: "closeAgent", agentId: a.id });
     },
     onReopenAgent: (a) => reopenAgent.mutate(a.id),
+    onDeleteAgents: (agents) => openDialog({ kind: "deleteAgents", agentIds: agents.map((a) => a.id) }),
   };
 
   // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く

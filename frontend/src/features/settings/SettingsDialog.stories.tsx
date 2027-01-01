@@ -41,6 +41,13 @@ export const 保存できない: Story = {
 // 自動で選ぶための、AI ごとのモデル、優先、閾値も出る
 export const AIが両方オン: Story = { decorators: [withApi({ settings: async () => sampleBothAISettings })] };
 
+// Codex を使えない OS
+export const Codexを使えない: Story = {
+  decorators: [
+    withApi({ settings: async () => ({ ...sampleSettings, codexUnavailable: "Windows ではまだ使えません" }) }),
+  ],
+};
+
 // 動いている会話がある AI をオフにして保存すると、止めてよいかを確かめる
 export const AIをオフにする確かめ: Story = {
   decorators: [withApi({ settings: async () => sampleBothAISettings })],

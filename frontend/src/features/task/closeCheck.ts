@@ -11,3 +11,13 @@ export const hasChanges = (b: BlockerView) => b.uncommitted.length > 0 || b.unpu
 export function closeCheckQuery(api: Api, taskId: string) {
   return { queryKey: queryKeys.closeCheck(taskId), queryFn: () => api.checkClose(taskId), gcTime: 0, staleTime: 0 };
 }
+
+// クローズ済みのエージェントを消す前に、worktree に残る変更。closeCheckQuery と同じく、残しておかない
+export function deleteCheckQuery(api: Api, agentIds: string[]) {
+  return {
+    queryKey: queryKeys.deleteCheck(agentIds),
+    queryFn: () => api.checkDeleteAgents(agentIds),
+    gcTime: 0,
+    staleTime: 0,
+  };
+}

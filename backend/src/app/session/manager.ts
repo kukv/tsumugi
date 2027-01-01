@@ -4,7 +4,7 @@ import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import { errorText } from "../../domain/errors";
-import type * as model from "../../domain/model/model";
+import * as model from "../../domain/model/model";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
 import type { Deps } from "./deps";
@@ -23,11 +23,11 @@ export class Manager {
   private readonly sessions = new Map<string, Session>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。エージェントを起こさない
   private readonly host: Host;
-  private readonly usage: PlanUsage;
+  private readonly usages: readonly PlanUsage[]; // AI ごとに 1 つ
 
   constructor(deps: Deps) {
     this.deps = deps;
-    this.usage = new PlanUsage("claude", deps.cli, deps.probe);
+    this.usages = model.ais.map((ai) => new PlanUsage(ai, deps.clis[ai], deps.probes[ai]));
     this.host = {
       models: new Models(deps.models),
       isClosing: () => this.closing,
@@ -127,19 +127,24 @@ export class Manager {
   }
 
   // planUsage は AI ごとのプランの使用率を返す。一度も取れていない AI は入れない。動いているプロセスに登録順に問い合わせる。本体は usage.ts。
-  // Claude がオフなら、問い合わせも起動もせずに空で返す。
+  // オフの AI には、問い合わせも起動もしない。
   async planUsage(signal?: AbortSignal): Promise<usage.Plans> {
-    if (!(await this.deps.settings.load(signal)).ai.claude.enabled) return new Map();
+    const { ai: setting } = await this.deps.settings.load(signal);
     // 待つ間に sessions が変わっても、始めたときの一覧で回す
-    const claude = await this.usage.get([...this.sessions.values()], signal);
-    return new Map(claude === undefined ? [] : [["claude", claude]]);
+    const sessions = [...this.sessions.values()];
+    const got = await Promise.all(
+      this.usages
+        .filter((u) => setting[u.ai].enabled)
+        .map(async (u) => ({ ai: u.ai, plan: await u.get(sessions, signal) })),
+    );
+    return new Map(got.flatMap(({ ai, plan }) => (plan === undefined ? [] : [[ai, plan] as const])));
   }
 
   // stopAll は全部のプロセスを並行して止め、全部終わるまで待つ。止められなかったものはログに残すだけで、reject しない。
   async stopAll(): Promise<void> {
     this.closing = true;
-    // 走っている一時的な claude も取り消し、止め終わるまで待つ(アプリが終わったあとに残さない)
-    const probing = this.usage.close();
+    // 走っている一時的な CLI も取り消し、止め終わるまで待つ(アプリが終わったあとに残さない)
+    const probing = this.usages.map((u) => ({ ai: u.ai, done: u.close() }));
     const sessions = [...this.sessions.entries()];
     await Promise.all([
       ...sessions.map(([key, s]) =>
@@ -147,8 +152,10 @@ export class Manager {
           .stop()
           .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
       ),
-      probing?.catch((err: unknown) =>
-        console.error("使用率を取るための claude を止められません", { err: errorText(err) }),
+      ...probing.map(({ ai, done }) =>
+        done?.catch((err: unknown) =>
+          console.error("使用率を取るための CLI を止められません", { ai, err: errorText(err) }),
+        ),
       ),
     ]);
   }
@@ -159,8 +166,8 @@ export class Manager {
   // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
   killAll(): void {
     // closing は立てない。killAll は stopAll の片づけが上限に当たったときにだけ呼ぶので、closing はもう立っている
-    // (一時的な claude も新しくは起こさない)。ここで立てると、止めたあとに起動し直す使い方を断ってしまう。
-    this.usage.kill();
+    // (一時的な CLI も新しくは起こさない)。ここで立てると、止めたあとに起動し直す使い方を断ってしまう。
+    for (const u of this.usages) u.kill();
     // kill は投げない決まりだが、1 つが投げても残りを止める
     for (const [key, s] of this.sessions) {
       try {
