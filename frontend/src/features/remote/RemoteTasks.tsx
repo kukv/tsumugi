@@ -1,30 +1,53 @@
 import { useId } from "react";
-import { errorMessage, type RemoteTaskView, type RemoteView } from "../../api/client";
+import { errorMessage, type RemoteAgentView, type RemoteTaskView, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { Disclosure } from "../../ui/Disclosure";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { StatusGlyph } from "../../ui/StatusGlyph";
 import { statusLabel } from "../workspace/agentStatus";
+import { leadOf } from "../workspace/lastSeen";
+import { Row } from "../workspace/SidebarRow";
 import { taskActivity } from "../workspace/taskStatus";
+import type { RemoteTarget } from "./OpenedRemote";
 import { useRemoteStatus } from "./useRemote";
 import { useDropGoneRemoteTasks, useRemoteTasks } from "./useRemoteTasks";
 
-// つないだ相手の PC のタスク。サイドバーのタスクの一覧(ul)の中に、相手ごとの li を並べる。表示だけで操作は無い
-export function RemoteTasks() {
+type Props = {
+  // 開いている相手の会話
+  selected: RemoteTarget | null;
+  onOpen: (target: RemoteTarget) => void;
+};
+
+// つないだ相手の PC のタスク。サイドバーのタスクの一覧(ul)の中に、相手ごとの li を並べる。行を押すと会話が開くだけで、相手への操作は無い
+export function RemoteTasks(props: Props) {
   const peers = useRemoteStatus().data?.peers;
   useDropGoneRemoteTasks(peers);
   // 覚えた相手は切れても peers に残る。出すのは、つながっている相手だけ
-  return peers?.filter((peer) => peer.connected).map((peer) => <PeerTasks key={peer.id} peer={peer} />);
+  return peers?.filter((peer) => peer.connected).map((peer) => <PeerTasks key={peer.id} peer={peer} {...props} />);
 }
 
-function PeerTasks({ peer }: { peer: RemoteView["peers"][number] }) {
+function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][number] } & Props) {
   const headingId = useId();
   const tasks = useRemoteTasks(peer);
   const heading = `相手の PC: ${peer.name}`;
-  // ID は相手が決めるので重なりうる。重なった key は古い行を残すので、並びの番号にする(行は状態を持たない)
-  const rows = tasks.data
-    ?.flatMap((workspace) => workspace.tasks.map((task) => ({ task, workspace: workspace.title })))
-    .map((row, i) => <TaskRow key={i} task={row.task} workspace={row.workspace} />);
+  const listed = tasks.data?.flatMap((workspace) =>
+    workspace.tasks.map((task) => ({ task, workspace: workspace.title })),
+  );
+  // ID は相手が決めるので重なりうる。選んだ印は最初の 1 つにだけ付ける
+  const current =
+    selected?.peerId === peer.id ? listed?.find((row) => row.task.id === selected.taskId)?.task : undefined;
+  // 重なった key は古い行を残すので、並びの番号にする
+  const rows = listed?.map(({ task, workspace }, i) => (
+    <TaskRows
+      key={i}
+      task={task}
+      workspace={workspace}
+      selected={task === current}
+      selectedAgentId={selected?.agentId}
+      onSelect={(agent) => onOpen({ peerId: peer.id, peerName: peer.name, taskId: task.id, agentId: agent?.id })}
+    />
+  ));
 
   let note;
   if (!peer.canListTasks) {
@@ -80,26 +103,75 @@ function remoteStatus(task: RemoteTaskView) {
   return activity === "idle" && task.agents.some((a) => a.status === "unknown") ? "unknown" : activity;
 }
 
-function TaskRow({ task, workspace }: { task: RemoteTaskView; workspace: string }) {
+// タスクの行と、選んでいればエージェントの行。並べる決まりは手元の行と同じ
+function TaskRows({
+  task,
+  workspace,
+  selected,
+  selectedAgentId,
+  onSelect,
+}: {
+  task: RemoteTaskView;
+  workspace: string;
+  selected: boolean;
+  selectedAgentId: string | undefined;
+  onSelect: (agent: RemoteAgentView | null) => void;
+}) {
+  const counterpart = leadOf(task);
+  const lead = counterpart?.role === "lead" ? counterpart : null;
+  // 名前を渡さない版の相手のエージェントは、行にしても区別できないので出さない
+  const members = lead && selected ? task.agents.filter((a) => a !== lead && (a.title || a.name)) : [];
+  const current = members.find((a) => a.id === selectedAgentId);
+  const open = members.filter((a) => !a.closed);
+  const closed = members.filter((a) => a.closed);
+  const agentRow = (agent: RemoteAgentView, i: number, indent: boolean) => {
+    const label = agent.title || agent.name;
+    const name = agent.name && agent.name !== label ? agent.name : undefined;
+    return (
+      <li key={i}>
+        <Row
+          indent={indent}
+          glyph={<StatusGlyph status={agent.status} />}
+          label={label}
+          sub={name}
+          tooltip={name ? `${label}（${name}）` : label}
+          note={<StatusNote status={agent.status} />}
+          selected={agent === current}
+          onClick={() => onSelect(agent)}
+        />
+      </li>
+    );
+  };
   const status = remoteStatus(task);
   return (
-    // sr-only の文は absolute なので、relative が無いと行の外に置かれて、スクロールの欄からはみ出す
-    <li className="relative flex h-8 shrink-0 items-center gap-2 pr-2.5 pl-2 text-ink/85">
-      <StatusGlyph status={status} />
-      <span title={task.title} className="min-w-0 flex-1 truncate">
-        {task.title}
-      </span>{" "}
-      <span title={workspace} className="max-w-16 shrink-0 truncate text-2xs text-ink-sub">
-        {workspace}
-      </span>{" "}
-      <span className="shrink-0 text-2xs">
-        <StatusNote status={status} />
-      </span>
+    <li className="flex flex-col gap-px">
+      <Row
+        glyph={<StatusGlyph status={status} />}
+        label={task.title}
+        labelTitle={task.title}
+        sub={workspace}
+        subTitle={workspace}
+        narrowSub
+        note={<StatusNote status={status} />}
+        selected={selected && !current}
+        onClick={() => onSelect(counterpart)}
+      />
+      {open.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a, i) => agentRow(a, i, true))}</ul>
+      )}
+      {closed.length > 0 && (
+        <div className="pl-5">
+          <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
+            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a, i) => agentRow(a, i, false))}</ul>
+          </Disclosure>
+        </div>
+      )}
     </li>
   );
 }
 
-function StatusNote({ status }: { status: ReturnType<typeof remoteStatus> }) {
+// 手元の行と違い、対応待ちは相手の PC のものだと分かる文にする。エージェントの行にも使う
+function StatusNote({ status }: { status: RemoteAgentView["status"] }) {
   if (status === "unknown") return <span className="text-ink-sub">状態不明</span>;
   const label = statusLabel(status);
   if (status !== "waiting") return <span className="sr-only">{label}</span>;

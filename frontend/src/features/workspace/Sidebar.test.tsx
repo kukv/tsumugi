@@ -32,6 +32,8 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
       switcher={<button>切り替える</button>}
       selectedTaskId={null}
       selectedAgentId={null}
+      selectedRemote={null}
+      onSelectRemote={() => {}}
       doneTaskIds={[]}
       {...handlers}
       {...props}

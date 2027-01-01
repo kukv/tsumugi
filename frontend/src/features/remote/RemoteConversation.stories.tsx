@@ -10,7 +10,7 @@ const peer: RemoteView["peers"][number] = { ...sampleActiveRemote.peers[0], canR
 const meta: Meta<typeof RemoteConversation> = {
   title: "features/RemoteConversation",
   component: RemoteConversation,
-  args: { peer, task: sampleRemoteTask, agent: sampleRemoteTask.agents[0], onLeave: () => {} },
+  args: { peerName: peer.name, peer, task: sampleRemoteTask, agent: sampleRemoteTask.agents[0], onLeave: () => {} },
   // Shell と同じく、見出しの帯の下に会話を置く
   render: (args) => (
     <div className="flex h-svh flex-col bg-surface">

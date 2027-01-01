@@ -1,3 +1,4 @@
+import { ListPlus } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import {
   errorMessage,
@@ -10,6 +11,7 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { cx } from "../../ui/cx";
+import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
@@ -35,11 +37,11 @@ function remoteAgentLabel(agent: RemoteAgentView): string {
 
 // 会話の見出し。帯の高さと余白は、手元の ConversationHeader と同じく置く側が決める
 export function RemoteConversationHeader({
-  peer,
+  peerName,
   task,
   agent,
 }: {
-  peer: Peer;
+  peerName: string;
   task: RemoteTaskView | undefined;
   agent: RemoteAgentView | undefined;
 }) {
@@ -53,17 +55,21 @@ export function RemoteConversationHeader({
       )}
       {agent && <span className="ml-1.5 min-w-0 truncate text-xs text-ink-sub">{remoteAgentLabel(agent)}</span>}
       <span
-        title={peer.name}
+        title={peerName}
         className="ml-1.5 max-w-48 shrink-0 truncate rounded-chip border border-edge px-1.5 text-2xs text-ink-sub"
       >
-        {peer.name}
+        {peerName}
       </span>
     </div>
   );
 }
 
 type Props = {
-  peer: Peer;
+  peerName: string;
+  // 無ければ、取り消したか、設定がオフ
+  peer: Peer | undefined;
+  // タスクの一覧がまだ無ければ、取得中か失敗
+  listing?: { error: string | undefined; retrying: boolean; retry: () => void } | undefined;
   // 無ければ、相手の PC でアーカイブか削除された
   task: RemoteTaskView | undefined;
   agent: RemoteAgentView | undefined;
@@ -72,12 +78,12 @@ type Props = {
 };
 
 // 会話を取る部品は Conversation だけに載せる。切れたら外れて中身が消え、戻ったら取り直す
-export function RemoteConversation({ peer, task, agent, onLeave }: Props) {
-  if (!peer.connected) {
+export function RemoteConversation({ peerName, peer, listing, task, agent, onLeave }: Props) {
+  if (!peer?.connected) {
     return (
       <Centered>
         <div className="flex flex-col items-center gap-3 text-center">
-          <p className="m-0 text-ink">{peer.name} との接続が切れました</p>
+          <p className="m-0 text-ink">{peerName} との接続が切れました</p>
           <Button variant="secondary" size="sm" onClick={onLeave}>
             手元のタスクに戻る
           </Button>
@@ -86,6 +92,27 @@ export function RemoteConversation({ peer, task, agent, onLeave }: Props) {
     );
   }
   if (!peer.canReadTimeline) return <Centered>相手の tsumugi では使えません</Centered>;
+  if (listing) {
+    return (
+      <Centered>
+        {listing.error === undefined ? (
+          <Spinner />
+        ) : (
+          <ErrorState message={listing.error} onRetry={listing.retry} retrying={listing.retrying} />
+        )}
+      </Centered>
+    );
+  }
+  if (task && task.agents.length === 0) {
+    return (
+      <Centered>
+        <EmptyState
+          icon={<ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />}
+          title="このタスクにはエージェントがいません"
+        />
+      </Centered>
+    );
+  }
   if (!task || !agent) return <Centered>相手の PC にこのタスクはありません</Centered>;
   return (
     // 別の会話へ移ったら、スクロールの位置と開いた作業を引き継がない

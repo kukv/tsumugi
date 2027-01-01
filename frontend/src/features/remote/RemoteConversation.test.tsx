@@ -44,7 +44,7 @@ function setup(overrides: Partial<Api> = {}, initial: Partial<Props> = {}) {
     const [props, setProps] = useState<Props>({ peer, task: sampleRemoteTask, agent: lead, ...initial });
     update = (p) => setProps((cur) => ({ ...cur, ...p }));
     useAgentEvents(() => {});
-    return <RemoteConversation {...props} onLeave={onLeave} />;
+    return <RemoteConversation {...props} peerName="WIN-PC" onLeave={onLeave} />;
   }
   const result = renderWithApi(<Screen />, { api: fakeApi(overrides), events });
   const set = (p: Partial<Props>) => act(() => update(p));
@@ -323,7 +323,7 @@ test.each([
   ["表示名が空", { ...member, title: "" }, "shop-api"],
   ["両方空", { ...member, name: "", title: "" }, null],
 ])("見出しにタスク名と PC 名を出す: %s", (_, agent, name) => {
-  renderWithApi(<RemoteConversationHeader peer={peer} task={sampleRemoteTask} agent={agent} />);
+  renderWithApi(<RemoteConversationHeader peerName={peer.name} task={sampleRemoteTask} agent={agent} />);
 
   expect(screen.getByRole("heading", { name: "在庫の集計" })).toBeTruthy();
   expect(screen.getByText("WIN-PC")).toBeTruthy();

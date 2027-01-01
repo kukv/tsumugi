@@ -26,6 +26,8 @@ const meta: Meta<typeof Sidebar> = {
     selectedAgentId: sampleLead.id,
     doneTaskIds: [],
     onSelect: () => {},
+    selectedRemote: null,
+    onSelectRemote: () => {},
     onSettings: () => {},
     onRename: () => {},
     onArchive: () => {},

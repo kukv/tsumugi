@@ -5,7 +5,7 @@ import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 
 // つながっている相手のタスクの一覧。変化は useAgentEvents が取り直す
-export function useRemoteTasks({ id, canListTasks }: RemoteView["peers"][number]) {
+export function useRemoteTasks({ id, canListTasks }: Pick<RemoteView["peers"][number], "id" | "canListTasks">) {
   const { api } = useApp();
   return useQuery({
     queryKey: queryKeys.remoteTasks(id),

@@ -42,7 +42,7 @@ function Screen() {
   useAgentEvents(() => {});
   return (
     <ul>
-      <RemoteTasks />
+      <RemoteTasks selected={null} onOpen={() => {}} />
     </ul>
   );
 }
@@ -76,7 +76,7 @@ const rows = () =>
 
 // 行の右端に目に見える文字(読み上げだけのものを除く)
 const visibleNote = (title: string) => {
-  const note = screen.getByText(title).closest("li")?.querySelector(":scope > span:last-child")?.cloneNode(true);
+  const note = screen.getByText(title).closest("button")?.querySelector(":scope > span:last-child")?.cloneNode(true);
   const copy = note as HTMLElement;
   copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
   return copy.textContent ?? "";
@@ -101,12 +101,13 @@ test("相手ごとの見出しの下に、ワークスペースとタスクの�
   expect(screen.getByRole("heading").getAttribute("title")).toBe("相手の PC: WIN-PC");
 });
 
-test("行は表示だけで、ボタンでもリンクでもなく、フォーカスも止めない", async () => {
-  const { container } = setup({ remoteTasks: async () => workspaces(["在庫の集計", "waiting"]) });
+test("行はボタンで、メニューは付けない", async () => {
+  setup({ remoteTasks: async () => workspaces(["在庫の集計", "waiting"]) });
   await screen.findByText("在庫の集計");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    expect.stringContaining("在庫の集計") as unknown as string,
+  ]);
   expect(screen.queryByRole("link")).toBeNull();
-  expect(container.querySelector("[tabindex], a, button")).toBeNull();
 });
 
 test.each<[string, RemoteAgentView["status"][], string, string, string]>([
@@ -298,7 +299,7 @@ test("失敗したら「再試行」で取り直せる", async () => {
   await user.click(await screen.findByRole("button", { name: "再試行" }));
   expect(await screen.findByText("在庫の集計")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "再試行" })).toBeNull();
 });
 
 test("前の一覧が残る失敗でも「再試行」を出し、取り直し中は押せない", async () => {
