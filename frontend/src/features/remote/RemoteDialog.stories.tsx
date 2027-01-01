@@ -107,6 +107,32 @@ export const 取り消しの確かめ_切断中: Story = {
   play: askRevoke,
 };
 
+const askAllow: Story["play"] = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "許可する" }));
+};
+
+export const 送信を許可している相手: Story = { decorators: [remembered({ ...connectedPeer, acceptsSend: true })] };
+
+export const 送信の許可の確かめ: Story = { decorators: [remembered(connectedPeer)], play: askAllow };
+
+export const 送信の許可をやめる失敗: Story = {
+  decorators: [
+    withApi({
+      remoteStatus: async () => ({ ...sampleRemote, peers: [{ ...connectedPeer, acceptsSend: true }] }),
+      setRemoteSend: () =>
+        Promise.reject(
+          new ApiError(
+            "conflict",
+            "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください",
+          ),
+        ),
+    }),
+  ],
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "許可をやめる" }));
+  },
+};
+
 const askAddress: Story["play"] = async () => {
   await userEvent.click(await screen.findByRole("button", { name: "アドレスを変更" }));
 };

@@ -21,6 +21,8 @@ type Props = {
   // 置く側。会話の持ち主へ送った側の発言は右に寄せ、地を少し明るくする
   side: "left" | "right";
   time: string;
+  // 送り手の名前の下に出す行。本文とは分け、長ければ切る
+  note?: string | undefined;
   // 送れなかった理由。渡すと吹き出しを危険の色で縁取り、下に「送れませんでした: 理由」を出す
   failure?: string;
   // 吹き出しの左に置く操作。発言に触れるか、操作にフォーカスを置くと見える
@@ -29,7 +31,7 @@ type Props = {
 };
 
 // 会話の 1 通。左の発言は横に頭文字、上に名前と時刻、下に吹き出し。読み上げの名前は「送り手」か「送り手 → 宛先」
-export function Message({ author, to, initial, tone, side, time, failure, action, children }: Props) {
+export function Message({ author, to, initial, tone, side, time, note, failure, action, children }: Props) {
   const right = side === "right";
   const name = to ? `${author} → ${to}` : author;
   const bubble = (
@@ -66,6 +68,11 @@ export function Message({ author, to, initial, tone, side, time, failure, action
           {to && <span className="text-ink-sub">→ {to}</span>}
           <span className="text-2xs text-idle">{time}</span>
         </div>
+        {note && (
+          <span title={note} className="max-w-full truncate text-2xs text-ink-sub">
+            {note}
+          </span>
+        )}
         {action ? (
           <div className="flex max-w-full items-center gap-1.5">
             <div className="shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">{action}</div>

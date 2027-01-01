@@ -58,6 +58,20 @@ export function useRevokeRemote(id: string) {
   return { revoke, revoking: useIsMutating({ mutationKey }) > 0 };
 }
 
+// 相手からの送信の許可を変える。失敗しても止まっていることがあるので、どちらでも取り直す。
+// changing は、許可もやめるのも含めて返事を待っているか(同じ相手に重ねて送らない)
+export function useSetRemoteSend(id: string) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  const mutationKey = ["set-remote-send", id];
+  const change = useMutation({
+    mutationKey,
+    mutationFn: (allow: boolean) => api.setRemoteSend(id, allow),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
+  });
+  return { change, changing: useIsMutating({ mutationKey }) > 0 };
+}
+
 // 覚えた相手のアドレスを直す。changing は、ダイアログを閉じて開き直したあとも、返事を待っているか(二重に送らない)。
 // sending は、返事を待っているアドレス(開き直した欄が、直す前の値に戻らないように使う)
 export function useChangeRemoteAddress(id: string) {

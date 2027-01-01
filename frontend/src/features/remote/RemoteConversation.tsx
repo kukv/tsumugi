@@ -16,7 +16,7 @@ import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { AttachmentList } from "../conversation/AttachmentList";
-import { clock, Divider, Inset } from "../conversation/itemParts";
+import { clock, Divider, Inset, viaAuthor } from "../conversation/itemParts";
 import { PermissionSummary, permissionStatusLabels } from "../conversation/PermissionCard";
 import { Answers, questionStatusLabels } from "../conversation/QuestionCard";
 import { Scroller } from "../conversation/Scroller";
@@ -271,14 +271,19 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
 
 const waitingOnPeer = "相手の PC で対応待ち";
 
-// 本文を整えて出す項目か。相手の PC の人の発言と、利用者への知らせは、書いたまま出す
+// 本文を整えて出す項目か。相手の PC の人の発言、別の PC から届いた文、利用者への知らせは、書いたまま出す
 function isFormatted(item: ItemView): boolean {
-  return item.kind === "message" && item.from !== appToUserSender && !(item.role === "user" && item.from === "");
+  return (
+    item.kind === "message" &&
+    item.via === "" &&
+    item.from !== appToUserSender &&
+    !(item.role === "user" && item.from === "")
+  );
 }
 
 function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
   // 相手の PC のアプリからの知らせ。この PC のアプリの案内に見えないようにする
-  if (item.from === appSender || item.from === appToUserSender) {
+  if (item.via === "" && (item.from === appSender || item.from === appToUserSender)) {
     return (
       <Inset>
         <Banner tone="info">
@@ -290,14 +295,22 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
   }
   const fromUser = item.role === "user";
   // 名前の無い利用者の発言は、相手の PC の人のもの(手元の「あなた」と取り違えない)
-  const author = !fromUser ? remoteAgentLabel(agent) : item.from === "" ? peer.name : displayName(item.from, agents);
+  // via の名前は渡ってこないので、相手の会話では名前の行を出さない
+  const via = item.via !== "";
+  const author = !fromUser
+    ? remoteAgentLabel(agent)
+    : via
+      ? viaAuthor
+      : item.from === ""
+        ? peer.name
+        : displayName(item.from, agents);
   const lead = fromUser ? isLeadName(item.from) : agent.role === "lead";
   return (
     <Message
       author={author}
       to={fromUser || item.to === "" ? undefined : displayName(item.to, agents)}
       initial={author.charAt(0).toUpperCase()}
-      tone={fromUser && item.from === "" ? "user" : lead ? "lead" : "agent"}
+      tone={fromUser && (via || item.from === "") ? "user" : lead ? "lead" : "agent"}
       side={item.outgoing ? "right" : "left"}
       time={clock(item.at)}
       failure={item.failure || undefined}

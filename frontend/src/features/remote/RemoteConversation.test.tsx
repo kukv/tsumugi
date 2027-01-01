@@ -617,3 +617,15 @@ test.each([
   const heading = screen.getByRole("heading").parentElement!;
   expect(heading.textContent).toBe(`在庫の集計${name ?? ""}WIN-PC`);
 });
+
+test("別の PC から届いた文は、印を付けて書いたまま出し、名前の行は出さない", async () => {
+  setup({
+    remoteTimeline: async () => only({ ...message, via: "別の PC", from: "@tsumugi", text: "**太字にしない**" }),
+  });
+
+  const sent = await screen.findByRole("article", { name: "別の PC から" });
+  expect(sent.textContent).toContain("**太字にしない**");
+  expect(sent.getAttribute("data-side")).toBe("right");
+  expect(screen.queryByText(/相手の名前/)).toBeNull();
+  expect(screen.queryByText("相手の PC の tsumugi からの通知")).toBeNull();
+});

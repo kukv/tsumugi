@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { RemoteView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleActiveRemote, sampleRemoteTask, sampleRemoteTimeline } from "../../testing/samples";
+import { sampleActiveRemote, sampleRemoteTask, sampleRemoteTimeline, sampleViaTimeline } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
 
@@ -29,6 +29,18 @@ const timeline = (omitted: number) => async () => ({ omitted, items: sampleRemot
 
 // 全部の種類の項目
 export const 通常: Story = { decorators: [withApi({ remoteTimeline: timeline(0) })] };
+
+// 相手の PC に、別の PC から届いた文。名前は渡ってこない
+export const 別のPCから届いた文: Story = {
+  decorators: [
+    withApi({
+      remoteTimeline: async () => ({
+        omitted: 0,
+        items: sampleViaTimeline.map((item) => (item.via === "" ? item : { ...item, via: "別の PC" })),
+      }),
+    }),
+  ],
+};
 
 export const 省いた項目あり: Story = { decorators: [withApi({ remoteTimeline: timeline(120) })] };
 

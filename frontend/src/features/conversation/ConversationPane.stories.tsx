@@ -14,6 +14,7 @@ import {
   sampleRewritableTimeline,
   sampleTask,
   sampleTeamAgent,
+  sampleViaTimeline,
 } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
@@ -53,6 +54,10 @@ export const リードのいるタスクのエージェント: Story = {
 // アプリからの知らせ(リードが付いた)は、吹き出しでなく案内で出る
 export const アプリからの知らせ: Story = {
   decorators: [withApi({ timeline: async () => sampleNoticeTimeline })],
+};
+
+export const 別のPCから届いた文: Story = {
+  decorators: [withApi({ timeline: async () => sampleViaTimeline })],
 };
 
 export const 会話を始め直した: Story = {

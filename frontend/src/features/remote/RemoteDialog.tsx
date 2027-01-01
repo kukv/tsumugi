@@ -8,9 +8,10 @@ import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { CopyButton } from "../conversation/CodeBlock";
 import { AddressDialog } from "./AddressDialog";
+import { AllowSendDialog } from "./AllowSendDialog";
 import { RenewKeyDialog } from "./RenewKeyDialog";
 import { RevokeDialog } from "./RevokeDialog";
-import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
+import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus, useSetRemoteSend } from "./useRemote";
 
 // 別の PC の tsumugi とつなぐ。開いているあいだだけ描くので、入力と前の失敗は閉じると消える
 export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
@@ -55,7 +56,7 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
       <div className="flex flex-col gap-5">
         <p className="m-0 text-xs text-ink-sub">
           自分の PC
-          だけをつないでください。ほかの人からもらった接続コードは入れないでください。つなぐと、互いのタスクと会話が見えます。会話に書かれた内容は、そのまま見えます
+          だけをつないでください。ほかの人からもらった接続コードは入れないでください。つなぐと、互いのタスクと会話が見えます。会話に書かれた内容は、そのまま見えます。相手からの送信は、相手ごとに許可するまで受け付けません
         </p>
         {body}
       </div>
@@ -81,6 +82,10 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
   const revoking = peers.find((peer) => peer.id === revokingId);
   // 消えた相手が同じ id で戻っても、確かめを開き直さない
   if (revokingId !== null && !revoking) setRevokingId(null);
+  // 送信の許可を確かめている相手。扱いは取り消しと同じ
+  const [allowingId, setAllowingId] = useState<string | null>(null);
+  const allowing = peers.find((peer) => peer.id === allowingId);
+  if (allowingId !== null && !allowing) setAllowingId(null);
   // アドレスを直している相手。消えるか、アドレスの役が無くなったら閉じる
   const [addressingId, setAddressingId] = useState<string | null>(null);
   const addressing = peers.find((peer) => peer.id === addressingId);
@@ -99,6 +104,7 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
                 peer={peer}
                 onRevoke={() => setRevokingId(peer.id)}
                 onChangeAddress={() => setAddressingId(peer.id)}
+                onAllowSend={() => setAllowingId(peer.id)}
               />
             ))}
           </ul>
@@ -109,6 +115,7 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
         切断されても、両方の tsumugi
         が動いていてリモート接続がオンなら、自動でつなぎ直します。つながらないようにするには、「取り消す」を押してください
       </p>
+      {allowing && <AllowSendDialog key={allowing.id} peer={allowing} onClose={() => setAllowingId(null)} />}
       {revoking && <RevokeDialog key={revoking.id} peer={revoking} onClose={() => setRevokingId(null)} />}
       {addressing && address !== null && (
         <AddressDialog key={addressing.id} peer={{ ...addressing, address }} onClose={() => setAddressingId(null)} />
@@ -121,12 +128,16 @@ function PeerRow({
   peer,
   onRevoke,
   onChangeAddress,
+  onAllowSend,
 }: {
   peer: RemoteView["peers"][number];
   onRevoke: () => void;
   onChangeAddress: () => void;
+  onAllowSend: () => void;
 }) {
   const nameId = useId();
+  // ここから呼ぶのは「許可をやめる」だけ(許可は確かめの中から)
+  const { change: stop, changing } = useSetRemoteSend(peer.id);
   // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、自分で当てる
   const press = (open: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.focus();
@@ -143,6 +154,36 @@ function PeerRow({
       </span>
       {peer.address !== null && <span className="text-xs break-all text-ink-sub">アドレス {peer.address}</span>}
       {peer.problem && <span className="text-xs text-danger">{peer.problem}</span>}
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink-sub">
+          この PC への送信: {peer.acceptsSend ? "許可しています" : "許可していません"}
+        </span>
+        {peer.acceptsSend ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-describedby={nameId}
+            loading={changing}
+            onClick={() => stop.mutate(false)}
+          >
+            許可をやめる
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-describedby={nameId}
+            onClick={press(() => {
+              // 前の失敗は消す。返事を待っている間は、その失敗を受け取れるように残す
+              if (!changing) stop.reset();
+              onAllowSend();
+            })}
+          >
+            許可する
+          </Button>
+        )}
+      </div>
+      {stop.isError && <ErrorText>{errorMessage(stop.error)}</ErrorText>}
       <div className="mt-1 flex gap-2">
         <Button variant="secondary" size="sm" aria-describedby={nameId} onClick={press(onRevoke)}>
           取り消す

@@ -513,6 +513,25 @@ function item(overrides: Partial<ItemView>): ItemView {
   };
 }
 
+// 別の PC から届いた文と、その返事。2 通目は、長い名前の PC から
+export const sampleViaTimeline: ItemView[] = [
+  item({
+    at: "2026-12-21T10:00:00Z",
+    role: "user",
+    text: "テストを流して **結果** を教えて",
+    via: "windows-pc",
+    outgoing: true,
+  }),
+  item({ at: "2026-12-21T10:00:10Z", role: "assistant", text: "全部通りました。" }),
+  item({
+    at: "2026-12-21T10:00:20Z",
+    role: "user",
+    text: "ありがとう",
+    via: "long-pc-name-".repeat(5).slice(0, 64),
+    outgoing: true,
+  }),
+];
+
 // リードの会話(バックエンドの timeline.buildLead の形)。あなたの指示(右)とリードの返事(左)だけが吹き出しで、
 // エージェントを作った指示、送った文、届いた報告は作業の行にまとまる。あなたがエージェントに書いたことの写しは出ない
 export const sampleLeadTimeline: ItemView[] = [
