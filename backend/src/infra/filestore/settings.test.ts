@@ -89,7 +89,7 @@ describe("AI の設定", () => {
       .settings()
       .save(new settings.Settings({ locations: undefined, ai }));
     expect((await open(abs(dir)).settings().load()).ai).toEqual(ai);
-    expect(savedSettings(dir).ai).toEqual({
+    expect(savedSettings(dir)["ai"]).toEqual({
       claude: { enabled: true, model: "sonnet", effort: "low" },
       openai: { enabled: true, model: "", effort: "" },
       lead: { ai: "claude", model: "opus", effort: "high" },
