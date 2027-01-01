@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteAgentView, type RemoteView, type RemoteWorkspaceView } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useAgentEvents } from "../../app/useAgentEvents";
 import { fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleRemote } from "../../testing/samples";
+import type { RemoteTarget } from "./OpenedRemote";
 import { RemoteTasks } from "./RemoteTasks";
 
 type Peer = RemoteView["peers"][number];
@@ -38,16 +39,16 @@ const workspaces = (...tasks: [title: string, ...statuses: RemoteAgentView["stat
 ];
 
 // Shell と同じく、bun のイベントを受けながら描く
-function Screen() {
+function Screen({ selected = null }: { selected?: RemoteTarget | null }) {
   useAgentEvents(() => {});
   return (
     <ul>
-      <RemoteTasks selected={null} onOpen={() => {}} />
+      <RemoteTasks selected={selected} onOpen={() => {}} />
     </ul>
   );
 }
 
-function setup(overrides: Partial<Api> = {}, initial: Peer[] = [peer]) {
+function setup(overrides: Partial<Api> = {}, initial: Peer[] = [peer], selected: RemoteTarget | null = null) {
   let peers = initial;
   const listeners = new Set<(e: AgentEvent) => void>();
   const events: ConnectAgentEvents = (onEvent) => {
@@ -56,7 +57,10 @@ function setup(overrides: Partial<Api> = {}, initial: Peer[] = [peer]) {
   };
   const emit = (e: AgentEvent) => act(() => listeners.forEach((l) => l(e)));
   const remoteStatus = vi.fn(async () => ({ ...sampleRemote, peers }));
-  const result = renderWithApi(<Screen />, { api: fakeApi({ remoteStatus, ...overrides }), events });
+  const result = renderWithApi(<Screen selected={selected} />, {
+    api: fakeApi({ remoteStatus, ...overrides }),
+    events,
+  });
   const setPeers = (next: Peer[]) => {
     peers = next;
     emit({ type: "remote" });
@@ -356,4 +360,59 @@ test("ある相手の取り直し中でも、ほかの相手の取り直しは�
   emit({ type: "remoteTasks", peerId: "peer-2" });
   await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(4));
   expect(remoteTasks.mock.calls[3]).toEqual(["peer-2"]);
+});
+
+// リードと、開いているエージェントと、クローズ済みのエージェントのいるタスク
+const member = (id: string, extra: Partial<RemoteAgentView> = {}) =>
+  agent("idle", { id, name: id, title: id, ...extra });
+const team = (id: string, ...added: RemoteAgentView[]) => ({
+  id,
+  title: id,
+  agents: [member("lead", { role: "lead" }), ...added, member("api"), member("old", { closed: true })],
+});
+const listOf = (...tasks: RemoteWorkspaceView["tasks"]): RemoteWorkspaceView[] => [{ title: "仕事用", tasks }];
+const target = (taskId: string): RemoteTarget => ({ peerId: peer.id, peerName: peer.name, taskId, agentId: "lead" });
+const current = () => [...document.querySelectorAll('[aria-current="true"]')];
+
+test.each([
+  ["タスクの行", /^team /, listOf(team("new"), team("team"))],
+  ["エージェントの行", /^api /, listOf(team("team", member("web")))],
+])("一覧の上に行が増えても、フォーカスと開いた欄は同じ%sに残る", async (_, name, next) => {
+  const user = userEvent.setup();
+  const remoteTasks = vi.fn<Api["remoteTasks"]>(async () => listOf(team("team")));
+  const { emit } = setup({ remoteTasks }, [peer], target("team"));
+  await user.click(await screen.findByRole("button", { name: /クローズ済み 1/ }));
+  const focused = screen.getByRole("button", { name });
+  act(() => focused.focus());
+
+  remoteTasks.mockImplementation(async () => next);
+  emit({ type: "remoteTasks", peerId: peer.id });
+  await waitFor(() => expect(screen.getByRole("list", { name: "相手の PC: WIN-PC" }).textContent).toMatch(/new|web/));
+
+  expect(document.activeElement).toBe(focused);
+  expect(focused.textContent).toMatch(name);
+  expect(screen.getByRole("button", { name: /クローズ済み 1/ }).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("同じ ID のタスクとエージェントが並んでも、全部の行を出し、選んだ印は 1 つだけ", async () => {
+  const errors = vi.spyOn(console, "error");
+  onTestFinished(() => errors.mockRestore());
+  const user = userEvent.setup();
+  const twice = team("team", member("api"), member("old", { closed: true }));
+  setup({ remoteTasks: async () => listOf(twice, structuredClone(twice)) }, [peer], target("team"));
+
+  await user.click(await screen.findByRole("button", { name: /クローズ済み 2/ }));
+
+  expect(screen.getAllByRole("button", { name: /^team / })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /^api / })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /^old / })).toHaveLength(2);
+  expect(current()).toHaveLength(1);
+  expect(errors).not.toHaveBeenCalled();
+});
+
+test("表示名が名前と同じエージェントの行は、名前を添えない", async () => {
+  setup({ remoteTasks: async () => listOf(team("team")) }, [peer], target("team"));
+  const button = await screen.findByRole("button", { name: /^api / });
+  expect(button.textContent).toBe("api 待機中");
+  expect(button.getAttribute("title")).toBe("api");
 });

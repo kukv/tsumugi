@@ -37,10 +37,10 @@ function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][numbe
   // ID は相手が決めるので重なりうる。選んだ印は最初の 1 つにだけ付ける
   const current =
     selected?.peerId === peer.id ? listed?.find((row) => row.task.id === selected.taskId)?.task : undefined;
-  // 重なった key は古い行を残すので、並びの番号にする
+  const keys = rowKeys(listed?.map((row) => row.task) ?? []);
   const rows = listed?.map(({ task, workspace }, i) => (
     <TaskRows
-      key={i}
+      key={keys[i]}
       task={task}
       workspace={workspace}
       selected={task === current}
@@ -103,6 +103,17 @@ function remoteStatus(task: RemoteTaskView) {
   return activity === "idle" && task.agents.some((a) => a.status === "unknown") ? "unknown" : activity;
 }
 
+// 行の key。並びの番号だと、上に行が増えたときにフォーカスと開いた欄が別の行に移る。
+// ID は相手が決めるので重なりうるため、その ID の何番目かを添える(重なった key は古い行を残す)
+function rowKeys(rows: readonly { id: string }[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map(({ id }) => {
+    const nth = seen.get(id) ?? 0;
+    seen.set(id, nth + 1);
+    return JSON.stringify([id, nth]);
+  });
+}
+
 // タスクの行と、選んでいればエージェントの行。並べる決まりは手元の行と同じ
 function TaskRows({
   task,
@@ -124,11 +135,12 @@ function TaskRows({
   const current = members.find((a) => a.id === selectedAgentId);
   const open = members.filter((a) => !a.closed);
   const closed = members.filter((a) => a.closed);
-  const agentRow = (agent: RemoteAgentView, i: number, indent: boolean) => {
+  const keys = rowKeys(members);
+  const agentRow = (agent: RemoteAgentView, indent: boolean) => {
     const label = agent.title || agent.name;
     const name = agent.name && agent.name !== label ? agent.name : undefined;
     return (
-      <li key={i}>
+      <li key={keys[members.indexOf(agent)]}>
         <Row
           indent={indent}
           glyph={<StatusGlyph status={agent.status} />}
@@ -157,12 +169,12 @@ function TaskRows({
         onClick={() => onSelect(counterpart)}
       />
       {open.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a, i) => agentRow(a, i, true))}</ul>
+        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a) => agentRow(a, true))}</ul>
       )}
       {closed.length > 0 && (
         <div className="pl-5">
           <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
-            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a, i) => agentRow(a, i, false))}</ul>
+            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, false))}</ul>
           </Disclosure>
         </div>
       )}

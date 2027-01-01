@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteView, type RemoteWorkspaceView, type WorkspaceView } from "../api/client";
@@ -15,6 +15,7 @@ import {
   sampleTeamTask,
   sampleTree,
 } from "../testing/samples";
+import { stubScroll } from "../testing/stubScroll";
 import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { Shell } from "./Shell";
 
@@ -54,6 +55,8 @@ const composer = (agent: string) => screen.findByRole("textbox", { name: `あな
 
 async function start(overrides: Partial<Api> = {}) {
   const user = userEvent.setup();
+  // 通知から開くと確認まで送るが、jsdom には無い
+  stubScroll();
   let peers = [peer];
   let remote = true;
   const listeners = new Set<(e: AgentEvent) => void>();
@@ -346,4 +349,120 @@ test("相手の会話を開いていることは、localStorage に書かない"
   await openRemote();
 
   expect(JSON.stringify({ ...localStorage })).toBe(before);
+});
+
+// 手元の 2 つのタスク。コールバックを揃える(A)のエージェントの状態を変える
+const teamTree = (status: "working" | "idle"): WorkspaceView[] => [
+  {
+    ...sampleTree[0],
+    tasks: [sampleTask, { ...sampleTeamTask, agents: sampleTeamTask.agents.map((a) => ({ ...a, status })) }],
+  },
+];
+
+test("通知で別のタスクへ移っても、相手の会話の間に付いた完了は残る", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let tree = teamTree("working");
+  const { user, openRemote, setViewing, emit, queryClient } = await start({ tree: async () => tree });
+  await user.click(await row("コールバックを揃える 作業中"));
+  await openRemote();
+  tree = teamTree("idle");
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  await row("コールバックを揃える 完了");
+  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(""));
+  const before = setViewing.mock.calls.length;
+
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_01" });
+
+  await waitFor(noFooter);
+  expect(await row("コールバックを揃える 完了")).toBeTruthy();
+  expect(setViewing.mock.calls.slice(before)).toEqual([[sampleAgent.id]]);
+});
+
+// まだツリーに無いタスク
+const addedAgent = { ...sampleAgent, id: "added-agent" };
+const added = { ...sampleTask, id: "added", name: "added", title: "added", agents: [addedAgent] };
+const withAdded: WorkspaceView[] = [{ ...sampleTree[0], tasks: [...sampleTree[0].tasks, added] }, sampleTree[1]];
+
+test("通知の会話がまだツリーに無ければ、相手の会話を出したままにし、出てから移る", async () => {
+  let tree = sampleTree;
+  const { openRemote, emit, queryClient } = await start({ tree: async () => tree });
+  await openRemote();
+
+  emit({ type: "open", taskId: added.id, agentId: addedAgent.id, requestId: "req_01" });
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(await footer()).toBeTruthy();
+
+  tree = withAdded;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  expect(await heading("added")).toBeTruthy();
+  noFooter();
+});
+
+test("相手の会話を開くと、待っていた通知の行き先を捨てる", async () => {
+  let tree = sampleTree;
+  const { openRemote, emit, queryClient } = await start({ tree: async () => tree });
+  emit({ type: "open", taskId: added.id, agentId: addedAgent.id, requestId: "req_01" });
+  await openRemote();
+
+  tree = withAdded;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  await row(/^added (?!の)/);
+
+  expect(await footer()).toBeTruthy();
+});
+
+test("相手の会話を開くと、手元の名前を変える欄を捨てる", async () => {
+  const { user } = await start();
+  await user.click(screen.getByRole("button", { name: "fix-warden-login のメニュー" }));
+  await user.click(screen.getByRole("button", { name: "名前を変更" }));
+  await screen.findByRole("textbox", { name: "タスク名" });
+
+  // macOS の WebKit と同じく、押してもフォーカスが移らないので、欄は離れないまま消える
+  fireEvent.click(await remoteRow());
+  await footer();
+  await user.click(await row(/^fix-warden-login (?!の)/));
+
+  expect(await heading("fix-warden-login")).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "タスク名" })).toBeNull();
+});
+
+test.each<[string, RemoteWorkspaceView["tasks"][number]["agents"], string]>([
+  ["リード", [...remoteList[0].tasks[0].agents].reverse(), sampleLead.id],
+  ["リードがいなければ先頭", remoteList[0].tasks[0].agents.slice(1), sampleTeamAgent.id],
+])("エージェントのいないタスクにエージェントが増えると、会話を出す: %s", async (_, agents, expected) => {
+  const { user, emit, remoteTasks, remoteTimeline } = await start();
+  await user.click(await row(/^誰もいないタスク/));
+  await screen.findByText("このタスクにはエージェントがいません");
+
+  remoteTasks.mockResolvedValue([{ title: "仕事用", tasks: [{ id: "empty", title: "誰もいないタスク", agents }] }]);
+  emit({ type: "remoteTasks", peerId: peer.id });
+
+  await footer();
+  expect(remoteTimeline.mock.calls).toEqual([[peer.id, expected]]);
+});
+
+test("設定をオフにしたあとは、remoteStatus も remoteTasks も呼ばない", async () => {
+  const remoteStatus = vi.fn<Api["remoteStatus"]>(async () => ({ ...sampleActiveRemote, peers: [peer] }));
+  const { openRemote, turnOff, emit, remoteTasks } = await start({ remoteStatus });
+  await openRemote();
+  await turnOff();
+  await screen.findByText("WIN-PC との接続が切れました");
+  const calls = [remoteStatus.mock.calls.length, remoteTasks.mock.calls.length];
+
+  emit({ type: "remote" });
+  emit({ type: "remoteTasks", peerId: peer.id });
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+
+  expect([remoteStatus.mock.calls.length, remoteTasks.mock.calls.length]).toEqual(calls);
+});
+
+test("設定がオフの PC では、remoteStatus も remoteTasks も 1 度も呼ばない", async () => {
+  const remoteStatus = vi.fn<Api["remoteStatus"]>(async () => ({ ...sampleActiveRemote, peers: [peer] }));
+  const remoteTasks = vi.fn<Api["remoteTasks"]>(async () => remoteList);
+  renderWithApi(<Shell />, { api: fakeApi({ remoteStatus, remoteTasks }) });
+  await composer("warden-tf");
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(remoteStatus).not.toHaveBeenCalled();
+  expect(remoteTasks).not.toHaveBeenCalled();
 });

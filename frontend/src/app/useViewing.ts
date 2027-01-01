@@ -23,13 +23,15 @@ export function useViewing() {
   const [remoteTarget, setRemoteTarget] = useState<RemoteTarget | null>(null);
   useAgentEvents((target) => {
     setOpenTarget(target);
-    setRemoteTarget(null);
     // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
     setRenamingTaskId((id) => (id === target.taskId ? id : null));
   });
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
+  // 通知では、手元がその会話に変わってから相手の会話を離れる。先に離れると、間の描画で前の手元の会話を見たことになる。
+  // effect でなく描画中に合わせるので、間の描画は出ない
+  if (remoteTarget && openTarget && openTarget.agentId === agent?.id) setRemoteTarget(null);
   const windowFocused = useWindowFocused();
   // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき。相手の会話の間は手元を見ていない
   const viewingTaskId =
