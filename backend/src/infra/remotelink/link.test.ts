@@ -672,7 +672,8 @@ test("addresses は、この PC の外から届く IPv4 だけを、つなぎ口
 // JSON で 1 文字が 6 バイトに膨らむ文字を、上限まで詰める
 test("一番膨らむ送信の頼みも、1 通の上限に収まる", () => {
   const worst = "\u0001";
-  const text = worst.repeat(remote.maxSendLength);
+  // 見える文字が 1 つも無い文は送れないので、最後の 1 文字だけを見える文字にする
+  const text = `${worst.repeat(remote.maxSendLength - 1)}a`;
   const sendId = worst.repeat(64);
   expect(remote.isSend(text, sendId)).toBe(true);
   const request: remote.Message = {
