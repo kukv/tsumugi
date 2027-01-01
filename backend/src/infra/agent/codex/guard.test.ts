@@ -215,7 +215,7 @@ describe.skipIf(cannotListen)("TestOpenGuard", () => {
     "許したものは 0、断ったものは 2 と理由で終わる",
     async () => {
       const wt = tempDir();
-      const dir = fspath.newAbs(path.join(tempDir(), "口 x"));
+      const dir = fspath.newAbs(path.join(tempDir(false), "口 x"));
       const g = await newOpenGuard({ dir, bun })(startOptions(scope(wt), wt));
       try {
         expect(g.profile).toBeUndefined();

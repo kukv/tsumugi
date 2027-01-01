@@ -218,7 +218,8 @@ export function newOpenGuard(o: {
     await mkdir(dir.toString(), { recursive: true, mode: 0o700 });
     await chmod(dir.toString(), 0o700);
 
-    const name = randomBytes(16).toString("base64url");
+    // ソケットのパスに上限があるので、長さは推測もぶつかりもしない範囲で短くする
+    const name = randomBytes(12).toString("base64url");
     const file = dir.join(`${name}.js`).toString();
     const address = isWindows ? `\\\\.\\pipe\\tsumugi-${name}` : dir.join(name).toString();
     if (!isWindows && Buffer.byteLength(address) > maxSocketPath) {
