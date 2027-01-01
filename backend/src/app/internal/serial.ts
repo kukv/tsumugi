@@ -5,10 +5,20 @@
 export class Serial {
   // 最後に積んだ仕事が終わると決まる Promise。投げても次へ進めるよう、失敗を飲み込んだもの
   private tail: Promise<void> = Promise.resolve();
+  private queued = 0;
+
+  // waiting は、積んだがまだ始まっていない仕事の数。
+  get waiting(): number {
+    return this.queued;
+  }
 
   // fn を前の仕事のあとに動かし、その結果を返す。fn が投げたものは、この呼び出しにだけ返る。
   run<T>(fn: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(() => fn());
+    this.queued++;
+    const result = this.tail.then(() => {
+      this.queued--;
+      return fn();
+    });
     this.tail = result.then(
       () => undefined,
       () => undefined,

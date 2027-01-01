@@ -141,11 +141,13 @@ export class Session {
   // receive は別の PC から届いた文を、send と同じように起動して記録し、送る。
   // admit は起動の前(受け付けない文で起こさないため)と、記録の直前に呼ぶ。
   // 記録できたあとと、残ったか分からないときは投げずに返す(投げると、送った側が「届いていない」と読む)。
+  // 記録の直前で断るときは、この呼び出しで起こして使わなかったプロセスを止める(渡すものが無いと作業中のままになる)。
   receive(m: Incoming, signal?: AbortSignal): Promise<Received> {
     const { id, mu } = this.journal;
     return this.op.run(async (): Promise<Received> => {
       await this.requireSendable(signal);
       m.admit();
+      const wasStopped = (await this.runner.running()) === undefined;
       const p = await this.courier.startAndFlush(signal);
       const messageID = this.deps.newMessageID();
       const ev: timeline.MessageEvent = {
@@ -158,7 +160,11 @@ export class Session {
       };
       const saved = await mu.run(async () => {
         // ここから記録の呼び出しまで、await を挟まない
-        m.admit();
+        try {
+          m.admit();
+        } catch (err) {
+          return { refusal: err };
+        }
         try {
           await this.journal.recordLocked(ev, signal);
           return "saved";
@@ -178,6 +184,10 @@ export class Session {
           return "left";
         }
       });
+      if (typeof saved === "object") {
+        if (wasStopped) await this.stopUnused(p);
+        throw saved.refusal;
+      }
       if (saved === "unknown") return { kind: "unconfirmed", messageID };
       // エラーのあとに残っていた文は、画面に出すだけにする
       if (saved === "left") return { kind: "recorded" };
@@ -194,6 +204,22 @@ export class Session {
       }
       return { kind: "accepted" };
     });
+  }
+
+  // stopUnused は、p に何も渡しておらず、待っている操作も無ければ止める。op を持って呼ぶ。
+  // 待ちは送信かを区別しない。止め終わるまで op を持つので、あとから来た送信は、止まってから起動し直す。
+  // 止められなくても投げない(呼び出し元は断った理由を返す)。
+  private async stopUnused(p: Process): Promise<void> {
+    const untouched = await this.journal.mu.run(async () => this.runner.isUntouched(p));
+    if (!untouched || this.op.waiting > 0) return;
+    try {
+      await this.runner.stop();
+    } catch (err) {
+      console.error("使わなかったエージェントを止められません", {
+        agent: this.journal.id.toString(),
+        err: err instanceof Error ? err.name : typeof err,
+      });
+    }
   }
 
   // hasMessage は記録に messageID の発言があるかを返す。記録を読めなければ投げる。

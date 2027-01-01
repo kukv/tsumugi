@@ -6,7 +6,18 @@ import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
 import { settle } from "../apptest/settle";
-import { type Env, events, newEnv, permissionEvent, permissionItem, send, turnEnd, waitStatus } from "./helpers.test";
+import {
+  deliver,
+  type Env,
+  events,
+  fromEvent,
+  newEnv,
+  permissionEvent,
+  permissionItem,
+  send,
+  turnEnd,
+  waitStatus,
+} from "./helpers.test";
 import type { Incoming } from "./session";
 
 const text = "届いた文の目印";
@@ -181,6 +192,165 @@ describe("記録する直前の確かめ", () => {
     await expect(done).rejects.toBe(refusal);
     expect(await messages(e)).toHaveLength(1);
     expect(e.cli.last().sent()).toEqual(["最初"]);
+  });
+});
+
+// 起動の前の確かめは通し、記録の直前で断る。onRefuse は断る直前に呼ぶ(そのときの起こしたプロセスに手を入れるため)
+function refusingBeforeRecord(onRefuse: () => void = () => {}) {
+  const refusal = new Error("断る");
+  let calls = 0;
+  const { m } = incoming({
+    admit: () => {
+      if (++calls < 2) return;
+      onRefuse();
+      throw refusal;
+    },
+  });
+  return { m, refusal };
+}
+
+// 起動を待たせて receive を始め、meanwhile を呼んでから起動させる
+async function receiveHeld(e: Env, m: Incoming, meanwhile: () => Promise<void> = async () => {}) {
+  const release = e.cli.holdStart();
+  const done = receive(e, m);
+  done.catch(() => {});
+  await settle();
+  const other = meanwhile();
+  other.catch(() => {});
+  await settle();
+  release();
+  return { done, other };
+}
+
+describe("断ったときに、起こしたエージェントを止める", () => {
+  test("停止中に届いて起動のあとで断ると停止中に戻り、次の送信で起動して届く", async () => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    const { done } = await receiveHeld(e, m);
+
+    await expect(done).rejects.toBe(refusal);
+    expect(e.cli.last().stops()).toBe(1);
+    expect(e.m.status(e.id)).toBe("stopped");
+    expect(await events(e)).toEqual([]);
+    expect(await e.box.list(e.id)).toEqual([]);
+
+    expect(await receive(e)).toEqual({ kind: "accepted" });
+    expect(e.cli.starts()).toHaveLength(2);
+    expect(e.cli.last().sent()).toEqual([text]);
+  });
+
+  test.each<[string, (e: Env) => Promise<void>, string]>([
+    ["手元の送信", (e) => send(e, "手元の文"), "手元の文"],
+    ["リードからの文", (e) => deliver(e, fromEvent("lead", "頼む")), "［lead より］頼む"],
+  ])("起動中に%sが重なったら止めず、その文が届く", async (_, other, want) => {
+    const e = newEnv("");
+    const { m, refusal } = refusingBeforeRecord();
+    const held = await receiveHeld(e, m, () => other(e));
+
+    await expect(held.done).rejects.toBe(refusal);
+    await held.other;
+    expect(e.cli.starts()).toHaveLength(1);
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.cli.last().sent()).toEqual([want]);
+    expect(e.m.status(e.id)).toBe("working");
+  });
+
+  test("止めている途中に来た送信は、止め終わってから起動し直して届く", async () => {
+    const e = newEnv("");
+    let release = () => {};
+    const { m, refusal } = refusingBeforeRecord(() => {
+      release = e.cli.last().holdStop();
+    });
+    const done = receive(e, m);
+    done.catch(() => {});
+    await e.watch.until("停止の途中", () => e.cli.processes()[0]?.stops() === 1);
+    const sent = send(e, "手元の文");
+    await settle();
+    expect(e.cli.starts()).toHaveLength(1);
+    release();
+
+    await expect(done).rejects.toBe(refusal);
+    await sent;
+    expect(e.cli.starts()).toHaveLength(2);
+    expect(e.cli.processes()[0]?.sent()).toEqual([]);
+    expect(e.cli.last().sent()).toEqual(["手元の文"]);
+    expect(e.m.status(e.id)).toBe("working");
+  });
+
+  test("溜まった文を流したあとなら止めない", async () => {
+    const e = newEnv("");
+    await e.m.enqueue(e.id, fromEvent("lead", "溜めた文"));
+    const { m, refusal } = refusingBeforeRecord();
+
+    await expect(receive(e, m)).rejects.toBe(refusal);
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.cli.last().sent()).toEqual(["［lead より］溜めた文"]);
+    expect(e.m.status(e.id)).toBe("working");
+  });
+
+  test.each([
+    ["待機中", true, "idle"],
+    ["作業中", false, "working"],
+  ] as const)("もともと動いていた%sのエージェントは止めない", async (_, idle, want) => {
+    const e = newEnv("");
+    await send(e, "最初");
+    if (idle) {
+      e.cli.last().emit(turnEnd());
+      await waitStatus(e, "idle");
+    }
+    const { m, refusal } = refusingBeforeRecord();
+
+    await expect(receive(e, m)).rejects.toBe(refusal);
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.m.status(e.id)).toBe(want);
+  });
+
+  test("起こしたプロセスが確認を待っていたら、記録を増やさないよう止めない", async () => {
+    const e = newEnv("");
+    const release = e.tl.holdAppend((ev) => ev.kind === "permission_request");
+    let refused = false;
+    const { m, refusal } = refusingBeforeRecord(() => {
+      refused = true;
+    });
+    const listed = e.box.holdList();
+    const done = receive(e, m);
+    done.catch(() => {});
+    await e.watch.until("溜め置きの読み取り", () => e.box.listsWaiting() === 1);
+    e.cli.last().emit(permissionEvent("r1"));
+    await e.watch.until("確認の保存", () => e.tl.appendsWaiting() === 1);
+    release();
+    await waitStatus(e, "waiting");
+    listed();
+
+    await expect(done).rejects.toBe(refusal);
+    expect(refused).toBe(true);
+    expect(e.cli.last().stops()).toBe(0);
+    expect((await events(e)).map((ev) => ev.kind)).toEqual(["permission_request"]);
+  });
+
+  test("止めるのに失敗しても元の断りを投げ、ログは種類だけ", async () => {
+    const e = newEnv("");
+    let restore = () => {};
+    const { m, refusal } = refusingBeforeRecord(() => {
+      const p = e.cli.last();
+      const stop = p.stop.bind(p);
+      p.stop = async () => {
+        throw new TypeError(`止められません ${text}`);
+      };
+      restore = () => {
+        p.stop = stop;
+      };
+    });
+
+    const { got, logged } = await quietly(() =>
+      receive(e, m).then(
+        () => undefined,
+        (err: unknown) => err,
+      ),
+    );
+    restore();
+    expect(got).toBe(refusal);
+    expect(logged).toEqual([[expect.any(String), { agent: e.id.toString(), err: "TypeError" }]]);
   });
 });
 
