@@ -37,6 +37,7 @@ export function RenewKeyDialog({ canRenew, broken, peers, onClose }: Props) {
           <Button
             variant="danger"
             loading={renewing}
+            disabled={onlyError}
             onClick={() => renew.mutate({ broken, peers }, { onSuccess: onClose })}
           >
             再作成
@@ -75,13 +76,11 @@ export function RenewKeyDialog({ canRenew, broken, peers, onClose }: Props) {
                 </ul>
               </div>
             )}
-            {(shown.broken || known) && (
-              <p className="m-0">
-                切断中の PC には古い記録が残ります。相手の PC
-                でも取り消してください。鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC
-                が一覧に残っていないか確かめてください
-              </p>
-            )}
+            <p className="m-0">
+              {(shown.broken || known) && "切断中の PC には古い記録が残ります。相手の PC でも取り消してください。"}
+              {/* 前に取り消した相手や、途中まで消えて押し直したときは、0 台でも相手の PC に古い記録が残りうる */}
+              鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC が一覧に残っていないか確かめてください
+            </p>
           </>
         )}
         {renew.isError && <ErrorText>{errorMessage(renew.error)}</ErrorText>}

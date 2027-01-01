@@ -4001,14 +4001,14 @@ describe("鍵の再作成", () => {
   test.each([
     ["オフにする", false],
     ["オフにしてオンにする", true],
-  ])("消せないのと%sが重なったら、オフの文で終わる", async (_, on) => {
+  ])("消せないのと%sが重なったら、消せなかったことを伝える", async (_, on) => {
     const a = await keyOnly();
     a.store.repository.failClear = true;
     const { done, gate } = await clearing(a);
     a.service.stop();
     if (on) a.service.start();
     gate.open();
-    await fails(done, off);
+    await fails(done, renewFailed);
     await a.service.settled();
     await settle();
     expect([held(a), canRenew(a), clock.pending, net.listeners.size]).toEqual([on, on, 0, 0]);

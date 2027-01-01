@@ -781,6 +781,7 @@ const renewUnreadable =
   "読めないので、一覧は出せません。先に、設定でリモート接続をオフにしてからオンに戻し、直らないか試してください";
 const oldRecords =
   "切断中の PC には古い記録が残ります。相手の PC でも取り消してください。鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC が一覧に残っていないか確かめてください";
+const renewLeaked = "鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC が一覧に残っていないか確かめてください";
 const keyed = (...peers: RemoteView["peers"]): RemoteView => ({ ...remembered(...peers), canRenewKey: true });
 const unreadable = "この PC の鍵か、覚えた相手の記録を読めないので、リモート接続を使えません";
 const brokenView: RemoteView = { ...sampleRemote, blocked: unreadable, canRenewKey: true };
@@ -848,10 +849,10 @@ test("確かめに覚えている相手が全部出て、やめると呼ばな�
   expect(renewRemoteKey).not.toHaveBeenCalled();
 });
 
-test("相手がいなければ、一覧と古い記録の文を出さない", async () => {
+test("相手がいなければ、一覧と切断中の PC の文は出さず、漏れた疑いの文は出す", async () => {
   const { user } = openKeyed(keyed());
   await askRenew(user);
-  expect(paragraphs()).toEqual([renewLeadEmpty]);
+  expect(paragraphs()).toEqual([renewLeadEmpty, renewLeaked]);
   expect(within(renewDialog()).queryByRole("group")).toBeNull();
 });
 
@@ -878,7 +879,7 @@ test("送る前は、読み直しに合わせて接続の状態と相手の増�
   );
   set(keyed());
   await reload();
-  await waitFor(() => expect(paragraphs()).toEqual([renewLeadEmpty]));
+  await waitFor(() => expect(paragraphs()).toEqual([renewLeadEmpty, renewLeaked]));
 });
 
 test("送る前に作り直せなくなったら閉じて、戻っても開かない", async () => {
@@ -956,10 +957,10 @@ test("送っている間は、開き直しても二重に送らず、送った�
 
 const renewFailure = "鍵を再作成できませんでした。もう一度試してください";
 
-test("失敗のあと別の tsumugi が使っていたら、理由だけを出して閉じない", async () => {
+test("失敗のあと別の tsumugi が使っていたら、理由だけを出して閉じず、作り直せるまで押せない", async () => {
   let fail: (e: unknown) => void = () => {};
   const renewRemoteKey = () => new Promise<void>((_, reject) => (fail = reject));
-  const { user, set } = openKeyed(keyed(connectedPeer), { renewRemoteKey });
+  const { user, set, reload } = openKeyed(keyed(connectedPeer), { renewRemoteKey });
   await askRenew(user);
   await user.click(inRenew("再作成"));
   set({ ...sampleRemote, blocked: "別の tsumugi が使っています", canRenewKey: false });
@@ -967,6 +968,12 @@ test("失敗のあと別の tsumugi が使っていたら、理由だけを出�
   await waitFor(() => expect(paragraphs()).toEqual([renewFailure]));
   expect(screen.queryByRole("region", { name: "この PC の鍵", hidden: true })).toBeNull();
   expect(forgotten()).toEqual([]);
+  expect(inRenew("再作成").disabled).toBe(true);
+
+  set(keyed(connectedPeer));
+  await reload();
+  await waitFor(() => expect(inRenew("再作成").disabled).toBe(false));
+  expect(paragraphs()).toEqual([renewLead, oldRecords, renewFailure]);
 });
 
 // 確かめを開いて送る。失敗は fail で起こす

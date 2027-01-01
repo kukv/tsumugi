@@ -325,7 +325,7 @@ export class Service implements RemoteSwitch {
       .then(() => (next === this.generation ? this.load(next) : undefined));
     await this.loading;
     if (cleared) return;
-    this.check(next);
+    // 途中でオフになっていても、世代は見ない。オフの文で終わると、鍵と記録が残ったことが分からない
     throw new ConflictError(this.blocked === usedByOther ? usedByOther : renewFailed);
   }
 
