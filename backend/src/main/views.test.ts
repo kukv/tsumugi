@@ -535,6 +535,7 @@ describe("remoteView", () => {
       waitingNumber: undefined,
       blocked: undefined,
       listenError: undefined,
+      canRenewKey: false,
     });
     expect(view.peers.map((p) => p.address)).toEqual(["192.0.2.1", null]);
   });

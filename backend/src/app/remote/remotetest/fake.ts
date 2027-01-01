@@ -168,6 +168,9 @@ export class MemoryRepository implements Repository {
   failPeer = false;
   failRemove = false;
   failClear = false;
+  clears = 0;
+  // 開くまで clear を返さない
+  clearGate: Gate | undefined;
 
   async load(): Promise<Saved> {
     this.loads++;
@@ -200,6 +203,8 @@ export class MemoryRepository implements Repository {
 
   // saveGate では待たない。先に呼んだ保存より前に消すと、テストで分かる
   async clear(): Promise<void> {
+    this.clears++;
+    await this.clearGate?.opened;
     if (this.failClear) throw new Error("peers.json を消せません: EACCES");
     this.peers.clear();
     this.identity = undefined;
