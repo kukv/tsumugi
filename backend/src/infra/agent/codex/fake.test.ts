@@ -13,13 +13,16 @@ type Handler = (params: Obj, s: FakeServer) => Obj;
 
 export type Received = { readonly server: FakeServer; readonly method: string; readonly params: Obj };
 
+// 開いた守り。deny は、フックが道具を断ったことにする。
+type FakeGuard = { readonly opts: StartOptions; closed: boolean; deny: (d: Denied) => void };
+
 export const threadID = "th-1";
 
 // FakeCodex は起こされた偽の app-server の全部。on で返事を差し替える。
 export class FakeCodex {
   readonly servers: FakeServer[] = [];
   readonly received: Received[] = [];
-  readonly guards: { readonly opts: StartOptions; closed: boolean; deny: (d: Denied) => void }[] = [];
+  readonly guards: FakeGuard[] = [];
   turns = 0;
   #wake: (() => void)[] = [];
   readonly #handlers: Record<string, Handler> = {
@@ -69,7 +72,7 @@ export class FakeCodex {
 
   // openGuard は、フックを信頼済みにする引数が trust だけの守りを開く。
   readonly openGuard: OpenGuard = (opts) => {
-    const row = { opts, closed: false, deny: (_: Denied): void => {} };
+    const row: FakeGuard = { opts, closed: false, deny: () => {} };
     this.guards.push(row);
     const guard: LaunchGuard = {
       args: ["guard"],

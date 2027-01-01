@@ -1,8 +1,14 @@
-// Codex の確かめ(codex-probe.ts と codex-guard-smoke.ts)で共有する部品。本物の codex app-server の相手役と、利用者の枠を使わない偽の API。
+// Codex の確かめ(codex-probe.ts、codex-guard-smoke.ts、codex-talk-smoke.ts)で共有する部品。本物の codex app-server の相手役と、利用者の枠を使わない偽の API。
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import { zstdDecompressSync } from "node:zlib";
-import { type GroupProcess, mergeEnv, spawnGroup } from "../src/infra/proc/proc";
+import type { StartOptions } from "../src/app/session/cli";
+import * as fspath from "../src/domain/fspath/fspath";
+import * as model from "../src/domain/model/model";
+import * as sandbox from "../src/domain/sandbox/sandbox";
+import { type GroupProcess, mergeEnv, run, spawnGroup } from "../src/infra/proc/proc";
 
 export type Json = Record<string, unknown>;
 type Tool = { readonly type: string; readonly name: string; readonly namespace: string | undefined };
@@ -43,6 +49,61 @@ export function listen(server: Server, at: number | string): Promise<void> {
     if (typeof at === "number") server.listen(at, "127.0.0.1", resolve);
     else server.listen(at, resolve);
   });
+}
+
+// agentWorkspace は base の下に、リポとエージェントの worktree を作り、その起動の指定を返す。CODEX_HOME は base/home。
+// 鍵の置き場所は base/secret で、呼ぶ側が作る。
+export async function agentWorkspace(
+  base: string,
+): Promise<{ readonly opts: StartOptions; readonly env: Record<string, string> }> {
+  const at = (...p: string[]) => path.join(base, ...p);
+  const abs = (...p: string[]) => fspath.newAbs(at(...p));
+  for (const d of ["repo", "task", "copies"]) mkdirSync(at(d), { recursive: true });
+  writeFileSync(at("gitconfig"), "[user]\n\tname = probe\n\temail = probe\n");
+  const env: Record<string, string> = {
+    GIT_CONFIG_GLOBAL: at("gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    CODEX_HOME: at("home"),
+    PROBE_KEY: "not-a-real-key",
+  };
+  const git = async (...args: string[]) => {
+    const r = await run("git", ["-C", at("repo"), ...args], { env });
+    if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  };
+  await git("init", "-q", "-b", "main");
+  await git("commit", "-q", "--allow-empty", "-m", "init");
+  await git("worktree", "add", "-q", "-b", "probe", at("task", "wt"));
+  // 親の環境変数のうち、鍵とログインになりうるものは渡さない
+  for (const k of Object.keys(process.env)) if (/^(OPENAI|CODEX)_/.test(k) && env[k] === undefined) env[k] = "";
+
+  const worktree = abs("task", "wt");
+  const secrets = [abs("secret")] as const;
+  const opts: StartOptions = {
+    cwd: worktree,
+    systemPrompt: "",
+    choice: model.defaultChoice,
+    resume: undefined,
+    resumeAt: "",
+    configRoot: undefined,
+    pluginDir: fspath.newAbs(base),
+    env: Object.entries(env).map(([k, v]) => `${k}=${v}`),
+    permissionMode: "",
+    allowedTools: [],
+    disallowedTools: [],
+    readable: [],
+    hidden: [],
+    guard: { kind: "agent", worktree, taskDir: abs("task"), approved: async () => true, secrets },
+    sandbox: sandbox.forAgent({
+      worktree,
+      own: { gitDir: abs("repo", ".git", "worktrees", "wt"), commonDir: abs("repo", ".git") },
+      repoDir: abs("repo"),
+      copies: abs("copies"),
+      copyGitDir: abs("repo", ".git", "worktrees", "copy"),
+      secrets,
+    }),
+    tools: [],
+  };
+  return { opts, env };
 }
 
 // toolItem は、要求に載っている道具に合う形で呼び出しを組む。合う道具が無ければ undefined。
