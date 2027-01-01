@@ -94,7 +94,10 @@ export function useViewing() {
     setRenamingTaskId(null);
     setRemoteTarget(target);
   };
-  const leaveRemote = () => setRemoteTarget(null);
+  const leaveRemote = () => {
+    setOpenTarget(null);
+    setRemoteTarget(null);
+  };
 
   return {
     tree,

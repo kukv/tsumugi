@@ -411,6 +411,22 @@ test("相手の会話を開くと、待っていた通知の行き先を捨て�
   expect(await footer()).toBeTruthy();
 });
 
+test("「手元のタスクに戻る」を押すと、待っていた通知の行き先を捨てる", async () => {
+  let tree = sampleTree;
+  const { user, openRemote, emit, setPeers, queryClient } = await start({ tree: async () => tree });
+  await openRemote();
+  emit({ type: "open", taskId: added.id, agentId: addedAgent.id, requestId: "req_01" });
+  await setPeers([]);
+  await user.click(await screen.findByRole("button", { name: "手元のタスクに戻る" }));
+
+  tree = withAdded;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  await row(/^added (?!の)/);
+
+  expect(await composer("warden-tf")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "added" })).toBeNull();
+});
+
 test("相手の会話を開くと、手元の名前を変える欄を捨てる", async () => {
   const { user } = await start();
   await user.click(screen.getByRole("button", { name: "fix-warden-login のメニュー" }));
