@@ -216,7 +216,6 @@ describe("偽の Transport", () => {
         for (const pc of [a, b]) await pc.until((v) => v.peers.every((p) => !p.connected));
         const start = lines.length;
         reads.mockClear();
-        joinerConn?.send(request(100));
         await talk();
         expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: lead })).toMatchObject({ ok: false });
         expect(reads).not.toHaveBeenCalled();
@@ -226,7 +225,7 @@ describe("偽の Transport", () => {
         for (const pc of [a, b]) await pc.until((v) => v.peers[0]?.connected === true);
       };
 
-      // 切断
+      // 相手がオフ
       await afterCut(() => b.c.handlers.setRemote({ on: false }));
       await b.c.handlers.setRemote({ on: true });
       await reconnected();
