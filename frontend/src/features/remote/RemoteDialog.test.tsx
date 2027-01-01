@@ -350,7 +350,15 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
       ...sampleActiveRemote,
       peers: [
         ...sampleActiveRemote.peers,
-        { id: "peer-2", name, number: "0000 1111 2222 3333 4444", connected: true, problem: null, canListTasks: true },
+        {
+          id: "peer-2",
+          name,
+          number: "0000 1111 2222 3333 4444",
+          address: null,
+          connected: true,
+          problem: null,
+          canListTasks: true,
+        },
       ],
     }),
   });
@@ -426,6 +434,7 @@ const lostPeer: RemoteView["peers"][number] = {
   id: "peer-2",
   name: "mac-mini",
   number: "0000 1111 2222 3333 4444",
+  address: null,
   connected: false,
   problem: null,
   canListTasks: false,
@@ -593,4 +602,151 @@ test("確かめの中の長い名前は、途中で折り返す", async () => {
   const { user } = openRemembered([{ ...connectedPeer, name }]);
   await askRevoke(user, name);
   expect(within(confirm()).getByText(name).closest("p")?.className.split(" ")).toContain("break-words");
+});
+
+const addressName = "アドレスの変更";
+const addressDialog = () => screen.getByRole("dialog", { name: addressName });
+const addressShown = () => screen.queryByRole("dialog", { name: addressName });
+const inAddress = (name: string) => within(addressDialog()).getByRole<HTMLButtonElement>("button", { name });
+const addressInput = () => within(addressDialog()).getByRole<HTMLInputElement>("textbox", { name: "アドレス" });
+const keptNote = "今の接続はそのままで、次につなぐときから使います";
+
+// この PC がコードを入れた相手
+const joinedPeer = { ...connectedPeer, address: "192.168.1.10" };
+
+async function askAddress(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = within(await region("相手の PC"))
+    .getByText(name)
+    .closest("li");
+  await user.click(within(row!).getByRole("button", { name: "アドレスを変更" }));
+}
+
+async function retype(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.clear(addressInput());
+  if (text) await user.type(addressInput(), text);
+}
+
+test("アドレスのある相手にだけ、アドレスの行とボタンを出す", async () => {
+  open({ remoteStatus: async () => remembered(joinedPeer, lostPeer) });
+  const [first, second] = within(await region("相手の PC")).getAllByRole("listitem");
+  expect(within(first!).getByText("アドレス 192.168.1.10")).toBeTruthy();
+  const change = within(first!).getByRole("button", { name: "アドレスを変更" });
+  expect(document.getElementById(change.getAttribute("aria-describedby")!)?.textContent).toBe(joinedPeer.name);
+  expect(within(second!).queryByRole("button", { name: "アドレスを変更" })).toBeNull();
+  expect(within(second!).queryByText(/^アドレス/)).toBeNull();
+});
+
+test.each<[string, boolean]>([
+  ["接続中", true],
+  ["切断中", false],
+])("%sの相手のアドレスを直すと、入れた値を渡して閉じる", async (_, connected) => {
+  const peer = { ...joinedPeer, connected };
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([peer], { changeRemoteAddress });
+  await askAddress(user, peer.name);
+  expect(within(addressDialog()).getByText(peer.name).closest("p")?.className.split(" ")).toContain("break-words");
+  expect(addressInput().value).toBe("192.168.1.10");
+  expect(document.activeElement).toBe(addressInput());
+  expect(within(addressDialog()).queryByText(keptNote) !== null).toBe(connected);
+
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("変更"));
+  expect(changeRemoteAddress).toHaveBeenCalledExactlyOnceWith(peer.id, "192.168.1.30");
+  await waitFor(() => expect(addressShown()).toBeNull());
+  expect(screen.getByRole("dialog", { name: "リモート接続" })).toBeTruthy();
+});
+
+test("Enter でも送る。日本語の変換中の Enter では送らない", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  expect(fireEvent.keyDown(addressInput(), { key: "Enter", isComposing: true })).toBe(false);
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).toHaveBeenCalledTimes(1);
+});
+
+test("空白だけなら「変更」を押せず、Enter でも送らない", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "  ");
+  expect(inAddress("変更").disabled).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+});
+
+test("変更をやめると呼ばず、開き直すと今の値から始める", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("キャンセル"));
+  await waitFor(() => expect(addressShown()).toBeNull());
+  await askAddress(user, joinedPeer.name);
+  expect(addressInput().value).toBe("192.168.1.10");
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+});
+
+test("直せなければ理由を中に出し、入れた値を残す。欄を変えたら消して、もう一度送れる", async () => {
+  const reason = "アドレスを確かめてください";
+  const changeRemoteAddress = vi
+    .fn<Api["changeRemoteAddress"]>()
+    .mockRejectedValueOnce(new ApiError("validation", reason))
+    .mockResolvedValue(undefined);
+  const remoteStatus = vi.fn(async () => remembered(joinedPeer));
+  const { user } = open({ remoteStatus, changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "http://192.168.1.30");
+  const reads = remoteStatus.mock.calls.length;
+  await user.click(inAddress("変更"));
+  expect((await within(addressDialog()).findByRole("alert")).textContent).toBe(reason);
+  expect(addressInput().value).toBe("http://192.168.1.30");
+  expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
+
+  await retype(user, "192.168.1.30");
+  await waitFor(() => expect(within(addressDialog()).queryByRole("alert")).toBeNull());
+  await user.click(inAddress("変更"));
+  await waitFor(() => expect(addressShown()).toBeNull());
+});
+
+test("送っている間は、開き直しても二重に送らない", async () => {
+  const changeRemoteAddress = vi.fn<Api["changeRemoteAddress"]>(() => new Promise<void>(() => {}));
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await user.type(addressInput(), "{Enter}");
+  await waitFor(() => expect(inAddress("変更").disabled).toBe(true));
+  expect(addressInput().readOnly).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+
+  await user.click(inAddress("キャンセル"));
+  await askAddress(user, joinedPeer.name);
+  expect(inAddress("変更").disabled).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).toHaveBeenCalledTimes(1);
+});
+
+test("読み直しでアドレスが変わっても、入力中の値は変えない", async () => {
+  const { user, set, reload } = openRemembered([joinedPeer]);
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.3");
+  set({ ...joinedPeer, address: "192.168.1.40", connected: false });
+  await reload();
+  await waitFor(() => expect(within(addressDialog()).queryByText(keptNote)).toBeNull());
+  expect(addressInput().value).toBe("192.168.1.3");
+});
+
+test.each<[string, RemoteView["peers"]]>([
+  ["相手が一覧から消える", []],
+  ["アドレスの役が無くなる", [{ ...joinedPeer, address: null }]],
+])("%sと閉じ、戻っても開かない", async (_, next) => {
+  const { user, set, reload } = openRemembered([joinedPeer]);
+  await askAddress(user, joinedPeer.name);
+  set(...next);
+  await reload();
+  await waitFor(() => expect(addressShown()).toBeNull());
+  set(joinedPeer);
+  await reload();
+  expect(await screen.findByText("アドレス 192.168.1.10")).toBeTruthy();
+  expect(addressShown()).toBeNull();
 });

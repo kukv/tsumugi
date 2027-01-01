@@ -58,6 +58,19 @@ export function useRevokeRemote(id: string) {
   return { revoke, revoking: useIsMutating({ mutationKey }) > 0 };
 }
 
+// 覚えた相手のアドレスを直す。changing は、ダイアログを閉じて開き直したあとも、返事を待っているか(二重に送らない)
+export function useChangeRemoteAddress(id: string) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  const mutationKey = ["change-remote-address", id];
+  const change = useMutation({
+    mutationKey,
+    mutationFn: (address: string) => api.changeRemoteAddress(id, address),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
+  });
+  return { change, changing: useIsMutating({ mutationKey }) > 0 };
+}
+
 const connectKey = ["connect-remote"];
 
 export function useConnectRemote() {

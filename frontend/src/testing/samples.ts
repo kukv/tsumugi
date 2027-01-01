@@ -805,6 +805,7 @@ export const sampleActiveRemote: RemoteView = {
       id: "peer-1",
       name: "windows-pc",
       number: "a1b2 c3d4 e5f6 a7b8 c9d0",
+      address: null,
       connected: true,
       problem: null,
       canListTasks: true,

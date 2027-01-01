@@ -101,6 +101,7 @@ export type TsumugiRPC = {
       approveRemote: Request<{ id: string }, void>;
       rejectRemote: Request<{ id: string }, void>;
       revokeRemote: Request<{ id: string }, void>;
+      changeRemoteAddress: Request<{ id: string; address: string }, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;

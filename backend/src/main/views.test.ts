@@ -6,6 +6,7 @@ import * as command from "../domain/command/command";
 import { quote } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import * as outcome from "../domain/outcome/outcome";
+import * as remote from "../domain/remote/remote";
 import * as repo from "../domain/repo/repo";
 import * as task from "../domain/task/task";
 import * as timeline from "../domain/timeline/timeline";
@@ -24,6 +25,7 @@ import {
   itemViews,
   planUsageView,
   pullRequestView,
+  remoteView,
   repoOptionViews,
   taskView,
   treeView,
@@ -516,5 +518,24 @@ describe("TestContextUsageView", () => {
       maxTokens: 200000,
       high: true,
     });
+  });
+});
+
+describe("remoteView", () => {
+  test("アドレスの無い相手は null にする", () => {
+    const peer = { name: "n", number: "1", connected: false, problem: undefined, canListTasks: false };
+    const view = remoteView({
+      code: undefined,
+      addresses: [],
+      peers: [
+        { ...peer, fingerprint: remote.newFingerprint("ab".repeat(32)), address: remote.newAddress("192.0.2.1") },
+        { ...peer, fingerprint: remote.newFingerprint("cd".repeat(32)), address: undefined },
+      ],
+      request: undefined,
+      waitingNumber: undefined,
+      blocked: undefined,
+      listenError: undefined,
+    });
+    expect(view.peers.map((p) => p.address)).toEqual(["192.0.2.1", null]);
   });
 });

@@ -10,7 +10,15 @@ import { sampleActiveRemote, sampleRemote } from "../../testing/samples";
 import { RemoteTasks } from "./RemoteTasks";
 
 type Peer = RemoteView["peers"][number];
-const peer: Peer = { id: "peer-1", name: "WIN-PC", number: "", connected: true, problem: null, canListTasks: true };
+const peer: Peer = {
+  id: "peer-1",
+  name: "WIN-PC",
+  number: "",
+  address: null,
+  connected: true,
+  problem: null,
+  canListTasks: true,
+};
 
 const agent = (status: RemoteAgentView["status"], extra: Partial<RemoteAgentView> = {}): RemoteAgentView => ({
   id: `agent-${status}`,

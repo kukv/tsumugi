@@ -298,15 +298,17 @@ export function contextUsageView(c: usage.Context | undefined): ContextUsageView
   return { known: true, percent: c.percent, tokens: c.tokens, maxTokens: c.maxTokens, high: c.isHigh() };
 }
 
-// remoteView はリモート接続の状態を画面向けにする。コードが無ければ "" に、要求、確認番号、理由が無ければ null にする。
+// remoteView はリモート接続の状態を画面向けにする。コードが無ければ "" に、
+// アドレス、要求、確認番号、理由が無ければ null にする。
 export function remoteView(s: RemoteStatus): RemoteView {
   return {
     code: s.code ?? "",
     addresses: s.addresses.map(({ name, address }) => ({ name, address })),
-    peers: s.peers.map(({ fingerprint, name, number, connected, problem, canListTasks }) => ({
+    peers: s.peers.map(({ fingerprint, name, number, address, connected, problem, canListTasks }) => ({
       id: fingerprint,
       name,
       number,
+      address: address ?? null,
       connected,
       problem: problem ?? null,
       canListTasks,

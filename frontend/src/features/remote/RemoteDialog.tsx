@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useId, useRef, useState } from "react";
 import { errorMessage, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -7,6 +7,7 @@ import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { CopyButton } from "../conversation/CodeBlock";
+import { AddressDialog } from "./AddressDialog";
 import { RevokeDialog } from "./RevokeDialog";
 import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
 
@@ -78,6 +79,11 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
   const revoking = peers.find((peer) => peer.id === revokingId);
   // 消えた相手が同じ id で戻っても、確かめを開き直さない
   if (revokingId !== null && !revoking) setRevokingId(null);
+  // アドレスを直している相手。消えるか、アドレスの役が無くなったら閉じる
+  const [addressingId, setAddressingId] = useState<string | null>(null);
+  const addressing = peers.find((peer) => peer.id === addressingId);
+  const address = addressing?.address ?? null;
+  if (addressingId !== null && address === null) setAddressingId(null);
   return (
     <Section title="相手の PC">
       <div aria-live="polite">
@@ -86,7 +92,12 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {peers.map((peer) => (
-              <PeerRow key={peer.id} peer={peer} onRevoke={() => setRevokingId(peer.id)} />
+              <PeerRow
+                key={peer.id}
+                peer={peer}
+                onRevoke={() => setRevokingId(peer.id)}
+                onChangeAddress={() => setAddressingId(peer.id)}
+              />
             ))}
           </ul>
         )}
@@ -97,12 +108,28 @@ function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">
         が動いていてリモート接続がオンなら、自動でつなぎ直します。つながらないようにするには、「取り消す」を押してください
       </p>
       {revoking && <RevokeDialog key={revoking.id} peer={revoking} onClose={() => setRevokingId(null)} />}
+      {addressing && address !== null && (
+        <AddressDialog key={addressing.id} peer={{ ...addressing, address }} onClose={() => setAddressingId(null)} />
+      )}
     </Section>
   );
 }
 
-function PeerRow({ peer, onRevoke }: { peer: RemoteView["peers"][number]; onRevoke: () => void }) {
+function PeerRow({
+  peer,
+  onRevoke,
+  onChangeAddress,
+}: {
+  peer: RemoteView["peers"][number];
+  onRevoke: () => void;
+  onChangeAddress: () => void;
+}) {
   const nameId = useId();
+  // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、自分で当てる
+  const press = (open: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.focus();
+    open();
+  };
   return (
     <li className="flex flex-col">
       {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態と見間違えないよう、行を分ける */}
@@ -112,20 +139,18 @@ function PeerRow({ peer, onRevoke }: { peer: RemoteView["peers"][number]; onRevo
       <span className="text-xs text-ink-sub">
         {peer.connected ? "接続中" : "切断中"} 確認番号 {peer.number}
       </span>
+      {peer.address !== null && <span className="text-xs break-all text-ink-sub">アドレス {peer.address}</span>}
       {peer.problem && <span className="text-xs text-danger">{peer.problem}</span>}
-      <Button
-        variant="secondary"
-        size="sm"
-        className="mt-1 self-start"
-        aria-describedby={nameId}
-        onClick={(e) => {
-          // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。確かめを閉じたときに戻れるよう、自分で当てる
-          e.currentTarget.focus();
-          onRevoke();
-        }}
-      >
-        取り消す
-      </Button>
+      <div className="mt-1 flex gap-2">
+        <Button variant="secondary" size="sm" aria-describedby={nameId} onClick={press(onRevoke)}>
+          取り消す
+        </Button>
+        {peer.address !== null && (
+          <Button variant="secondary" size="sm" aria-describedby={nameId} onClick={press(onChangeAddress)}>
+            アドレスを変更
+          </Button>
+        )}
+      </div>
     </li>
   );
 }
