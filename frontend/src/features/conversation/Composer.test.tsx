@@ -7,7 +7,7 @@ import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleCommands, sampleLead, sampleTask } from "../../testing/samples";
+import { sampleAgent, sampleBothAISettings, sampleCommands, sampleLead, sampleTask } from "../../testing/samples";
 import { Composer } from "./Composer";
 import { createDrafts } from "./drafts";
 
@@ -605,89 +605,175 @@ test("コピーを置けなければ、添付を外して理由を出す", async
 const chosen = (model: string, effort: string): AgentView => ({ ...idle, choice: { ai: "claude", model, effort } });
 
 const picker = (name: string) => screen.findByRole("button", { name });
+// 項目は fireEvent で押す。jsdom には座標が無く、user.click のポインターの移動が一覧の外に出た扱いになって閉じる
+const row = (name: string) => screen.findByRole("menuitem", { name });
+// 最後に開いた一覧の項目
+const rows = () =>
+  within(screen.getAllByRole("menu").pop() as HTMLElement)
+    .getAllByRole("menuitem")
+    .map((r) => r.textContent);
 
-test("エージェントのモデルとエフォートだけを、もう片方を保ったまま変える", async () => {
+// 会話を開くと、少しあとで入力欄にフォーカスが移る。フォーカスの戻り先を見るテストは、それが済んでから始める
+const opened = () => waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox")));
+
+test("AI、モデル、エフォートの順に開き、エフォートを選ぶと 3 つまとめて 1 回で変える", async () => {
   const user = userEvent.setup();
   const setModel = vi.fn(async () => {});
-  const setSpawnModel = vi.fn(async () => {});
-  renderWithApi(<Written agent={chosen("opus", "high")} />, {
-    api: fakeApi({ setModel, setSpawnModel }),
-  });
+  renderWithApi(<Written agent={chosen("opus", "high")} />, { api: fakeApi({ setModel }) });
 
-  await user.click(await picker("モデル: Opus"));
-  const models = await screen.findByRole("dialog", { name: "モデル" });
-  expect(within(models).getByRole("button", { current: true }).textContent).toBe("Opus");
-  await user.click(within(models).getByRole("button", { name: "既定" }));
-  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(idle.id, { ai: "claude", model: "", effort: "high" }));
-
-  await user.click(await picker("エフォート: 高"));
-  const efforts = await screen.findByRole("dialog", { name: "エフォート" });
+  await user.click(await picker("モデル: Claude Opus・高"));
+  expect(rows()).toEqual(["Claude"]);
+  fireEvent.click(await row("Claude"));
+  expect((await row("Opus")).getAttribute("aria-current")).toBe("true");
+  expect(rows()).toEqual(["既定", "Opus", "Haiku"]);
+  fireEvent.click(await row("Opus"));
+  expect((await row("高")).getAttribute("aria-current")).toBe("true");
   // Opus が対応する段階だけを出す
-  expect(
-    within(efforts)
-      .getAllByRole("button")
-      .map((b) => b.textContent),
-  ).toEqual(["既定", "低", "中", "高", "最大"]);
-  await user.click(within(efforts).getByRole("button", { name: "最大" }));
-  await waitFor(() =>
-    expect(setModel).toHaveBeenLastCalledWith(idle.id, { ai: "claude", model: "opus", effort: "max" }),
-  );
-  expect(setSpawnModel).not.toHaveBeenCalled();
+  expect(rows()).toEqual(["既定", "低", "中", "高", "最大"]);
+  expect(setModel).not.toHaveBeenCalled();
+  fireEvent.click(await row("最大"));
+
+  await waitFor(() => expect(setModel).toHaveBeenCalledTimes(1));
+  expect(setModel).toHaveBeenCalledWith(idle.id, { ai: "claude", model: "opus", effort: "max" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
 
-test("リードで変えると、これから作るエージェントの選択も変える", async () => {
+test("エフォートに対応しないモデルは、選んだ時点で決まる", async () => {
+  const user = userEvent.setup();
+  const setModel = vi.fn(async () => {});
+  renderWithApi(<Written agent={chosen("opus", "high")} />, { api: fakeApi({ setModel }) });
+  await user.click(await picker("モデル: Claude Opus・高"));
+  fireEvent.click(await row("Claude"));
+  fireEvent.click(await row("Haiku"));
+  await waitFor(() => expect(setModel).toHaveBeenCalledWith(idle.id, { ai: "claude", model: "haiku", effort: "" }));
+});
+
+test("矢印のキーだけで選べる。← で前の一覧に戻り、Esc で全部閉じてボタンに戻る", async () => {
+  const user = userEvent.setup();
+  const setModel = vi.fn(async () => {});
+  renderWithApi(<Written agent={chosen("opus", "high")} />, { api: fakeApi({ setModel }) });
+  const button = await picker("モデル: Claude Opus・高");
+  await opened();
+  const focused = (name: string) => waitFor(() => expect(document.activeElement?.textContent).toBe(name));
+  act(() => button.focus());
+  await user.keyboard("{ArrowDown}");
+  await focused("Claude");
+  await user.keyboard("{ArrowRight}");
+  await focused("既定");
+  await user.keyboard("{ArrowDown}");
+  await focused("Opus");
+  await user.keyboard("{ArrowRight}");
+  await focused("既定");
+  expect(screen.getAllByRole("menu").length).toBe(3);
+  await user.keyboard("{ArrowLeft}");
+  await focused("Opus");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(button));
+
+  await user.keyboard("{ArrowDown}");
+  await focused("Claude");
+  await user.keyboard("{ArrowRight}");
+  await focused("既定");
+  await user.keyboard("{ArrowDown}");
+  await focused("Opus");
+  await user.keyboard("{ArrowRight}");
+  await focused("既定");
+  await user.keyboard("{ArrowDown}");
+  await focused("低");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(setModel).toHaveBeenCalledWith(idle.id, { ai: "claude", model: "opus", effort: "low" }));
+});
+
+test("会話を開いてすぐメニューを開いても、入力欄がフォーカスを奪って閉じない", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={chosen("opus", "high")} />);
+  await user.click(await picker("モデル: Claude Opus・高"));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(rows()).toEqual(["Claude"]);
+});
+
+test("リードの会話では、リード用と、これから作るエージェント用を別に変える", async () => {
   const user = userEvent.setup();
   const setModel = vi.fn(async () => {});
   const setSpawnModel = vi.fn(async () => {});
-  renderWithApi(<Written agent={sampleLead} />, { api: fakeApi({ setModel, setSpawnModel }) });
-  await user.click(await picker("モデル: 既定"));
-  await user.click(await screen.findByRole("button", { name: "Opus" }));
-  const opus = { ai: "claude", model: "opus", effort: "" };
+  const task: TaskView = { ...sampleTask, spawnChoice: { ai: "claude", model: "haiku", effort: "" } };
+  renderWithApi(<Written agent={sampleLead} task={task} />, { api: fakeApi({ setModel, setSpawnModel }) });
+  await opened();
+
+  await user.click(await picker("リード: Claude 既定"));
+  fireEvent.click(await row("Claude"));
+  fireEvent.click(await row("Haiku"));
+  const haiku = { ai: "claude", model: "haiku", effort: "" };
+  await waitFor(() => expect(setModel).toHaveBeenCalledWith(sampleLead.id, haiku));
+  expect(setSpawnModel).not.toHaveBeenCalled();
+  // 閉じたメニューは、少しあとでボタンにフォーカスを戻す。その前に次を開くと、次のメニューが閉じる
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^リード: / })));
+
+  await user.click(await picker("エージェント: Claude Haiku"));
+  fireEvent.click(await row("Claude"));
+  fireEvent.click(await row("Opus"));
+  fireEvent.click(await row("中"));
+  const opus = { ai: "claude", model: "opus", effort: "medium" };
   await waitFor(() => expect(setSpawnModel).toHaveBeenCalledWith(sampleTask.id, opus));
-  expect(setModel).toHaveBeenCalledWith(sampleLead.id, opus);
+  expect(setModel).toHaveBeenCalledTimes(1);
 });
 
-test("リードの選択を変えられなければ、これから作るエージェントの選択は変えない", async () => {
+test("始まった会話では、もう一方の AI を選べない。始まっていなければ選べる", async () => {
   const user = userEvent.setup();
-  const setSpawnModel = vi.fn(async () => {});
-  renderWithApi(
-    <>
-      <Written agent={sampleLead} />
-      <NoticeHost />
-    </>,
-    { api: fakeApi({ setModel: failing, setSpawnModel }) },
+  const setModel = vi.fn(async () => {});
+  const api = fakeApi({ settings: async () => sampleBothAISettings, setModel });
+  const started = renderWithApi(<Written agent={{ ...idle, started: true }} />, { api });
+  await user.click(await picker("モデル: Claude 既定"));
+  const locked = await row("OpenAI開始後は変更不可");
+  expect(locked.getAttribute("aria-disabled")).toBe("true");
+  started.unmount();
+
+  renderWithApi(<Written agent={{ ...idle, started: false }} />, { api });
+  await user.click(await picker("モデル: Claude 既定"));
+  fireEvent.click(await row("OpenAI"));
+  fireEvent.click(await row("GPT-5.5"));
+  fireEvent.click(await row("高"));
+  await waitFor(() =>
+    expect(setModel).toHaveBeenCalledWith(idle.id, { ai: "openai", model: "gpt-5.5", effort: "high" }),
   );
-  await user.click(await picker("モデル: 既定"));
-  await user.click(await screen.findByRole("button", { name: "Opus" }));
-  await waitFor(() => expect(notice()).toContain("予期しないエラーが起きました"));
-  expect(setSpawnModel).not.toHaveBeenCalled();
+});
+
+test("オフの AI の会話は送れず、理由を出す", async () => {
+  const off = {
+    ...sampleBothAISettings,
+    ai: { ...sampleBothAISettings.ai, claude: { enabled: false, model: "", effort: "" } },
+  };
+  renderWithApi(<Written agent={{ ...idle, started: true }} initial="直して" />, {
+    api: fakeApi({ settings: async () => off }),
+  });
+  expect(await screen.findByText("Claude はオフです。設定でオンにすると送れます")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "送信" })).toHaveProperty("disabled", true);
+  expect(await picker("モデル: Claude 既定")).toHaveProperty("disabled", true);
 });
 
 test("「既定」には、実際に使われるモデルとエフォートを添える", async () => {
   const user = userEvent.setup();
   const appliedModel = vi.fn(async () => ({ model: "Opus 5.6", effort: "medium" }));
-  renderWithApi(<Written agent={chosen("", "")} />, {
-    api: fakeApi({ appliedModel }),
-  });
-  await picker("エフォート: 既定（中）");
-  await user.click(await picker("モデル: 既定（Opus 5.6）"));
-  const models = await screen.findByRole("dialog", { name: "モデル" });
-  expect(within(models).getByRole("button", { current: true }).textContent).toBe("既定（Opus 5.6）");
-  expect(appliedModel).toHaveBeenCalledWith(idle.id);
+  renderWithApi(<Written agent={chosen("", "")} />, { api: fakeApi({ appliedModel }) });
+  await user.click(await picker("モデル: Claude 既定（Opus 5.6・中）"));
+  fireEvent.click(await row("Claude"));
+  fireEvent.click(await row("既定（Opus 5.6）"));
+  await row("既定（中）");
+  expect(appliedModel).toHaveBeenCalledWith(idle.id, { ai: "claude", model: "", effort: "" });
 });
 
-test("選んだほうには、実際の値を添えない", async () => {
-  renderWithApi(<Written agent={chosen("opus", "")} />, {
+test.each([
+  ["", "", "既定（Opus 5.6・高）"],
+  ["", "low", "既定（Opus 5.6）・低"],
+  ["opus", "", "Opus・既定（高）"],
+  ["opus", "low", "Opus・低"],
+  ["haiku", "", "Haiku"],
+])("モデル「%s」とエフォート「%s」のボタンは「%s」", async (model, effort, label) => {
+  renderWithApi(<Written agent={chosen(model, effort)} />, {
     api: fakeApi({ appliedModel: async () => ({ model: "Opus 5.6", effort: "high" }) }),
   });
-  await picker("エフォート: 既定（高）");
-  await picker("モデル: Opus");
-});
-
-test("エフォートに対応しないモデルでは、エフォートを出さない", async () => {
-  renderWithApi(<Written agent={chosen("haiku", "")} />);
-  await picker("モデル: Haiku");
-  expect(screen.queryByRole("button", { name: /^エフォート/ })).toBeNull();
+  await picker(`モデル: Claude ${label}`);
 });
 
 test("一覧に無いモデルは ID で出す。変えられなければ理由を出す", async () => {
@@ -699,8 +785,9 @@ test("一覧に無いモデルは ID で出す。変えられなければ理由�
     </>,
     { api: fakeApi({ setModel: failing }) },
   );
-  await picker("エフォート: 既定");
-  await user.click(await picker("モデル: old-model"));
-  await user.click(await screen.findByRole("button", { name: "Opus" }));
+  await user.click(await picker("モデル: Claude old-model・既定"));
+  fireEvent.click(await row("Claude"));
+  fireEvent.click(await row("old-model"));
+  fireEvent.click(await row("低"));
   await waitFor(() => expect(notice()).toContain("予期しないエラーが起きました"));
 });

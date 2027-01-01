@@ -1,6 +1,6 @@
 // 会話で使う AI、モデル、エフォート。
 import type * as agent from "../agent/agent";
-import { quote, ValidationError } from "../errors";
+import { ConflictError, quote, ValidationError } from "../errors";
 
 // 会話を動かす AI。
 export type AI = "claude" | "openai";
@@ -12,6 +12,26 @@ export function parseAI(raw: string): AI {
       return raw;
   }
   throw new ValidationError(`AI ${quote(raw)} が正しくありません`);
+}
+
+// 画面での名前。
+export function label(ai: AI): string {
+  switch (ai) {
+    case "claude":
+      return "Claude";
+    case "openai":
+      return "OpenAI";
+    default:
+      return ai satisfies never;
+  }
+}
+
+// まだ動かせない AI なら ConflictError を投げる。選択と、AI の設定を保存する前に呼ぶ。
+// OpenAI を動かすアダプターがまだ無く、通すと OpenAI のモデル名で claude を起動してしまうので、ここで断る。
+// Codex のアダプターを足すとき(docs/superpowers/specs/2027-01-02-codex-support-design.md の 7 節の手順 4)に、
+// 画面の設定のスイッチ(frontend/src/features/settings/AIFields.tsx の codexReady)と一緒に外す。
+export function requireUsable(ai: AI): void {
+  if (ai === "openai") throw new ConflictError("OpenAI はまだ使えません");
 }
 
 let createID: (value: string) => ID;

@@ -7,6 +7,7 @@ import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import type * as sandbox from "../../domain/sandbox/sandbox";
+import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
@@ -58,6 +59,8 @@ export type Env = {
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Member;
+  // setAI は AI の設定を変える(既定は何も変えていない設定)。
+  setAI: (ai: settings.AISettings) => void;
   // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
   failSpec: (err: unknown) => void;
   // tick は時計を 1 秒進める(既定では now で止まっている)。
@@ -109,7 +112,11 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   let specErr: unknown;
   let sb: sandbox.Scope | undefined;
   let messages = 0; // 発言の ID は m1 から順に付ける
+  let saved = new settings.Settings({ locations: undefined });
   const e = {
+    setAI: (ai: settings.AISettings) => {
+      saved = new settings.Settings({ locations: undefined, ai });
+    },
     cli: new sessiontest.Adapter(watch),
     store: new sessiontest.AgentStore(watch, tk),
     tl: new sessiontest.Timeline(watch),
@@ -137,6 +144,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const m = new Manager({
     cli: e.cli,
     agents: e.store,
+    settings: { load: async () => saved },
     timeline: e.tl,
     outbox: e.box,
     // 状態の変化でも待ちを見直せるよう、発行を Watch にも知らせる

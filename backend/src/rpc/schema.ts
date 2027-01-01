@@ -4,6 +4,7 @@
 
 import type {
   ActivityView,
+  AISettingsView,
   AI,
   AgentStatus,
   AnswerInput,
@@ -66,7 +67,7 @@ export type TsumugiRPC = {
       commands: Request<{ agentId: string }, CommandView[]>;
       rewrite: Request<{ agentId: string; messageId: string; text: string }, void>;
       models: Request<{ ai: AI }, ModelView[]>;
-      appliedModel: Request<{ agentId: string }, AppliedModelView>;
+      appliedModel: Request<{ agentId: string; choice: ChoiceView }, AppliedModelView>;
       setModel: Request<{ agentId: string; choice: ChoiceView }, void>;
       setSpawnModel: Request<{ taskId: string; choice: ChoiceView }, void>;
       addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
@@ -97,6 +98,7 @@ export type TsumugiRPC = {
       renameWorkspace: Request<{ name: string; title: string }, void>;
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
+      saveAISettings: Request<{ input: AISettingsView }, void>;
       setRemote: Request<{ on: boolean }, void>;
       remoteStatus: Request<undefined, RemoteView>;
       issueRemoteCode: Request<undefined, void>;

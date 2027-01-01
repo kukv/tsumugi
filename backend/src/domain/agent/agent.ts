@@ -1,6 +1,6 @@
 // worktree ごとに動くエージェントの値と集約。
 import type * as branch from "../branch/branch";
-import { quote, ValidationError } from "../errors";
+import { ConflictError, quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
 import * as model from "../model/model";
@@ -299,6 +299,18 @@ export class Lead {
 
 // タスクで動くもの。role で分ける。
 export type Member = Lead | Agent;
+
+// 会話が始まっているか(セッションがあるか、status が動いている)を返す。
+export function isStarted(a: Member, status: Status): boolean {
+  return a.session() !== undefined || isRunning(status);
+}
+
+// 始まった会話の AI を変える choice なら ConflictError を投げる。会話の記録は、始めた AI にしか無いため。
+export function requireSameAI(a: Member, status: Status, choice: model.Choice): void {
+  if (a.choice.ai !== choice.ai && isStarted(a, status)) {
+    throw new ConflictError("始まった会話の AI は変えられません");
+  }
+}
 
 // エージェントを作る。
 export function newAgent(

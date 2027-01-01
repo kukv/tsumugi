@@ -11,6 +11,7 @@ import type {
   ContextStore,
   ModelStore,
   Outbox,
+  SettingsReader,
   TimelineRepository,
 } from "./repository";
 
@@ -27,6 +28,7 @@ export interface ConfigRoots {
 export type Deps = {
   readonly cli: Adapter;
   readonly agents: AgentStore;
+  readonly settings: SettingsReader;
   readonly timeline: TimelineRepository;
   readonly outbox: Outbox;
   readonly publisher: Publisher;

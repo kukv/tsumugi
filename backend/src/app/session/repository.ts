@@ -3,6 +3,7 @@ import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import type * as model from "../../domain/model/model";
+import type * as settings from "../../domain/settings/settings";
 import type * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
@@ -14,6 +15,11 @@ export interface AgentStore {
   // update は id のタスクを読み、fn を当てて保存する。読んでから書くまでを他の更新と取り合わない。
   // fn は保存先の排他の中で呼ばれるので、fn から保存先を呼ばない(同期の関数にする)。
   update(id: task.ID, fn: (cur: task.Task) => task.Task, signal?: AbortSignal): Promise<task.Task>;
+}
+
+// SettingsReader は今の設定を返す。実装は infra/filestore(settings.Repository と同じもの)。
+export interface SettingsReader {
+  load(signal?: AbortSignal): Promise<settings.Settings>;
 }
 
 // TimelineRepository はエージェントごとの記録の保存先。実装は infra/filestore に置く。

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
-import { install, installFiles } from "./plugin";
+import { codexFiles, codexRules, install, installCodex, installFiles } from "./plugin";
 
 const temps: string[] = [];
 
@@ -162,5 +162,34 @@ describe("同梱のファイル", () => {
     expect(Object.keys(readManifest(manifest)).sort()).toEqual(bundledNames);
     const meta = JSON.parse(read(path.join(dir, ".claude-plugin", "plugin.json"))) as { name: string };
     expect(meta.name).toBe("tsumugi");
+  });
+});
+
+describe("installCodex", () => {
+  test("スキルだけを置き、プラグインの定義は置かない", () => {
+    const { dst, manifest, dir } = setup();
+    installCodex(dst, manifest);
+    expect(Object.keys(readManifest(manifest)).sort()).toEqual(["skills/agent-rules/SKILL.md", "skills/lead/SKILL.md"]);
+    expect(read(path.join(dir, "skills", "lead", "SKILL.md"))).toContain("`$agent-rules` スキル");
+  });
+
+  test("Claude Code だけの話と呼び名が残らない", () => {
+    const left = Object.values(codexFiles())
+      .flatMap((text) => text.split("\n"))
+      .filter((line) => /Claude|CLAUDE|excludedCommands|`Agent`|tsumugi:|\b(?:Bash|Read|Grep|Edit|Write)\b/.test(line));
+    expect(left).toEqual([]);
+  });
+
+  test("どの決まりも、同梱のスキルに 1 回は当たる", () => {
+    const { dst, manifest, dir } = setup();
+    install(dst, manifest);
+    let text = ["agent-rules", "lead"].map((name) => read(path.join(dir, "skills", name, "SKILL.md"))).join("\n");
+    const unused: string[] = [];
+    for (const [from, to] of codexRules) {
+      const next = text.replaceAll(from, () => to);
+      if (next === text) unused.push(from.source);
+      text = next;
+    }
+    expect(unused).toEqual([]);
   });
 });

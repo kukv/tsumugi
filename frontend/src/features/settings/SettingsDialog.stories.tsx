@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleSettings } from "../../testing/samples";
+import { sampleBothAISettings, sampleSettings } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -35,4 +36,17 @@ export const 保存できない: Story = {
         Promise.reject(new ApiError("validation", "入力が正しくありません: 置き場所を指定してください")),
     }),
   ],
+};
+
+// 自動で選ぶための、AI ごとのモデル、優先、閾値も出る
+export const AIが両方オン: Story = { decorators: [withApi({ settings: async () => sampleBothAISettings })] };
+
+// 動いている会話がある AI をオフにして保存すると、止めてよいかを確かめる
+export const AIをオフにする確かめ: Story = {
+  decorators: [withApi({ settings: async () => sampleBothAISettings })],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("checkbox", { name: "Claude を使う" }));
+    await userEvent.click(body.getByRole("button", { name: "保存" }));
+  },
 };

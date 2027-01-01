@@ -1,11 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
-import { ApiError } from "../../api/client";
+import { describe, expect, test, vi } from "vitest";
+import { type AISettingsView, ApiError } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleSettings } from "../../testing/samples";
+import { sampleBothAISettings, sampleSettings, sampleTree } from "../../testing/samples";
 import { useTree } from "../workspace/useTree";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -360,4 +360,113 @@ test("保存したあとに開き直すと、新しい値が出る", async () =>
 
   const { checkbox } = await findRemote();
   expect(checkbox.checked).toBe(true);
+});
+
+describe("AI の設定", () => {
+  const load = async () => {
+    const dialog = await screen.findByRole("dialog", { name: "設定" });
+    await within(dialog).findByRole("group", { name: "AI" });
+    return dialog;
+  };
+  const claudeOff = (ai: AISettingsView): AISettingsView => {
+    const openai = { ai: "openai" as const, model: "", effort: "" };
+    return { ...ai, claude: { ...ai.claude, enabled: false }, lead: openai, agent: openai };
+  };
+
+  test("Codex はまだオンにできず、Claude も外せない。自動で選ぶための欄は出さない", async () => {
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />);
+    const dialog = await load();
+    const box = (name: string) => within(dialog).getByRole<HTMLInputElement>("checkbox", { name });
+    expect([box("Claude を使う").checked, box("Claude を使う").disabled]).toEqual([true, true]);
+    expect([box("Codex を使う").checked, box("Codex を使う").disabled]).toEqual([false, true]);
+    expect(within(dialog).getByText("まだ使えません")).toBeTruthy();
+    expect(within(dialog).queryByRole("radiogroup", { name: "優先する AI" })).toBeNull();
+    expect(within(dialog).queryByRole("spinbutton")).toBeNull();
+  });
+
+  test("新しいタスクの初期値を変えて、AI の設定だけを保存する", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    const saveLocations = vi.fn(async () => {});
+    const onOpenChange = vi.fn();
+    renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
+      api: fakeApi({ saveAISettings, saveLocations }),
+    });
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("button", { name: "エージェントの初期値: Claude 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Claude" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Haiku" }));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(saveAISettings).toHaveBeenCalledWith({
+      ...sampleSettings.ai,
+      agent: { ai: "claude", model: "haiku", effort: "" },
+    });
+    expect(saveLocations).not.toHaveBeenCalled();
+  });
+
+  test("両方オンなら、自動で選ぶためのモデル、優先、閾値を変えられる。閾値が範囲の外なら保存できない", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => sampleBothAISettings, saveAISettings }),
+    });
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("button", { name: "自動で選ぶときのモデル: OpenAI 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-5.5" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "低" }));
+    await user.click(within(dialog).getByRole("radio", { name: "OpenAI" }));
+    const threshold = within(dialog).getByRole("spinbutton", { name: "使用率の閾値（%）" });
+    const save = within(dialog).getByRole("button", { name: "保存" });
+    for (const bad of ["101", "0", "1.5"]) {
+      fireEvent.change(threshold, { target: { value: bad } });
+      expect(save).toHaveProperty("disabled", true);
+    }
+    expect(within(dialog).getByText("1〜100 の整数を入力してください")).toBeTruthy();
+    fireEvent.change(threshold, { target: { value: "50" } });
+    await user.click(save);
+    await waitFor(() =>
+      expect(saveAISettings).toHaveBeenCalledWith({
+        ...sampleBothAISettings.ai,
+        openai: { enabled: true, model: "gpt-5.5", effort: "low" },
+        preferred: "openai",
+        threshold: 50,
+      }),
+    );
+  });
+
+  test("動いている会話がある AI をオフにするときは、確かめてから保存する", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => sampleBothAISettings, saveAISettings }),
+    });
+    const running = sampleTree
+      .flatMap((w) => w.tasks.flatMap((t) => t.agents))
+      .filter((a) => a.status !== "stopped").length;
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Claude を使う" }));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await screen.findByText(`Claude の会話が ${running} 件動いています。オフにすると停止します。`);
+    expect(saveAISettings).not.toHaveBeenCalled();
+
+    // やめても、変えた値は残る
+    await user.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Claude を使う" }).checked).toBe(false);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await user.click(await screen.findByRole("button", { name: "オフにして保存" }));
+    await waitFor(() => expect(saveAISettings).toHaveBeenCalledWith(claudeOff(sampleBothAISettings.ai)));
+  });
+
+  test("動いている会話が無ければ、確かめずに保存する", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => sampleBothAISettings, tree: async () => [], saveAISettings }),
+    });
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Claude を使う" }));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saveAISettings).toHaveBeenCalledTimes(1));
+  });
 });
