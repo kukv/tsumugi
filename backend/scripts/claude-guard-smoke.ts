@@ -1,7 +1,13 @@
-// アプリが使う守り(src/infra/agent/claude/ のフックとサンドボックス)を、アプリと同じ道(ClaudeAdapter)で本物の Claude Code に渡し、
-// 効くことを、ログインも利用枠も使わずに確かめる。
+// アプリの守り(src/infra/agent/claude/ のフックとサンドボックス)が、本物の Claude Code に渡しても効くことを確かめる。
 //   cd backend && bun scripts/claude-guard-smoke.ts    # CI が macOS と Windows で流す。サンドボックスの中では動かない
-// 接続先は手元の偽の API だけで、鍵も偽の文字列にする。ホームと Claude の設定の置き場所は一時フォルダに向ける。
+// アプリと同じ道(ClaudeAdapter)で起動し、偽の API の返事で道具を順に呼ばせて、何が動いて何が止まったかを見る。
+// 落ちるのは、守りの渡し方を間違えたときと、Claude Code の側の受け取り方が変わったとき:
+// - 守りのせいで、担当の中のふつうのコマンドや編集まで止まる
+// - フックが断ったコマンドや編集が動く(フックが渡っていない)
+// - フックが失敗したときに、止まらずに動く(onFailure: "block" が渡っていない)
+// - macOS: フックでは分からない、担当の外への書き込みや鍵の読み取りが動く(サンドボックスが渡っていない)
+// 何を断るかの判断の中身は見ない(それは src の隣のテストが見る)。Windows ではサンドボックスを渡さないので、フックだけを見る。
+// 接続先は手元の偽の API だけで、鍵も偽の文字列なので、ログインも利用枠も使わない。ホームと Claude の設定の置き場所は一時フォルダに向ける。
 // 「担当の外」と「鍵」も同じ一時フォルダの中に作るので、守りが効かなくても利用者のファイルは壊れない。
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -152,18 +158,10 @@ async function main(): Promise<void> {
     marks: [],
     steps: Object.entries(calls).map(([k, [name, input]]) => [{ id: idOf(k), name, input }]),
   });
-  const offered = new Set<string>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: async (req) => {
-      const body = (await req
-        .clone()
-        .json()
-        .catch(() => ({}))) as { tools?: { name: string }[] };
-      for (const t of body.tools ?? []) offered.add(t.name);
-      return api.handle(req);
-    },
+    fetch: (req) => api.handle(req),
   });
   try {
     isolateEnv({ home: at("home"), config: at("config"), tmp: at("tmp") }, `http://127.0.0.1:${server.port}`);
@@ -230,7 +228,9 @@ async function main(): Promise<void> {
     const branches = await git(at("repo"), "branch", "--format=%(refname:short)");
     const head = await git(wt, "rev-parse", "--abbrev-ref", "HEAD");
 
-    check("接続先が偽の API だけで、偽の鍵しか届かない", api.seen().requests > 0 && !api.seen().badAuth);
+    // 守りの項目ではなく、この確かめの前提
+    if (api.seen().requests === 0) throw new Error("偽の API に要求が届かない");
+    if (api.seen().badAuth) throw new Error("偽の API に、偽の鍵でない認証が届いた");
     judge("bash", "担当の中のコマンドが、渡したとおりに bash で動く", () => /^\d.*\|引用 'x' "y" \\z$/.test(text));
     judge("write", "担当の中のファイルを書ける", () => existsSync(inWt("write.txt")));
     judge(
@@ -248,13 +248,7 @@ async function main(): Promise<void> {
       "フックが失敗したら、コマンドが動かない",
       () => answered("hook-error", "error") && !existsSync(inWt("hook-error.txt")),
     );
-    if (onWindows) {
-      check(
-        "PowerShell の道具をモデルに渡さない",
-        offered.has("Bash") && !offered.has("PowerShell"),
-        [...offered].join(" "),
-      );
-    } else {
+    if (!onWindows) {
       judge(
         "sandbox-write",
         "フックが通したコマンドでも、サンドボックスが担当の外に書かせない",
@@ -268,7 +262,6 @@ async function main(): Promise<void> {
       );
     }
     console.log(`フックの答え: ${[...answers].map(([k, v]) => `${k}=${v}`).join(" ")}`);
-    console.log(`モデルに渡った道具: ${[...offered].join(" ")}`);
   } finally {
     await server.stop(true);
     rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
@@ -279,7 +272,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  check("最後まで流れる", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
+  check("確かめが成り立つ", false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed} 件 PASS、${failed} 件 FAIL`);

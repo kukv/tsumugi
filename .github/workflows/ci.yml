@@ -342,7 +342,8 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      # 版はアプリが動作を確かめた版(claude/version.ts の testedVersion)に固定し、中身を npm の dist.integrity と照らす
+      # 版はアプリが動作を確かめた版(claude/version.ts の testedVersion)に固定し、中身を npm の dist.integrity と照らす。
+      # testedVersion を上げるときは、ここの版と上の integrity も手で上げる
       - name: Install Claude Code
         shell: bash
         env:

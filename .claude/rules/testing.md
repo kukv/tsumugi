@@ -35,6 +35,7 @@ paths:
 - `~/.claude/`・アプリのデータの置き場所・dotfiles・利用者のワークスペースとリポジトリの本体の checkout に触れない。
 - 環境変数を変えたら、前の値を `afterEach` で戻す(無かったものは `delete`)。
 - ふだんのテストで本物の `claude` を起動しない。`testdata/` の録画と偽のプロセスで確かめ、録り直すのは `backend/scripts/claude-record.ts` だけ。
+  - CI の `claude-guard`(`backend/scripts/claude-guard-smoke.ts`)だけは例外。接続先を偽の API だけにし、ログインと利用枠を使わないことを条件とする。
 - 録画から、ホームのパス・MCP サーバーの名前・メールアドレスを消す。
 - 本物の `gh` と GitHub を呼ばない。実行の関数をコンストラクタで受けて差し替える。git は一時ディレクトリの本物のリポ(裸の origin と clone)で確かめる。
 
