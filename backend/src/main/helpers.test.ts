@@ -9,6 +9,7 @@ import * as outcometest from "../app/outcome/outcometest/fake";
 import { Service as OutcomeService } from "../app/outcome/service";
 import * as remotetest from "../app/remote/remotetest/fake";
 import { Service as RemoteService } from "../app/remote/service";
+import type { StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import type { Dirs as SettingsDirs } from "../app/settings/dirs";
@@ -94,6 +95,26 @@ export type Env = {
   savedTo: string[]; // saveSvg に渡されたフォルダ
 };
 
+// 使用率を取るためだけに CLI を起動する指定。
+const probe: StartOptions = {
+  cwd: fspath.zeroAbs,
+  systemPrompt: "",
+  choice: model.defaultChoice,
+  resume: undefined,
+  resumeAt: "",
+  configRoot: undefined,
+  pluginDir: fspath.zeroAbs,
+  env: [],
+  permissionMode: "",
+  allowedTools: [],
+  disallowedTools: [],
+  readable: [],
+  hidden: [],
+  guard: undefined,
+  sandbox: undefined,
+  tools: [],
+};
+
 // afterEach で stopAll する
 export const live: Manager[] = [];
 
@@ -118,7 +139,7 @@ export function newEnv(
   const models = new sessiontest.ModelStore(watch);
   const files = new attachmenttest.Store(fspathtest.abs("/att"));
   const sessions = new Manager({
-    cli,
+    clis: { claude: cli, openai: cli },
     agents: tasks,
     settings: st,
     timeline: tl,
@@ -150,24 +171,7 @@ export function newEnv(
     }),
     now: () => new Date(),
     newMessageID: () => crypto.randomUUID(),
-    probe: {
-      cwd: fspath.zeroAbs,
-      systemPrompt: "",
-      choice: model.defaultChoice,
-      resume: undefined,
-      resumeAt: "",
-      configRoot: undefined,
-      pluginDir: fspath.zeroAbs,
-      env: [],
-      permissionMode: "",
-      allowedTools: [],
-      disallowedTools: [],
-      readable: [],
-      hidden: [],
-      guard: undefined,
-      sandbox: undefined,
-      tools: [],
-    },
+    probes: { claude: probe, openai: probe },
   });
   live.push(sessions);
   const workspaces = new WorkspaceService({
@@ -232,8 +236,10 @@ export function newEnv(
       d: new EnsureDirs(),
       importer: workspaces,
       models,
+      checker: { check: async () => {} },
       stopper: sessions,
     }),
+    codexUnavailable: "",
     remote,
     tasks: taskService,
     sessions,

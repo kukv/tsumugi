@@ -72,7 +72,7 @@ export async function requeueLost(
       at: d.now(),
       role: "user",
       from: timeline.fromAppToUser,
-      text: timeline.sessionRestarted,
+      text: timeline.sessionRestarted(a.choice.ai),
     };
     try {
       await journal.recordLocked(notice, signal);

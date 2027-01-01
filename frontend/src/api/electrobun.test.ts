@@ -183,7 +183,14 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   settings: {
     args: [],
     params: undefined,
-    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true, ai, remote: true },
+    value: {
+      repoRoots: ["repoRoot"],
+      workspaceRoot: "workspaceRoot",
+      ready: true,
+      ai,
+      remote: true,
+      codexUnavailable: "",
+    },
   },
   saveLocations: { args: [locations], params: { input: locations }, value: undefined },
   saveAISettings: { args: [ai], params: { input: ai }, value: undefined },

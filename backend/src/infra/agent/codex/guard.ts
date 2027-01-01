@@ -16,6 +16,7 @@ import { envOf } from "../claude/options";
 import { gitBash } from "../gitbash";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 import { agentSockets } from "../sandbox";
+import { type Obj, obj, str } from "./json";
 import { patchPaths } from "./patch";
 import { agentGitDirs, profileArgs, profileName, readConfig } from "./profile";
 import { rulesDenial, rulesDirs } from "./rules";
@@ -31,6 +32,15 @@ export type HookInfo = {
   readonly enabled: boolean;
 };
 
+// フックで断った道具の呼び出し。codex はこれを知らせてこないので、会話の記録に出すために渡す。
+export type Denied = {
+  readonly turnID: string;
+  readonly toolUseID: string;
+  readonly tool: string; // フックに届く名前(Bash、apply_patch など)
+  readonly input: Obj;
+  readonly reason: string;
+};
+
 // 起動 1 回分の守り。codex のプロセスが終わったら close する。
 export type LaunchGuard = {
   // app-server に足す引数。フックはまだ信頼されていないので、hooks/list で調べて trustArgs の引数も足して起こし直す。
@@ -39,6 +49,8 @@ export type LaunchGuard = {
   readonly profile: string | undefined;
   // このアプリのフックを信頼させる引数。一覧に無いか、ほかのフックが判定を崩しうるなら投げる。
   trustArgs(hooks: readonly HookInfo[]): readonly string[];
+  // 断るたびに、codex に答える前に呼ぶ関数を決める。覚えるのは 1 つだけ。
+  onDenied(listener: (d: Denied) => void): void;
   close(): Promise<void>;
 };
 
@@ -162,6 +174,25 @@ export async function judgeHook(
   );
 }
 
+// deniedOf は断ったフックの入力を読む。道具の呼び出しとして読めなければ undefined。
+function deniedOf(body: string, reason: string): Denied | undefined {
+  let input: Obj;
+  try {
+    input = obj(JSON.parse(body));
+  } catch {
+    return undefined;
+  }
+  const tool = str(input["tool_name"]);
+  if (tool === "") return undefined;
+  return {
+    turnID: str(input["turn_id"]),
+    toolUseID: str(input["tool_use_id"]),
+    tool,
+    input: obj(input["tool_input"]),
+    reason,
+  };
+}
+
 // 途中の文字コードの変換で崩れないよう、ASCII だけの JSON にする。
 function ascii(v: unknown): string {
   return JSON.stringify(v).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
@@ -238,8 +269,13 @@ export function newOpenGuard(o: {
     // 自己検査の入力。codex の入力とは、起動ごとの乱数で見分ける
     const probe = JSON.stringify({ probe: randomBytes(16).toString("hex") });
     const probed = ascii({ ok: "はい" });
-    const receiver = new Receiver((body, s) =>
-      body === probe ? Promise.resolve(pass(probed)) : judgeHook(body, scope, rewrite, s),
+    let onDenied: (d: Denied) => void = () => {};
+    const receiver = new Receiver(
+      (body, s) => (body === probe ? Promise.resolve(pass(probed)) : judgeHook(body, scope, rewrite, s)),
+      (body, reason) => {
+        const d = deniedOf(body, reason);
+        if (d !== undefined) onDenied(d);
+      },
     );
     const close = async () => {
       await receiver.close();
@@ -275,7 +311,15 @@ export function newOpenGuard(o: {
         );
       }
       signal?.throwIfAborted();
-      return { args, profile: sandboxed ? profileName : undefined, trustArgs: (hooks) => trustHook(hooks), close };
+      return {
+        args,
+        profile: sandboxed ? profileName : undefined,
+        trustArgs: (hooks) => trustHook(hooks),
+        onDenied: (listener) => {
+          onDenied = listener;
+        },
+        close,
+      };
     } catch (e) {
       await close();
       if (signal?.aborted) throw signal.reason;
@@ -331,9 +375,15 @@ class Receiver {
   readonly #server: Server;
   readonly #socks = new Set<Socket>();
   readonly #judge: (body: string, signal: AbortSignal) => Promise<Reply>;
+  readonly #onDenied: (body: string, reason: string) => void;
 
-  constructor(judge: (body: string, signal: AbortSignal) => Promise<Reply>) {
+  // onDenied は、断りを答える前に呼ぶ。
+  constructor(
+    judge: (body: string, signal: AbortSignal) => Promise<Reply>,
+    onDenied: (body: string, reason: string) => void,
+  ) {
     this.#judge = judge;
+    this.#onDenied = onDenied;
     // 受け取ったあとに相手が書く側を閉じても、答えを返せるようにする
     this.#server = createServer({ allowHalfOpen: true }, (s) => this.#accept(s));
   }
@@ -393,6 +443,7 @@ class Receiver {
       signal.addEventListener("abort", () => resolve(deny(reasonFailed)), { once: true }),
     );
     const reply = await Promise.race([this.#judge(body, signal), late]).catch(() => deny(reasonFailed));
+    if (reply.code !== 0) this.#onDenied(body, reply.err);
     s.end(JSON.stringify(reply));
   }
 }

@@ -373,15 +373,70 @@ describe("AI の設定", () => {
     return { ...ai, claude: { ...ai.claude, enabled: false }, lead: openai, agent: openai };
   };
 
-  test("Codex はまだオンにできず、Claude も外せない。自動で選ぶための欄は出さない", async () => {
-    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />);
+  const windows = "Windows ではまだ使えません";
+
+  test("Codex を使えない OS では、理由を出してオンにさせず、Claude も外せない。自動で選ぶための欄は出さない", async () => {
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => ({ ...sampleSettings, codexUnavailable: windows }) }),
+    });
     const dialog = await load();
     const box = (name: string) => within(dialog).getByRole<HTMLInputElement>("checkbox", { name });
     expect([box("Claude を使う").checked, box("Claude を使う").disabled]).toEqual([true, true]);
     expect([box("Codex を使う").checked, box("Codex を使う").disabled]).toEqual([false, true]);
-    expect(within(dialog).getByText("まだ使えません")).toBeTruthy();
+    expect(within(dialog).getByText(windows)).toBeTruthy();
     expect(within(dialog).queryByRole("radiogroup", { name: "優先する AI" })).toBeNull();
     expect(within(dialog).queryByRole("spinbutton")).toBeNull();
+  });
+
+  test("Codex を使えない OS でも、もうオンなら、オフに戻せる", async () => {
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => ({ ...sampleBothAISettings, codexUnavailable: windows }) }),
+    });
+    const dialog = await load();
+    expect(within(dialog).getByRole("checkbox", { name: "Codex を使う" })).toHaveProperty("disabled", false);
+  });
+
+  test("オンにした Codex が使えなければ、理由と、ほかの変更も保存していないことを出し、入力を残す", async () => {
+    const user = userEvent.setup();
+    const reason = "いまの状態ではできません: Codex にログインしていません。";
+    const saveAISettings = vi.fn(async () => {
+      throw new ApiError("conflict", reason);
+    });
+    const setRemote = vi.fn(async () => {});
+    const onOpenChange = vi.fn();
+    renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, { api: fakeApi({ saveAISettings, setRemote }) });
+    const dialog = await load();
+    const box = (name: string) => within(dialog).getByRole<HTMLInputElement>("checkbox", { name });
+    await user.click(box("Codex を使う"));
+    await user.click(box("リモート接続"));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await within(dialog).findByText(reason, { exact: false });
+    expect(
+      within(dialog).getByText(
+        "変更はどれも保存していません。オンにした AI をオフに戻すと、ほかの変更を保存できます。",
+      ),
+    ).toBeTruthy();
+    expect(setRemote).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect([box("Codex を使う").checked, box("リモート接続").checked]).toEqual([true, true]);
+  });
+
+  test("リモート接続のオフを先に済ませていれば、それだけは済んだと伝える", async () => {
+    const user = userEvent.setup();
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({
+        settings: async () => ({ ...sampleSettings, remote: true }),
+        setRemote: async () => {},
+        saveAISettings: async () => {
+          throw new ApiError("conflict", "だめ");
+        },
+      }),
+    });
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Codex を使う" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "リモート接続" }));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await within(dialog).findByText(/^リモート接続はオフにしましたが、ほかの変更は保存していません。/);
   });
 
   test("新しいタスクの初期値を変えて、AI の設定だけを保存する", async () => {

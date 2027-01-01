@@ -1,8 +1,5 @@
 import type { AgentStatus, AgentView } from "../../api/client";
 
-// エージェントを動かしている CLI の表示の名前
-export const cliName = "Claude";
-
 // エージェントの状態(AgentView.status)と、タスクの状態(完了は done)の表示の文言
 const labels: Record<AgentStatus | "done", string> = {
   idle: "待機中",

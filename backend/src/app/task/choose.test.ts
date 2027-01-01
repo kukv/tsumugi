@@ -8,7 +8,7 @@ import { createdTask, type Env, fixLogin, newEnv, opus, title } from "./helpers.
 
 const opusWith = (effort: model.Effort) => new model.Choice({ ai: "claude", model: opus.id, effort });
 const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
-const notYet = "いまの状態ではできません: OpenAI はまだ使えません";
+const off = "いまの状態ではできません: OpenAI はオフです。設定でオンにすると使えます";
 
 describe("chooseModel", () => {
   test("そのメンバーだけの選択を保存して TaskChanged を出す。モデルが対応しないエフォートは既定に戻す", async () => {
@@ -28,20 +28,20 @@ describe("chooseModel", () => {
     await expect(e.svc.chooseModel(agent.newID(), model.defaultChoice)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  test("OpenAI はまだ断り、保存しない", async () => {
+  test("オフの AI は断り、保存しない", async () => {
     const e = newEnv();
     const tk = await createdTask(e);
     const id = tk.members()[0]?.id ?? agent.newID();
     const err = await e.svc.chooseModel(id, openai).catch((x: unknown) => x);
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe(notYet);
+    expect((err as Error).message).toBe(off);
     expect(await e.tasks.find(tk.id)).toEqual(tk);
   });
 });
 
 describe("AI の切り替え", () => {
   const def = settings.defaultAISettings;
-  // OpenAI で始めるつもりの会話を、動かせる Claude に変える
+  // OpenAI で始めるつもりの会話を、Claude に変える
   const openaiLead = async (e: Env) => {
     e.settings.ai = settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true }, lead: openai });
     const tk = await createdTask(e);
@@ -131,9 +131,12 @@ describe("chooseSpawnModel", () => {
     await expect(e.svc.chooseSpawnModel(task.newID(), model.defaultChoice)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  test("OpenAI はまだ断る", async () => {
+  test("オンなら OpenAI も選べる", async () => {
     const e = newEnv();
     const tk = await createdTask(e);
-    await expect(e.svc.chooseSpawnModel(tk.id, openai)).rejects.toThrow(notYet);
+    const def = settings.defaultAISettings;
+    e.settings.ai = settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } });
+    await e.svc.chooseSpawnModel(tk.id, openai);
+    expect((await e.tasks.find(tk.id)).spawnChoice).toEqual(openai);
   });
 });
