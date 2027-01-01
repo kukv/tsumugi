@@ -547,6 +547,7 @@ describe("remoteView", () => {
       problem: undefined,
       canListTasks: false,
       canReadTimeline: false,
+      canSend: false,
       acceptsSend: false,
     };
     const view = remoteView({
@@ -578,6 +579,46 @@ describe("remoteView", () => {
     });
     expect(view.canRenewKey).toBe(canRenewKey);
   });
+
+  test.each([
+    [true, false],
+    [false, true],
+  ])("送れるか(%s)と、送信を許しているか(%s)を渡す", (canSend, acceptsSend) => {
+    const view = remoteView({
+      code: undefined,
+      addresses: [],
+      peers: [
+        {
+          fingerprint: remote.newFingerprint("ab".repeat(32)),
+          name: "n",
+          number: "1",
+          address: undefined,
+          connected: true,
+          problem: undefined,
+          canListTasks: true,
+          canReadTimeline: true,
+          canSend,
+          acceptsSend,
+        },
+      ],
+      request: undefined,
+      waitingNumber: undefined,
+      blocked: undefined,
+      listenError: undefined,
+      canRenewKey: false,
+    });
+    expect(view.peers[0]).toMatchObject({ canSend, acceptsSend });
+  });
+});
+
+describe("itemViews の via", () => {
+  test("別の PC から届いた発言は、覚えた名前を持つ。ほかは空", () => {
+    const events = [
+      timelinetest.event({ kind: "message", role: "user", text: "手元" }),
+      timelinetest.event({ kind: "message", role: "user", text: "別", via: "仕事の PC" }),
+    ];
+    expect(itemViews(timeline.build(events, () => true)).map((i) => i.via)).toEqual(["", "仕事の PC"]);
+  });
 });
 
 describe("remoteTimelineView", () => {
@@ -598,9 +639,20 @@ describe("remoteTimelineView", () => {
     failure: "",
     messageId: "",
     rewritable: false,
+    via: "",
     attachments: [],
   };
   const tool = { label: "l", input: "i", output: "o", isError: false, done: true, peer: "", text: "" };
+
+  test("別の PC から届いた発言は、名前の代わりに決まった文を持つ", () => {
+    const got = remoteTimelineView({
+      omitted: 0,
+      items: [{ kind: "message", at, role: "user", text: "直して", attachments: [], via: true }],
+    });
+    expect(got.items).toEqual([
+      { ...blank, kind: "message", role: "user", text: "直して", outgoing: true, via: "別の PC" },
+    ]);
+  });
 
   test("届いた項目を画面の形にし、無い項目と ID は空にする", () => {
     const got = remoteTimelineView({

@@ -110,6 +110,8 @@ export type TsumugiRPC = {
       renewRemoteKey: Request<undefined, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       remoteTimeline: Request<{ peerId: string; agentId: string }, RemoteTimelineView>;
+      sendRemote: Request<{ peerId: string; agentId: string; text: string; sendId: string }, "sent" | "unknown">;
+      setRemoteSend: Request<{ id: string; allow: boolean }, void>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;

@@ -506,6 +506,16 @@ export class Service {
     return remoteTimelineView(await this.d.remote.timeline(remote.newFingerprint(peerId), agentId));
   }
 
+  // sendRemote はつないだ相手のエージェントに 1 通送る。unknown は届いたか分からない。sendId は画面が 1 通ごとに作る ID。
+  async sendRemote(peerId: string, agentId: string, text: string, sendId: string): Promise<"sent" | "unknown"> {
+    return this.d.remote.send(remote.newFingerprint(peerId), agentId, text, sendId);
+  }
+
+  // setRemoteSend は相手からの送信の許可を変える。id は一覧の相手の id。
+  async setRemoteSend(id: string, allow: boolean): Promise<void> {
+    await this.d.remote.setSend(remote.newFingerprint(id), allow);
+  }
+
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。
   async checkLocation(path: string): Promise<LocationView> {
     const root = fspath.newAbs(path);

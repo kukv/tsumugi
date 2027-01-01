@@ -98,6 +98,8 @@ export function handlers(
     renewRemoteKey: wrap(() => s.renewRemoteKey()),
     remoteTasks: wrap((p) => s.remoteTasks(p.peerId)),
     remoteTimeline: wrap((p) => s.remoteTimeline(p.peerId, p.agentId)),
+    sendRemote: wrap((p) => s.sendRemote(p.peerId, p.agentId, p.text, p.sendId)),
+    setRemoteSend: wrap((p) => s.setRemoteSend(p.id, p.allow)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),

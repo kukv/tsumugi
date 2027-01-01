@@ -362,6 +362,8 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
           problem: null,
           canListTasks: true,
           canReadTimeline: false,
+          canSend: false,
+          acceptsSend: false,
         },
       ],
     }),
@@ -443,6 +445,8 @@ const lostPeer: RemoteView["peers"][number] = {
   problem: null,
   canListTasks: false,
   canReadTimeline: false,
+  canSend: false,
+  acceptsSend: false,
 };
 const remembered = (...peers: RemoteView["peers"]): RemoteView => ({ ...sampleRemote, peers });
 

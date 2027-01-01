@@ -78,6 +78,7 @@ export type Status = {
     readonly problem: string | undefined; // つながらない理由
     readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか。切れていれば false
     readonly canReadTimeline: boolean; // 相手の会話を頼めるか。切れていれば false
+    readonly canSend: boolean; // 相手に 1 通送れるか。切れていれば false
     readonly acceptsSend: boolean; // この相手からの送信を、この PC が許しているか
   }[]; // 覚えた順
   // この PC の許可を待つ要求
@@ -290,6 +291,7 @@ export class Service implements RemoteSwitch {
         problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
         canListTasks: this.connected.get(fingerprint)?.exchange.canListTasks ?? false,
         canReadTimeline: this.connected.get(fingerprint)?.exchange.canReadTimeline ?? false,
+        canSend: this.connected.get(fingerprint)?.exchange.canSend ?? false,
         acceptsSend: this.acceptsSend(fingerprint),
       })),
       request:
@@ -364,6 +366,20 @@ export class Service implements RemoteSwitch {
     if (peer === undefined) throw notConnected();
     if (peer.exchange.canReadTimeline) this.reading.set(fingerprint, agentId);
     return peer.exchange.timeline(agentId);
+  }
+
+  // つながっている相手のエージェントに 1 通送る。unknown は、届いたか分からない。届いていないと分かれば投げる。
+  async send(
+    fingerprint: remote.Fingerprint,
+    agentId: string,
+    text: string,
+    sendId: string,
+  ): Promise<"sent" | "unknown"> {
+    remote.checkAgentID(agentId);
+    remote.checkSend(text, sendId);
+    const peer = this.connected.get(fingerprint);
+    if (peer === undefined) throw notConnected();
+    return peer.exchange.send(agentId, text, sendId);
   }
 
   // この PC の出来事を受けて、一覧と会話が変わったことを相手に知らせる。待たず、投げない。

@@ -149,6 +149,7 @@ function blankItem(kind: ItemView["kind"], at: Date): ItemView {
     failure: "",
     messageId: "",
     rewritable: false,
+    via: "",
     attachments: [],
   };
 }
@@ -168,6 +169,7 @@ function itemView(it: timeline.Item): ItemView {
         failure: it.failure ?? "",
         messageId: it.messageID ?? "",
         rewritable: it.rewritable,
+        via: it.via ?? "",
         attachments: (it.attachments ?? []).map(attachmentView),
       };
     case "work":
@@ -336,15 +338,17 @@ export function remoteView(s: RemoteStatus): RemoteView {
   return {
     code: s.code ?? "",
     addresses: s.addresses.map(({ name, address }) => ({ name, address })),
-    peers: s.peers.map(({ fingerprint, name, number, address, connected, problem, canListTasks, canReadTimeline }) => ({
-      id: fingerprint,
-      name,
-      number,
-      address: address ?? null,
-      connected,
-      problem: problem ?? null,
-      canListTasks,
-      canReadTimeline,
+    peers: s.peers.map((p) => ({
+      id: p.fingerprint,
+      name: p.name,
+      number: p.number,
+      address: p.address ?? null,
+      connected: p.connected,
+      problem: p.problem ?? null,
+      canListTasks: p.canListTasks,
+      canReadTimeline: p.canReadTimeline,
+      canSend: p.canSend,
+      acceptsSend: p.acceptsSend,
     })),
     request: s.request === undefined ? null : { ...s.request },
     waitingNumber: s.waitingNumber ?? null,
@@ -399,6 +403,8 @@ function sharedItemView(it: remote.SharedItem): ItemView {
           ...(it.from !== undefined && { from: it.from }),
         }),
         failure: it.failure ?? "",
+        // 名前は相手が渡さないので、決まった文にする
+        via: it.via === true ? "別の PC" : "",
         attachments: it.attachments.map((name) => ({ id: "", name, size: 0, image: false })),
       };
     case "work":

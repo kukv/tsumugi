@@ -103,6 +103,11 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   renewRemoteKey: { params: undefined, args: [] },
   remoteTasks: { params: { peerId: "peer" }, args: ["peer"] },
   remoteTimeline: { params: { peerId: "peer", agentId: "agent" }, args: ["peer", "agent"] },
+  sendRemote: {
+    params: { peerId: "peer", agentId: "agent", text: "text", sendId: "send" },
+    args: ["peer", "agent", "text", "send"],
+  },
+  setRemoteSend: { params: { id: "id", allow: true }, args: ["id", true] },
   checkLocation: { params: { path: "path" }, args: ["path"] },
   suggestedRepoRoot: { params: undefined, args: [] },
   pickFolder: { params: undefined, args: [] },

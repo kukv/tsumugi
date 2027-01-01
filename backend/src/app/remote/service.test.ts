@@ -4798,3 +4798,32 @@ describe("送信の許可", () => {
     expect([a.store.repository.peerSaves - saves, records(a)]).toEqual([1, 0]);
   });
 });
+
+describe("相手に 1 通送る", () => {
+  const withSend: readonly remote.Operation[] = [...both, "send"];
+  const canSend = (p: PC) => p.service.status().peers.map((peer) => peer.canSend);
+
+  test("canSend は、両方の操作に send があって、つながっている間だけ", async () => {
+    const { a, b } = await pair(withSend, withSend);
+    expect(canSend(a)).toEqual([true]);
+    b.service.stop();
+    await settle();
+    expect(canSend(a)).toEqual([false]);
+  });
+
+  test("相手の操作に send が無ければ、canSend は false", async () => {
+    const { a } = await pair(withSend, both);
+    expect(canSend(a)).toEqual([false]);
+  });
+
+  test.each<[string, string, string, string]>([
+    ["エージェントの ID", "", "文", "id"],
+    ["文", "x", " ", "id"],
+    ["送信の ID", "x", "文", ""],
+  ])("%sの形が違えば、つながりを見る前に断る", async (_, agentId, text, sendId) => {
+    const p = pc("a");
+    const fingerprint = remote.newFingerprint("ab".repeat(32));
+    await expect(p.service.send(fingerprint, agentId, text, sendId)).rejects.toThrow(ValidationError);
+    await fails(p.service.send(fingerprint, "x", "文", "id"), notConnected);
+  });
+});

@@ -15,6 +15,7 @@ const item: ItemView = {
   failure: "",
   messageId: "",
   rewritable: false,
+  via: "",
   attachments: [],
   requestId: "req_01",
   toolName: "Bash",
