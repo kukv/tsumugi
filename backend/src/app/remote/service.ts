@@ -40,6 +40,8 @@ const moved =
   "覚えているアドレスで、別の PC が応答しました。相手のアドレスが変わったときは「アドレスを変更」で直してください。相手が鍵を再作成したときは、取り消してから新しい接続コードでつないでください";
 const notChangeable = () => new ConflictError("この相手のアドレスは変更できません");
 const addressNotSaved = "アドレスを保存できませんでした。もう一度試してください";
+const notAllowable = () => new ConflictError("この相手の送信の許可は変更できません");
+const sendNotSaved = "送信の許可を保存できませんでした。もう一度試してください";
 
 export type Deps = {
   readonly transport: Transport;
@@ -71,6 +73,7 @@ export type Status = {
     readonly problem: string | undefined; // つながらない理由
     readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか。切れていれば false
     readonly canReadTimeline: boolean; // 相手の会話を頼めるか。切れていれば false
+    readonly acceptsSend: boolean; // この相手からの送信を、この PC が許しているか
   }[]; // 覚えた順
   // この PC の許可を待つ要求
   readonly request: { readonly id: string; readonly name: string; readonly number: string } | undefined;
@@ -173,6 +176,9 @@ export class Service implements RemoteSwitch {
   // 相手ごとの、最後に断るか取り消した印。印が替わっていれば、その前に始めた接続だと分かる。
   // 消せなかった印は、アプリを終えるまで残る(stop では消さない)
   private readonly distrusts = new Map<remote.Fingerprint, Distrust>();
+  // 相手ごとの、送信の許可をオフにした印。記録より優先する。オフを呼ぶたびに替え、後ろで呼んだオフかオンを
+  // 保存できたら消す。保存できなかった印は、アプリを終えるまで残る(stop では消さない)
+  private readonly sendOffs = new Map<remote.Fingerprint, object>();
   // コードは 1 回しか使えず、作り直すと閉じるので、1 つだけ
   private pending: Pending | undefined;
   // 入れた側で、相手の PC の許可を待っている接続
@@ -276,6 +282,7 @@ export class Service implements RemoteSwitch {
         problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
         canListTasks: this.connected.get(fingerprint)?.exchange.canListTasks ?? false,
         canReadTimeline: this.connected.get(fingerprint)?.exchange.canReadTimeline ?? false,
+        acceptsSend: this.acceptsSend(fingerprint),
       })),
       request:
         request === undefined || request.expired(this.d.now())
@@ -437,6 +444,45 @@ export class Service implements RemoteSwitch {
     this.changed();
   }
 
+  // 相手からの送信の許可を変える。オフは保存を待たずに呼んだ区間で効き、オンは保存できてから効く。
+  // 保存の失敗は ConflictError に包む(changeAddress と同じ)。
+  async setSend(fingerprint: remote.Fingerprint, allow: boolean): Promise<void> {
+    const before = this.distrusts.get(fingerprint);
+    // 保存を待つ間に後ろでオフを呼ぶと印が替わるので、前に呼んだオンは印を消せない
+    let mark = this.sendOffs.get(fingerprint);
+    if (!allow) {
+      mark = {};
+      this.sendOffs.set(fingerprint, mark);
+      this.changed();
+    }
+    const generation = await this.ready();
+    if (this.known(fingerprint) === undefined) throw notAllowable();
+    // Repository も ConflictError を投げうるので、自分の断りは種類ではなく、この印で見分ける
+    let turnedDown = false;
+    try {
+      await this.keeper.save(fingerprint, (old) => {
+        // 保存の順を待つ間に、取り消されていることがある
+        if (old === undefined || this.distrusted(fingerprint)) {
+          turnedDown = true;
+          throw notAllowable();
+        }
+        return remote.allowSend(old, allow);
+      });
+    } catch (e) {
+      this.check(generation);
+      if (turnedDown) throw e;
+      console.warn("リモート接続の相手の送信の許可を保存できません", { err: errorText(e) });
+      // 取り消されていれば、もう一度試しても直せないので、その理由を出す
+      throw this.cutSince(fingerprint, before) ?? new ConflictError(sendNotSaved);
+    }
+    if (this.sendOffs.get(fingerprint) === mark) this.sendOffs.delete(fingerprint);
+    this.check(generation);
+    // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える
+    const cut = this.cutSince(fingerprint, before);
+    if (cut !== undefined) throw cut;
+    this.changed();
+  }
+
   private requested(id: string): Pending {
     const pending = this.pending;
     if (pending?.request?.id !== id) throw gone();
@@ -484,6 +530,11 @@ export class Service implements RemoteSwitch {
 
   private known(fingerprint: remote.Fingerprint): remote.KnownPeer | undefined {
     return this.distrusted(fingerprint) ? undefined : this.keeper.find(fingerprint);
+  }
+
+  // この相手からの送信を受け付けるか。覚えていて、断っても取り消してもおらず、オフの印が無く、記録がオン。
+  private acceptsSend(fingerprint: remote.Fingerprint): boolean {
+    return this.known(fingerprint)?.acceptsSend === true && !this.sendOffs.has(fingerprint);
   }
 
   private distrusted(fingerprint: remote.Fingerprint): boolean {

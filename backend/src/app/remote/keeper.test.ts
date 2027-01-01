@@ -71,7 +71,7 @@ describe("鍵", () => {
 describe("覚えた相手", () => {
   const addIssued = (old: remote.KnownPeer | undefined) => remote.withIssued(old, fingerprint, "相手");
   const addAddress = (old: remote.KnownPeer | undefined) => remote.withAddress(old, fingerprint, "相手", address);
-  const both = { fingerprint, name: "相手", issued: true, address } as const;
+  const both = { fingerprint, name: "相手", issued: true, address, acceptsSend: false } as const;
 
   test("保存は、呼んだ順に、その時の記録に足す", async () => {
     const { repository, create, keeper } = setup();

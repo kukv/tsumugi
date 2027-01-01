@@ -547,6 +547,7 @@ describe("remoteView", () => {
       problem: undefined,
       canListTasks: false,
       canReadTimeline: false,
+      acceptsSend: false,
     };
     const view = remoteView({
       code: undefined,

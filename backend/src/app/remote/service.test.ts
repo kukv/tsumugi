@@ -4509,3 +4509,176 @@ describe("鍵の再作成", () => {
     }
   });
 });
+
+describe("送信の許可", () => {
+  const notAllowable = "いまの状態ではできません: この相手の送信の許可は変更できません";
+  const notSaved = "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください";
+  const allow = (p: PC, other: PC, on: boolean) => p.service.setSend(fingerprintOf(other), on);
+  const accepts = (p: PC) => p.service.status().peers.map((peer) => peer.acceptsSend);
+  const recorded = (p: PC) => [...p.store.repository.peers.values()].map((peer) => peer.acceptsSend);
+
+  test("初めはオフで、オンは保存できてから効き、開き直しても残る。相手の側は変わらない", async () => {
+    const { a, b } = await connected();
+    expect([accepts(a), accepts(b), recorded(a)]).toEqual([[false], [false], [false]]);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, true);
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    const published = a.events.events().length;
+    gate.open();
+    await done;
+    expect([accepts(a), accepts(b), recorded(a)]).toEqual([[true], [false], [true]]);
+    expect(a.events.events().slice(published)).toEqual([{ type: "RemoteChanged" }]);
+    expect(accepts(await reopen(a))).toEqual([true]);
+  });
+
+  test("オフは保存を待たず、呼んだ区間で効いて知らせる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const published = a.events.events().length;
+    const done = allow(a, b, false);
+    expect(accepts(a)).toEqual([false]);
+    expect(a.events.events().slice(published)).toEqual([{ type: "RemoteChanged" }]);
+    gate.open();
+    await done;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("オンを保存できなければ、投げて、オフのまま", async () => {
+    const { a, b } = await connected();
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, true)).rejects.toThrow(notSaved);
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("オフを保存できなくても、起動の間はオフのままで、あとのオンが保存できればオンになる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
+    a.service.stop();
+    a.service.start();
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    await expect(allow(a, b, true)).rejects.toThrow(notSaved);
+    expect(accepts(a)).toEqual([false]);
+    a.store.repository.failPeer = false;
+    await allow(a, b, true);
+    expect([accepts(a), recorded(a)]).toEqual([[true], [true]]);
+  });
+
+  test.each(["出した側", "入れた側"] as const)(
+    "%sでオフを保存できなかった相手は、コードを入れ直して覚え直してもオフのまま",
+    async (which) => {
+      const { a, b } = await connected();
+      const [own, other] = which === "出した側" ? [a, b] : [b, a];
+      await allow(own, other, true);
+      own.store.repository.failPeer = true;
+      await expect(allow(own, other, false)).rejects.toThrow(notSaved);
+      own.store.repository.failPeer = false;
+      const saves = own.store.repository.peerSaves;
+      await b.service.connect(a.address, await issue(a));
+      await settle();
+      expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
+      expect(accepts(own)).toEqual([false]);
+    },
+  );
+
+  test.each<[string, boolean[], boolean]>([
+    ["オンのあとのオフ", [true, false], false],
+    ["オフのあとのオン", [false, true], true],
+    ["オン、オフ、オン", [true, false, true], true],
+    ["オフ、オン、オフ", [false, true, false], false],
+  ])("保存を待つ間に続けて呼ぶと、最後が勝つ(%s)", async (_, calls, last) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = calls.map((on) => allow(a, b, on));
+    await settle();
+    expect(accepts(a)).toEqual([false]);
+    gate.open();
+    await Promise.all(done);
+    expect([accepts(a), recorded(a)]).toEqual([[last], [last]]);
+  });
+
+  test("オンの保存のあと、後ろのオフを保存している間も、オフのまま", async () => {
+    const { a, b } = await connected();
+    const first = new Gate();
+    a.store.repository.saveGate = first;
+    const on = allow(a, b, true);
+    const off = allow(a, b, false);
+    await settle();
+    const second = new Gate();
+    a.store.repository.saveGate = second;
+    first.open();
+    await on;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
+    second.open();
+    await off;
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("覚えていない相手と、オフのときは、変えない", async () => {
+    const { a, b } = await connected();
+    const unknown = remote.newFingerprint("cd".repeat(32));
+    for (const on of [true, false]) await expect(a.service.setSend(unknown, on)).rejects.toThrow(notAllowable);
+    a.service.stop();
+    await expect(allow(a, b, true)).rejects.toThrow(off);
+  });
+
+  test("取り消した相手には変えられず、覚え直すとオフから始まる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    await revoke(a, b);
+    await expect(allow(a, b, true)).rejects.toThrow(notAllowable);
+    expect(records(a)).toBe(0);
+    await join(b, a, await issue(a));
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test("取り消しを保存できなかった相手はオフで、覚え直してもオフから始まる", async () => {
+    const { a, b } = await connected();
+    await allow(a, b, true);
+    a.store.repository.failRemove = true;
+    await fails(revoke(a, b), notRemovedError);
+    expect(accepts(a)).toEqual([false]);
+    await expect(allow(a, b, true)).rejects.toThrow(notAllowable);
+    await join(b, a, await issue(a));
+    expect([accepts(a), recorded(a)]).toEqual([[false], [false]]);
+  });
+
+  test.each([true, false])("許可の保存中に取り消すと、記録が戻らない(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await fails(done, gone);
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test("保存の順を待つ間に取り消すと、書かずに断る", async () => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const first = allow(a, b, false);
+    const second = allow(a, b, true);
+    first.catch(() => {});
+    second.catch(() => {});
+    await settle();
+    const saves = a.store.repository.peerSaves;
+    const revoked = revoke(a, b);
+    gate.open();
+    await revoked;
+    await expect(second).rejects.toThrow(notAllowable);
+    expect([a.store.repository.peerSaves - saves, records(a)]).toEqual([1, 0]);
+  });
+});
