@@ -4571,22 +4571,138 @@ describe("送信の許可", () => {
     expect([accepts(a), recorded(a)]).toEqual([[true], [true]]);
   });
 
-  test.each(["出した側", "入れた側"] as const)(
-    "%sでオフを保存できなかった相手は、コードを入れ直して覚え直してもオフのまま",
-    async (which) => {
-      const { a, b } = await connected();
-      const [own, other] = which === "出した側" ? [a, b] : [b, a];
-      await allow(own, other, true);
-      own.store.repository.failPeer = true;
-      await expect(allow(own, other, false)).rejects.toThrow(notSaved);
-      own.store.repository.failPeer = false;
-      const saves = own.store.repository.peerSaves;
-      await b.service.connect(a.address, await issue(a));
-      await settle();
-      expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
-      expect(accepts(own)).toEqual([false]);
-    },
-  );
+  // 覚えた相手が新しいコードで来る。出した側と入れた側の両方が保存し直す
+  const rejoin = async (a: PC, b: PC) => {
+    await b.service.connect(a.address, await issue(a));
+    await settle();
+  };
+  const sides = (which: string, a: PC, b: PC) => (which === "出した側" ? ([a, b] as const) : ([b, a] as const));
+
+  // オンにしたあと、オフの保存に失敗する
+  async function offFailed(own: PC, other: PC) {
+    await allow(own, other, true);
+    own.store.repository.failPeer = true;
+    await expect(allow(own, other, false)).rejects.toThrow(notSaved);
+    own.store.repository.failPeer = false;
+  }
+
+  test.each<[string, string, (own: PC, other: PC, a: PC, b: PC) => Promise<void>]>([
+    ["出した側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "アドレスの変更", (own, other) => own.service.changeAddress(fingerprintOf(other), other.address)],
+  ])("オフの保存に失敗した%sは、次の%sでオフも書き、許可し直すとオンになる", async (which, _, save) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await offFailed(own, other);
+    const saves = own.store.repository.peerSaves;
+    await save(own, other, a, b);
+    expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
+    expect([accepts(own), recorded(own)]).toEqual([[false], [false]]);
+    const reopened = await reopen(own);
+    expect(accepts(reopened)).toEqual([false]);
+    await allow(reopened, other, true);
+    expect(accepts(await reopen(reopened))).toEqual([true]);
+  });
+
+  test.each<[string, string, (own: PC, other: PC, a: PC, b: PC) => Promise<void>]>([
+    ["出した側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "コードの入れ直し", (_, __, a, b) => rejoin(a, b)],
+    ["入れた側", "アドレスの変更", (own, other) => own.service.changeAddress(fingerprintOf(other), other.address)],
+  ])("%sでオンの保存を待つ間に%sをしても、オンで終わる", async (which, _, save) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await offFailed(own, other);
+    const gate = new Gate();
+    own.store.repository.saveGate = gate;
+    const on = allow(own, other, true);
+    await settle();
+    const saved = save(own, other, a, b);
+    await settle();
+    gate.open();
+    await Promise.all([on, saved]);
+    await settle();
+    expect([accepts(own), recorded(own)]).toEqual([[true], [true]]);
+    expect(accepts(await reopen(own))).toEqual([true]);
+  });
+
+  test.each<[string, boolean[], boolean]>([
+    ["変更のあとのオン", [true], true],
+    ["オン、オフ、変更", [true, false], false],
+  ])("オフの保存に失敗したあとも、最後に選んだほうで終わる(%s)", async (name, calls, last) => {
+    const { a, b } = await connected();
+    await offFailed(b, a);
+    const gate = new Gate();
+    b.store.repository.saveGate = gate;
+    const change = () => b.service.changeAddress(fingerprintOf(a), a.address);
+    const first = name === "変更のあとのオン" ? [change()] : [];
+    const chosen = calls.map((on) => allow(b, a, on));
+    const rest = name === "変更のあとのオン" ? [] : [change()];
+    await settle();
+    gate.open();
+    await Promise.all([...first, ...chosen, ...rest]);
+    expect([accepts(b), recorded(b)]).toEqual([[last], [last]]);
+  });
+
+  test.each(["出した側", "入れた側"] as const)("オンの%sは、コードを入れ直してもオンのまま", async (which) => {
+    const { a, b } = await connected();
+    const [own, other] = sides(which, a, b);
+    await allow(own, other, true);
+    const saves = own.store.repository.peerSaves;
+    await rejoin(a, b);
+    expect(own.store.repository.peerSaves).toBeGreaterThan(saves);
+    expect([accepts(own), recorded(own)]).toEqual([[true], [true]]);
+  });
+
+  test.each([true, false])("許可の保存中に鍵を再作成すると、中断し、記録が残らない(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    const renewal = a.service.renewKey();
+    await settle();
+    gate.open();
+    await renewal;
+    await fails(done, "いまの状態ではできません: 鍵を再作成したので、中断しました");
+    expect([names(a), records(a)]).toEqual([[], 0]);
+  });
+
+  test.each([true, false])("許可の保存中にオフにしてオンにすると、選んだほうを読み直す(保存が %s)", async (on) => {
+    const { a, b } = await connected();
+    if (!on) await allow(a, b, true);
+    const gate = new Gate();
+    a.store.repository.saveGate = gate;
+    const done = allow(a, b, on);
+    done.catch(() => {});
+    await settle();
+    a.service.stop();
+    a.service.start();
+    gate.open();
+    await fails(done, off);
+    await settle();
+    expect([accepts(a), recorded(a)]).toEqual([[on], [on]]);
+  });
+
+  test("片方の相手の変更と失敗は、もう片方の許可に影響しない", async () => {
+    const { a, b } = await connected();
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    await allow(a, b, true);
+    expect(accepts(a)).toEqual([true, false]);
+    await allow(a, c, true);
+    a.store.repository.failPeer = true;
+    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    expect(accepts(a)).toEqual([false, true]);
+    a.store.repository.failPeer = false;
+    await rejoin(a, c);
+    await rejoin(a, b);
+    expect([accepts(a), recorded(a)]).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+    expect(accepts(await reopen(a))).toEqual([false, true]);
+  });
 
   test.each<[string, boolean[], boolean]>([
     ["オンのあとのオフ", [true, false], false],

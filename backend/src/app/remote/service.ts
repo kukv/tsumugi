@@ -420,7 +420,7 @@ export class Service implements RemoteSwitch {
           turnedDown = true;
           throw notChangeable();
         }
-        return remote.changeAddress(old, address);
+        return this.keepOff(remote.changeAddress(old, address));
       });
     } catch (e) {
       this.check(generation);
@@ -475,6 +475,7 @@ export class Service implements RemoteSwitch {
       // 取り消されていれば、もう一度試しても直せないので、その理由を出す
       throw this.cutSince(fingerprint, before) ?? new ConflictError(sendNotSaved);
     }
+    // 後ろに並んだ保存の merge より先に消すので、keeper.save を await したあと、ほかを挟まない
     if (this.sendOffs.get(fingerprint) === mark) this.sendOffs.delete(fingerprint);
     this.check(generation);
     // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える
@@ -530,6 +531,12 @@ export class Service implements RemoteSwitch {
 
   private known(fingerprint: remote.Fingerprint): remote.KnownPeer | undefined {
     return this.distrusted(fingerprint) ? undefined : this.keeper.find(fingerprint);
+  }
+
+  // オフの印がある相手は、許可のほかを保存するときにもオフを書く(開き直してもオンに戻らないように)。
+  // 保存の順が来たところ(merge の中)で呼ぶ
+  private keepOff(p: remote.KnownPeer): remote.KnownPeer {
+    return this.sendOffs.has(p.fingerprint) ? remote.allowSend(p, false) : p;
   }
 
   // この相手からの送信を受け付けるか。覚えていて、断っても取り消してもおらず、オフの印が無く、記録がオン。
@@ -592,7 +599,7 @@ export class Service implements RemoteSwitch {
   // 断るか取り消して消せずに残った記録は、役を引き継がない。
   private saveIssued(fingerprint: remote.Fingerprint, name: string): Promise<void> {
     return this.keeper.save(fingerprint, (old) =>
-      remote.withIssued(this.distrusted(fingerprint) ? undefined : old, fingerprint, name),
+      this.keepOff(remote.withIssued(this.distrusted(fingerprint) ? undefined : old, fingerprint, name)),
     );
   }
 
@@ -708,7 +715,7 @@ export class Service implements RemoteSwitch {
     const { fingerprint, name, address, attach } = peer;
     try {
       await this.keeper.save(fingerprint, (old) =>
-        remote.withAddress(this.distrusted(fingerprint) ? undefined : old, fingerprint, name, address),
+        this.keepOff(remote.withAddress(this.distrusted(fingerprint) ? undefined : old, fingerprint, name, address)),
       );
     } catch (e) {
       link.close();
