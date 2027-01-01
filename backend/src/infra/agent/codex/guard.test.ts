@@ -10,7 +10,15 @@ import * as model from "../../../domain/model/model";
 import { run } from "../../proc/proc";
 import { reasonFailed, reasonUnreadable } from "../guard";
 import { cleanup, noSecret, scope, tempDir, timeout } from "../helpers.test";
-import { hookCommand, type HookInfo, judgeHook, type LaunchGuard, newOpenGuard, trustHook } from "./guard";
+import {
+  hookCommand,
+  type HookInfo,
+  judgeHook,
+  type LaunchGuard,
+  newOpenGuard,
+  type Rewrite,
+  trustHook,
+} from "./guard";
 import { unwrapCommand } from "./shell";
 
 afterEach(cleanup);
@@ -28,7 +36,7 @@ const patch = (...files: string[]) =>
   ["*** Begin Patch", ...files.flatMap((f) => [`*** Add File: ${f}`, "+x"]), "*** End Patch"].join("\n");
 
 describe("TestJudgeHook", () => {
-  const judge = (body: string, s: GuardScope, bash?: string) => judgeHook(body, s, bash);
+  const judge = (body: string, s: GuardScope, rewrite?: Rewrite) => judgeHook(body, s, rewrite);
 
   test("担当の中への編集とコマンドは通す", async () => {
     const wt = tempDir();
@@ -85,7 +93,8 @@ describe("TestJudgeHook", () => {
   test("Git Bash があれば、許したコマンドだけを包ませる", async () => {
     const wt = tempDir();
     const bash = String.raw`C:\道具\bash.exe`;
-    const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), bash);
+    const rewrite = { bash, denial: async (c: string) => (c === "git push" ? "止める" : undefined) };
+    const r = await judge(input(wt, "Bash", { command: "echo 日本語" }), scope(wt), rewrite);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^[\x20-\x7e]+$/);
     const h = outputOf(r.out);
@@ -93,8 +102,13 @@ describe("TestJudgeHook", () => {
     expect(h.updatedInput.command).toContain(bash);
     expect(unwrapCommand(h.updatedInput.command)).toBe("echo 日本語");
 
-    expect((await judge(input(wt, "Bash", { command: "git push --force" }), scope(""), bash)).out).toBe("");
-    expect((await judge(input(wt, "Bash", { command: `echo ${"a".repeat(30_000)}` }), scope(wt), bash)).err).toBe(
+    expect(await judge(input(wt, "Bash", { command: "git push" }), scope(wt), rewrite)).toEqual({
+      code: 2,
+      out: "",
+      err: "止める",
+    });
+    expect((await judge(input(wt, "Bash", { command: "git push --force" }), scope(""), rewrite)).out).toBe("");
+    expect((await judge(input(wt, "Bash", { command: `echo ${"a".repeat(30_000)}` }), scope(wt), rewrite)).err).toBe(
       "tsumugi: コマンドが長すぎます。スクリプトのファイルに書いてから実行してください。",
     );
   });

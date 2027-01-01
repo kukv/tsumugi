@@ -17,6 +17,7 @@ import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 import { agentSockets } from "../sandbox";
 import { patchPaths } from "./patch";
 import { agentGitDirs, profileArgs, profileName, readConfig } from "./profile";
+import { rulesDenial, rulesDirs } from "./rules";
 import { wrapCommand } from "./shell";
 import { toml } from "./toml";
 
@@ -99,12 +100,18 @@ const reasonTooLong = "tsumugi: コマンドが長すぎます。スクリプト
 const cannotStart = (why: string, e?: unknown) =>
   new ConflictError(`Codex のガードを用意できないため、起動できません。${why}`, { cause: e });
 
-// judgeHook は codex のフックの入力(JSON)を判定し、フックの答えを返す。投げない。
-// bash があれば(Windows)、許したシェルのコマンドを、その Git Bash で動かす形に書き換えさせる。
+// Windows でだけ、ガードが許したシェルのコマンドにすること。
+// denial で利用者の rules と照らし(止めるなら理由)、bash の場所の Git Bash で動かす形に書き換えさせる。
+export type Rewrite = {
+  readonly bash: string;
+  denial(command: string, signal?: AbortSignal): Promise<string | undefined>;
+};
+
+// judgeHook は codex のフックの入力(JSON)を判定し、フックの答えを返す。
 export async function judgeHook(
   body: string,
   scope: GuardScope,
-  bash: string | undefined,
+  rewrite: Rewrite | undefined,
   signal?: AbortSignal,
 ): Promise<Reply> {
   let input: unknown;
@@ -138,8 +145,10 @@ export async function judgeHook(
   }
   const v = await checkTool(scope, tool, { command }, cwd, signal);
   if (v.deny) return deny(v.reason);
-  if (bash === undefined) return pass();
-  const wrapped = wrapCommand(bash, command);
+  if (rewrite === undefined) return pass();
+  const denied = await rewrite.denial(command, signal);
+  if (denied !== undefined) return deny(denied);
+  const wrapped = wrapCommand(rewrite.bash, command);
   if (wrapped === undefined) return deny(reasonTooLong);
   return pass(
     ascii({
@@ -213,8 +222,11 @@ export function newOpenGuard(o: {
     signal?.throwIfAborted();
     const scope = opts.guard;
     if (scope === undefined) throw new Error("ガードの範囲の無い起動には、Codex の守りを用意できません");
-    const bash = isWindows ? gitBash() : undefined;
     const env = mergeEnv(envOf(opts.env));
+    const rules = { bin, dirs: rulesDirs(env), cwd: dir.toString(), env };
+    const rewrite: Rewrite | undefined = isWindows
+      ? { bash: gitBash(), denial: (command, s) => rulesDenial(rules, command, s) }
+      : undefined;
     await mkdir(dir.toString(), { recursive: true, mode: 0o700 });
     await chmod(dir.toString(), 0o700);
 
@@ -229,7 +241,7 @@ export function newOpenGuard(o: {
     const probe = JSON.stringify({ probe: randomBytes(16).toString("hex") });
     const probed = ascii({ ok: "はい" });
     const receiver = new Receiver((body, s) =>
-      body === probe ? Promise.resolve(pass(probed)) : judgeHook(body, scope, bash, s),
+      body === probe ? Promise.resolve(pass(probed)) : judgeHook(body, scope, rewrite, s),
     );
     const close = async () => {
       await receiver.close();
@@ -242,6 +254,8 @@ export function newOpenGuard(o: {
       if (isWindows) await selfTest(command, probe, probed, env, signal);
       const hook = { type: "command", command, timeout: hookTimeoutSeconds, onFailure: "block" };
       const args = ["-c", `hooks.PreToolUse=${toml([{ hooks: [hook] }])}`, "--enable", "hooks"];
+      // PowerShell にプロファイルを読ませない(エージェントが書き換えると、Git Bash の前にその中身が動く)
+      if (isWindows) args.push("-c", "allow_login_shell=false");
       // Windows ではサンドボックスを使わない(Claude と同じ)
       const sandboxed = !isWindows && opts.sandbox !== undefined;
       if (opts.sandbox !== undefined && sandboxed) {
