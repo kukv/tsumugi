@@ -1,8 +1,17 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { screen, userEvent } from "storybook/test";
-import { failing, pending } from "../testing/fakeApi";
-import { sampleManyWorkspaces, sampleWarnings } from "../testing/samples";
-import { withApi } from "../testing/StoryProviders";
+import { failing, fakeApi, pending } from "../testing/fakeApi";
+import {
+  sampleActiveRemote,
+  sampleManyWorkspaces,
+  sampleRemoteTask,
+  sampleRemoteTimeline,
+  sampleSettings,
+  sampleWarnings,
+} from "../testing/samples";
+import { StoryProviders, withApi } from "../testing/StoryProviders";
+import type { AgentEvent } from "./agentEvents";
 import { NoticeHost } from "./NoticeHost";
 import { Shell } from "./Shell";
 
@@ -71,3 +80,46 @@ export const タスク0件: Story = {
 export const 読み込み中: Story = { decorators: [withApi({ tree: pending })] };
 
 export const 読み込み失敗: Story = { decorators: [withApi({ tree: failing })] };
+
+// つないだ相手がいる Shell。cut なら、会話を開いたすぐあとに接続が切れる
+function RemoteShell({ cut }: { cut: boolean }) {
+  const [{ api, events }] = useState(() => {
+    const listeners = new Set<(e: AgentEvent) => void>();
+    let connected = true;
+    const api = fakeApi({
+      settings: async () => ({ ...sampleSettings, remote: true }),
+      remoteStatus: async () => ({
+        ...sampleActiveRemote,
+        peers: [{ ...sampleActiveRemote.peers[0], connected, canReadTimeline: true }],
+      }),
+      remoteTasks: async () => [{ title: "仕事用", tasks: [sampleRemoteTask] }],
+      remoteTimeline: async () => {
+        if (cut) {
+          connected = false;
+          setTimeout(() => listeners.forEach((l) => l({ type: "remote" })), 300);
+        }
+        return { omitted: 0, items: sampleRemoteTimeline };
+      },
+    });
+    return {
+      api,
+      events: (onEvent: (e: AgentEvent) => void) => {
+        listeners.add(onEvent);
+        return () => void listeners.delete(onEvent);
+      },
+    };
+  });
+  return (
+    <StoryProviders api={api} events={events}>
+      <Shell />
+    </StoryProviders>
+  );
+}
+
+const openRemoteTask = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^${sampleRemoteTask.title}`) }));
+};
+
+export const 相手の会話: Story = { render: () => <RemoteShell cut={false} />, play: openRemoteTask };
+
+export const 相手との接続が切れた: Story = { render: () => <RemoteShell cut />, play: openRemoteTask };

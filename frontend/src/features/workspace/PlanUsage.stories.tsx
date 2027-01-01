@@ -21,17 +21,23 @@ type Story = StoryObj<typeof PlanUsage>;
 const hoursLater = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 
 const usage: PlanUsageView = {
-  known: true,
-  fiveHour: { known: true, percent: 42, resetsAt: hoursLater(2) },
-  weekly: { known: true, percent: 63, resetsAt: hoursLater(72) },
+  ai: "claude",
+  windows: [
+    { name: "5h", percent: 42, resetsAt: hoursLater(2) },
+    { name: "週", percent: 63, resetsAt: hoursLater(72) },
+  ],
   takenAt: new Date().toISOString(),
 };
 
-export const 通常: Story = { decorators: [withApi({ planUsage: async () => usage })] };
+export const 通常: Story = { decorators: [withApi({ planUsage: async () => [usage] })] };
 
-export const 週の枠が取れない: Story = {
-  decorators: [withApi({ planUsage: async () => ({ ...usage, weekly: { known: false, percent: 0, resetsAt: "" } }) })],
+const openai: PlanUsageView = {
+  ai: "openai",
+  windows: [{ name: "30日", percent: 7, resetsAt: hoursLater(480) }],
+  takenAt: new Date().toISOString(),
 };
+
+export const AIが2つ: Story = { decorators: [withApi({ planUsage: async () => [usage, openai] })] };
 
 // 何も描かない
 export const 空: Story = { decorators: [withApi()] };

@@ -65,6 +65,8 @@ function expected(label: string, s: Seeded): RemoteWorkspaceView[] {
             role: m.role,
             status: "stopped",
             closed: false,
+            name: m.name.toString(),
+            title: m.displayName(),
           })),
         },
       ],

@@ -7,17 +7,12 @@ import { IconButton } from "../../ui/IconButton";
 import { Message } from "../../ui/Message";
 import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
 import { AttachmentList } from "./AttachmentList";
+import { clock, Divider, Inset } from "./itemParts";
 import { Markdown } from "./Markdown";
 import { MessageEditor } from "./MessageEditor";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { WorkGroup } from "./WorkGroup";
-
-// 時刻(RFC 3339)を「10:43」にする
-function clock(at: string): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-}
 
 type Sender = { author: string; to?: string; tone: "user" | "lead" | "agent" };
 
@@ -30,11 +25,6 @@ function sender(agent: AgentView, agents: AgentView[], item: ItemView): Sender {
   }
   if (item.from === "") return { author: "あなた", tone: "user" };
   return { author: displayName(item.from, agents), tone: isLeadName(item.from) ? "lead" : "agent" };
-}
-
-// 左の発言の吹き出しに左端をそろえる(頭文字の 26px と間の 12px)
-function Inset({ children }: { children: ReactNode }) {
-  return <div className="ml-[38px]">{children}</div>;
 }
 
 // 返事を求める項目(許可確認と質問)を包む枠。通知から開いたときにフォーカスを置く。
@@ -196,13 +186,4 @@ export function TimelineItem({
       item.kind satisfies never;
       return null;
   }
-}
-
-// Divider は、会話の流れの区切り(圧縮、クリア)を線と 1 行の文で出す。
-function Divider({ children }: { children: ReactNode }) {
-  return (
-    <p className="m-0 flex items-center gap-3 text-xs text-ink-sub before:h-px before:min-w-4 before:flex-1 before:bg-line after:h-px after:min-w-4 after:flex-1 after:bg-line">
-      {children}
-    </p>
-  );
 }

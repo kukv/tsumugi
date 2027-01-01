@@ -12,7 +12,7 @@ import { useAnswerQuestion, useRespondPermission } from "./useConversationAction
 type Draft = { labels: string[]; other: string };
 
 // 質問の状態の文言。空は質問でない項目で、ここには来ない
-const statusLabels: Record<ItemView["permission"], string> = {
+export const questionStatusLabels: Record<ItemView["permission"], string> = {
   pending: "質問に回答してください",
   allow: "回答しました",
   deny: "スキップしました",
@@ -29,7 +29,7 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-xs text-waiting">{statusLabels[item.permission]}</p>
+        <p className="m-0 text-xs text-waiting">{questionStatusLabels[item.permission]}</p>
         {pending ? <QuestionForm agentId={agentId} item={item} /> : <Answers item={item} />}
       </div>
     </Card>
@@ -118,12 +118,13 @@ function QuestionField({
 }
 
 // 済んだ質問。答えたときは質問ごとの答えを出し、答えなかった・無効になったときは質問だけを並べる
-function Answers({ item }: { item: ItemView }) {
+export function Answers({ item }: { item: ItemView }) {
   if (item.permission !== "allow") {
     return (
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {item.questions.map((q) => (
-          <li key={q.text} className="text-xs text-ink-sub">
+        {item.questions.map((q, i) => (
+          // 相手の会話では同じ文の質問が並ぶことがあるので、key は並びの番号
+          <li key={i} className="text-xs text-ink-sub">
             {q.text}
           </li>
         ))}
@@ -132,8 +133,8 @@ function Answers({ item }: { item: ItemView }) {
   }
   return (
     <dl className="m-0 flex flex-col gap-2">
-      {item.questions.map((q) => (
-        <div key={q.text} className="flex flex-col gap-0.5">
+      {item.questions.map((q, i) => (
+        <div key={i} className="flex flex-col gap-0.5">
           <dt className="text-xs text-ink-sub">{q.text}</dt>
           <dd className="m-0 text-ui break-all text-ink">{q.answer}</dd>
         </div>

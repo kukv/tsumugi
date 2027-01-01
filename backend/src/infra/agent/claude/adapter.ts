@@ -1,43 +1,28 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 // claude を Agent SDK で起動する Adapter。
-import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import path from "node:path";
 import type { Adapter, Catalog, Process, StartOptions } from "../../../app/session/cli";
-import { ConflictError, errorText } from "../../../domain/errors";
-import { equalFold } from "../../../domain/strings";
+import { errorText } from "../../../domain/errors";
 import type * as usage from "../../../domain/usage/usage";
-import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
+import { lookPath, mergeEnv, spawnGroup, withTimeout } from "../../proc/proc";
+import { gitBash, gitBashEnv } from "../gitbash";
+import { agentSockets, type SandboxEnv } from "../sandbox";
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
-import { identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
+import { sandboxSettings } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
-// claude に使わせる Git Bash の場所を渡す環境変数。
-const gitBashEnv = "CLAUDE_CODE_GIT_BASH_PATH";
 // Windows の claude の PowerShell の道具の名前。
 const powerShellTool = "PowerShell";
 // エージェントとリードに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲の外で動いてしまう。
 const worktreeTools = ["EnterWorktree", "ExitWorktree"];
 
-// ssh -G で SSH のエージェントのソケットを調べるときの上限。
-const sshTimeout = 5000;
-
 // 一覧と使用率を取るためだけに起動した claude の返事を待つ上限。
 const probeTimeout = 30_000;
 // 一覧や使用率を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める。
 const probeStopTimeout = 2000;
-
-const errNoGitBash =
-  "Git Bash が見つからないため、エージェントを起動できません。Git for Windows をインストールするか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe のパスを設定して、tsumugi を再起動してください。Scoop で入れた Git なら、パスは %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。";
-
-// Git for Windows の既定の入れ先の bash.exe。
-const defaultGitBash = [
-  String.raw`C:\Program Files\Git\bin\bash.exe`,
-  String.raw`C:\Program Files (x86)\Git\bin\bash.exe`,
-];
 
 // 既定の起動。claude を子孫ごと止められるように起動する(env は SDK が渡す環境変数の全部)。
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
@@ -188,24 +173,6 @@ export class ClaudeAdapter implements Adapter {
   }
 }
 
-// agentSockets はサンドボックスで許す SSH のエージェントのソケット。環境変数 SSH_AUTH_SOCK のものと、
-// `ssh -G github.com` の identityagent(~/.ssh/config の IdentityAgent で指したもの)を、重ねずに並べる。
-// ssh が無い・0 でない終了コード・上限(5 秒)を過ぎたときは、投げずに SSH_AUTH_SOCK のものだけにする(理由はログに残す)。
-async function agentSockets(ssh: string): Promise<string[]> {
-  const auth = process.env["SSH_AUTH_SOCK"] ?? "";
-  const out = auth === "" ? [] : [auth];
-  try {
-    const res = await run(ssh, ["-G", "github.com"], { signal: withTimeout(undefined, sshTimeout) });
-    if (res.code !== 0) throw new Error(`${ssh} -G github.com: ${exitStatus(res.code)}`);
-    for (const p of identityAgents(res.stdout, homedir())) if (!out.includes(p)) out.push(p);
-  } catch (e) {
-    console.warn("SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します", {
-      err: errorText(e),
-    });
-  }
-  return out;
-}
-
 // untilAborted は got を待つ。先に deadline が切れたら ok を false にして返す。
 function untilAborted<T>(got: Promise<T | undefined>, deadline: AbortSignal): Promise<T | undefined> {
   // もう切れていれば abort は届かないので、すぐ返す
@@ -245,8 +212,7 @@ export function probeOptions(
 // Windows 以外では何も足さない。
 function platformOptions(opts: StartOptions): StartOptions {
   if (process.platform !== "win32") return opts;
-  const bash = findGitBash((k) => process.env[k] ?? "", lookPathReal, isFile);
-  return windowsOptions(opts, bash);
+  return windowsOptions(opts, gitBash());
 }
 
 // windowsOptions は Windows の claude に、見つけた Git Bash を使わせ、PowerShell の道具を止める指定を足す。元の指定は変えない。
@@ -265,64 +231,4 @@ function addMissing(list: readonly string[], add: readonly string[]): string[] {
   const out = [...list];
   for (const t of add) if (!out.includes(t)) out.push(t);
   return out;
-}
-
-// findGitBash は Claude Code と同じ順で Git Bash を探す: 環境変数 CLAUDE_CODE_GIT_BASH_PATH(名前が bash か sh で、ファイルがあるときだけ)
-// → 既定の入れ先の 2 か所 → PATH の git のある Git の bin\bash.exe(git の場所から親へ 3 段まで上る。node_modules と .venv の下の git は使わない)。
-// lookPath はリンクを解いた実体の場所を返し、見つからなければ投げる。見つからなければ ConflictError。
-// パスは Windows の形として扱う(path.win32)。
-// Scoop の shim(PATH の git.exe の隣の git.shim に書かれた本体の場所)はたどらない。Claude Code と同じ探し方のままにする(利用者の判断)。
-export function findGitBash(
-  getenv: (name: string) => string,
-  lookPathFn: (name: string) => string,
-  exists: (p: string) => boolean,
-): string {
-  const p = getenv(gitBashEnv);
-  if (p !== "" && isShellName(path.win32.basename(p)) && exists(p)) return p;
-  for (const d of defaultGitBash) {
-    if (exists(d)) return d;
-  }
-  let git = "";
-  try {
-    git = lookPathFn("git");
-  } catch {
-    // git も無い
-  }
-  if (git !== "" && !underToolDir(git)) {
-    let dir = path.win32.dirname(git);
-    // git のあるフォルダと、その親を 3 段まで
-    for (let i = 0; i < 4; i++) {
-      const bash = path.win32.join(dir, "bin", "bash.exe");
-      if (exists(bash)) return bash;
-      dir = path.win32.dirname(dir);
-    }
-  }
-  throw new ConflictError(errNoGitBash);
-}
-
-function isShellName(name: string): boolean {
-  return ["bash.exe", "sh.exe", "bash", "sh"].some((n) => equalFold(n, name));
-}
-
-// underToolDir は p が node_modules か .venv の下にあるか。そこの git は Git for Windows ではないので使わない。
-function underToolDir(p: string): boolean {
-  return p.split(/[\\/]/).some((e) => equalFold(e, "node_modules") || equalFold(e, ".venv"));
-}
-
-// lookPathReal は PATH から name を探し、リンクを解いた実体の場所を返す(解けなければ見つけた場所のまま)。
-function lookPathReal(name: string): string {
-  const p = lookPath(name);
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
-}
-
-function isFile(p: string): boolean {
-  try {
-    return !statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }

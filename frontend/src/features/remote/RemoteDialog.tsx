@@ -55,7 +55,7 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
       <div className="flex flex-col gap-5">
         <p className="m-0 text-xs text-ink-sub">
           自分の PC
-          だけをつないでください。ほかの人からもらった接続コードは入れないでください。つなぐと、互いのタスクの一覧が見えます
+          だけをつないでください。ほかの人からもらった接続コードは入れないでください。つなぐと、互いのタスクと会話が見えます。会話に書かれた内容は、そのまま見えます
         </p>
         {body}
       </div>

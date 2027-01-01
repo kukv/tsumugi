@@ -243,6 +243,7 @@ export class Process implements SessionProcess {
   private stopGate: Promise<void> | undefined;
   private killCount = 0;
   private killErr: unknown;
+  ai: model.AI = "claude";
   private plan: usage.Plan | undefined;
   private context: usage.Context | undefined;
   private appliedValue: model.Applied | undefined;

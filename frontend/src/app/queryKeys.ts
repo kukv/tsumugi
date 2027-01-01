@@ -16,6 +16,10 @@ export const queryKeys = {
   // 全部の相手の分
   allRemoteTasks: ["remote-tasks"],
   remoteTasks: (peerId: string) => ["remote-tasks", peerId],
+  // そのエージェントの分(どの開いた回でも)
+  remoteTimelinesOf: (peerId: string, agentId: string) => ["remote-timeline", peerId, agentId],
+  // visit は会話を開いた回の番号。開き直したら、前の回の取得やキャッシュを使わない
+  remoteTimeline: (peerId: string, agentId: string, visit: number) => ["remote-timeline", peerId, agentId, visit],
   // 全部のタスクの分
   closeChecks: ["close-check"],
   closeCheck: (taskId: string) => ["close-check", taskId],
