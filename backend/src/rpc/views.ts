@@ -4,6 +4,7 @@
 // 区分の型。値は domain の同じ区分と揃える。
 // domain に増えた値がここに無ければ、main/views.ts の詰め替えで型検査が見つける。ここにだけ残った値は見つからないので、domain から消したらここも消す
 export type AI = "claude" | "openai";
+export type WorkKind = "research" | "design" | "implementation" | "review";
 export type AgentRole = "agent" | "lead";
 export type AgentStatus = "stopped" | "starting" | "idle" | "working" | "waiting";
 export type ItemKind =
@@ -301,8 +302,15 @@ export type AISettingsView = {
   threshold: number;
 };
 
+// kinds は、画面の選択が「自動」のときに使う、作業の種類ごとのモデルとエフォート。どちらも空なら、上の model と effort を使う。
 export type AIUseView = {
   enabled: boolean;
+  model: string;
+  effort: string;
+  kinds: Record<WorkKind, ModelUseView>;
+};
+
+export type ModelUseView = {
   model: string;
   effort: string;
 };

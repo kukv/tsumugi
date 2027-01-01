@@ -92,8 +92,8 @@ describe("AI の設定", () => {
   test("変えた設定を読み戻せる。初期値なら ai を書かない", async () => {
     const dir = tempDir();
     const ai = settings.newAISettings({
-      claude: { enabled: true, model: model.newID("sonnet"), effort: "low" },
-      openai: { enabled: true, model: undefined, effort: "" },
+      claude: { ...def.claude, model: model.newID("sonnet"), effort: "low" },
+      openai: { ...def.openai, enabled: true },
       lead: choice("claude", "opus", "high"),
       agent: choice("openai", "", ""),
       preferred: "openai",
@@ -128,6 +128,30 @@ describe("AI の設定", () => {
       agent: { ai: "claude", model: "", effort: "" },
       agentAuto: true,
     });
+  });
+
+  test("作業の種類の表は、変えた行だけを書く。オフの AI の表も残る", async () => {
+    const dir = tempDir();
+    const kinds = {
+      ...settings.defaultKinds,
+      design: { model: model.newID("gpt"), effort: "high" },
+      review: { model: undefined, effort: "low" },
+    } as const;
+    const ai = settings.newAISettings({ ...def, openai: { ...def.openai, kinds } });
+    await open(abs(dir))
+      .settings()
+      .save(new settings.Settings({ locations: undefined, ai }));
+    expect((await open(abs(dir)).settings().load()).ai).toEqual(ai);
+    expect(savedSettings(dir)["ai"]).toMatchObject({
+      claude: { enabled: true, model: "", effort: "" },
+      openai: {
+        enabled: false,
+        model: "",
+        effort: "",
+        kinds: { design: { model: "gpt", effort: "high" }, review: { model: "", effort: "low" } },
+      },
+    });
+    expect(JSON.stringify(savedSettings(dir)["ai"]).match(/kinds/g)).toHaveLength(1);
   });
 
   test("無い項目は初期値と読む", async () => {

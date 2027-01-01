@@ -12,7 +12,7 @@ import type { SpawnInput } from "./tools";
 
 const def = settings.defaultAISettings;
 const gpt = model.newID("gpt");
-const both = settings.newAISettings({ ...def, openai: { enabled: true, model: gpt, effort: "low" } });
+const both = settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true, model: gpt, effort: "low" } });
 const openaiOnly = settings.newAISettings({ ...both, claude: { ...def.claude, enabled: false } });
 const openaiChoice = new model.Choice({ ai: "openai", model: gpt, effort: "low" });
 
@@ -58,7 +58,7 @@ describe("自動で選ぶとき", () => {
   test("選んだ AI の設定の値で作り、理由を両方の会話に残して返す", async () => {
     const { e, lead, created, spawn } = setup("auto", plansOf(92, 10));
     const reason = "自動で OpenAI を選びました（Claude の使用率が 80% を超えたため）";
-    expect(await spawn({}, never)).toEqual({ agent: created, reason });
+    expect(await spawn({}, never)).toEqual({ agent: created, note: reason });
     expect(choiceOf(e)).toEqual(openaiChoice);
     expect(e.log.methods()).toEqual(madeByAuto);
     expect(e.log.calls().filter((c) => c.method === "Notify")).toEqual([
@@ -82,7 +82,7 @@ describe("自動で選ぶとき", () => {
 
   test("エフォートだけの指定なら、自動は働く", async () => {
     const { e, spawn } = setup();
-    expect((await spawn({ effort: "max" })).reason).toBe("自動で Claude を選びました（優先する AI）");
+    expect((await spawn({ effort: "max" })).note).toBe("自動で Claude を選びました（優先する AI）");
     expect(choiceOf(e)).toEqual(new model.Choice({ ai: "claude", model: undefined, effort: "max" }));
   });
 
@@ -109,6 +109,65 @@ describe("自動で選ぶとき", () => {
   });
 });
 
+describe("作業の種類を渡したとき", () => {
+  const mini = model.newID("mini");
+  const gone = model.newID("gone");
+  const miniChoice = new model.Choice({ ai: "openai", model: mini, effort: "high" });
+  const withDesign = (base: settings.AISettings, id: model.ID) =>
+    settings.newAISettings({
+      ...base,
+      openai: { ...base.openai, kinds: { ...settings.defaultKinds, design: { model: id, effort: "high" } } },
+    });
+  const list = [gpt, mini].map((id) => new model.Model({ id, name: id.toString(), efforts: ["low", "high"] }));
+  const lost = "設定したモデルが一覧に無いため、既定のモデルを使います";
+  const noUsage = () => Promise.reject(new Error("使用率を見るはずがない"));
+
+  test("自動で選んだ AI の表の値で作り、種類も知らせる", async () => {
+    const { e, spawn } = setup("auto", plansOf(92, 10));
+    e.settings.ai = withDesign(both, mini);
+    expect((await spawn({ kind: "design" }, never)).note).toEndWith("。作業の種類は「設計」です");
+    expect(choiceOf(e)).toEqual(miniChoice);
+    expect(e.log.methods()).toEqual(madeByAuto);
+  });
+
+  test("オンの AI が 1 つなら、使用率を見ず、確かめもせずに表の値で作り、種類だけを知らせる", async () => {
+    const { e, lead, created, spawn } = setup();
+    e.settings.ai = withDesign(openaiOnly, mini);
+    e.sessions.plans = noUsage;
+    const note = "作業の種類「設計」で作りました";
+    expect(await spawn({ kind: "design" }, never)).toEqual({ agent: created, note });
+    expect(choiceOf(e)).toEqual(miniChoice);
+    expect(e.log.calls().filter((c) => c.method === "Notify")).toEqual([
+      { method: "Notify", agent: created.id, text: note },
+      { method: "Notify", agent: lead, text: `「通知の文言を修正」は${note}` },
+    ]);
+  });
+
+  test("オンの AI が 1 つで種類も無ければ、知らせを残さない", async () => {
+    const { e, spawn } = setup();
+    e.settings.ai = openaiOnly;
+    expect((await spawn({}, never)).note).toBeUndefined();
+    expect(choiceOf(e)).toEqual(openaiChoice);
+    expect(e.log.methods()).toEqual(made);
+  });
+
+  test("AI だけを指定しても表を使う。表のモデルが一覧に無ければ、結果でだけ伝える", async () => {
+    const { e, spawn } = setup();
+    e.sessions.plans = noUsage;
+    e.models.set("openai", list);
+    e.settings.ai = withDesign(both, mini);
+    expect((await spawn({ kind: "design", ai: "openai" }, never)).note).toBeUndefined();
+    expect(choiceOf(e)).toEqual(miniChoice);
+
+    const other = setup();
+    other.e.models.set("openai", list);
+    other.e.settings.ai = withDesign(both, gone);
+    expect((await other.spawn({ kind: "design", ai: "openai" }, never)).note).toBe(lost);
+    expect(choiceOf(other.e)).toEqual(openaiChoice);
+    expect(other.e.log.methods()).toEqual(made);
+  });
+});
+
 describe("どの AI も使用率が高いとき", () => {
   const high = plansOf(92, 100);
 
@@ -128,7 +187,7 @@ describe("どの AI も使用率が高いとき", () => {
         ["ai", "Claude"],
       ],
     ]);
-    expect(got.reason).toBe("自動で Claude を選びました（どの AI も使用率が高いため、確認のうえで作成）");
+    expect(got.note).toBe("自動で Claude を選びました（どの AI も使用率が高いため、確認のうえで作成）");
     expect(choiceOf(e)).toEqual(model.defaultChoice);
   });
 
@@ -182,7 +241,7 @@ describe("AI が決まっているとき", () => {
     e.sessions.plans = noUsage;
     expect(await spawn({ ai: "openai", model: model.newID("new") }, never)).toEqual({
       agent: created,
-      reason: undefined,
+      note: undefined,
     });
     expect(choiceOf(e)).toEqual(new model.Choice({ ai: "openai", model: model.newID("new"), effort: "low" }));
     expect(e.log.methods()).toEqual(made);
@@ -192,7 +251,7 @@ describe("AI が決まっているとき", () => {
     const opus = new model.Choice({ ai: "claude", model: model.newID("opus"), effort: "high" });
     const { e, spawn } = setup(opus);
     e.sessions.plans = noUsage;
-    expect((await spawn({}, never)).reason).toBeUndefined();
+    expect((await spawn({}, never)).note).toBeUndefined();
     expect(choiceOf(e)).toEqual(opus);
     expect(e.log.methods()).toEqual(made);
   });

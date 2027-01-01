@@ -440,6 +440,8 @@ describe("TestServiceSettings", () => {
         stopper: deps.sessions,
       }),
     });
+    const none = { model: "", effort: "" };
+    const kinds = { research: none, design: none, implementation: none, review: none };
     expect(await s.settings()).toEqual({
       repoRoots: [],
       workspaceRoot: "",
@@ -448,8 +450,8 @@ describe("TestServiceSettings", () => {
       keepClosed: 5,
       codexUnavailable: "",
       ai: {
-        claude: { enabled: true, model: "", effort: "" },
-        openai: { enabled: false, model: "", effort: "" },
+        claude: { enabled: true, model: "", effort: "", kinds },
+        openai: { enabled: false, model: "", effort: "", kinds },
         lead: { ai: "claude", model: "", effort: "" },
         agent: { ai: "claude", model: "", effort: "" },
         preferred: "claude",

@@ -25,6 +25,7 @@ import * as remote from "../domain/remote/remote";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
+import * as work from "../domain/work/work";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
@@ -44,6 +45,7 @@ import type {
   ItemView,
   LocationsInput,
   LocationView,
+  ModelUseView,
   ModelView,
   PlanUsageView,
   PolicySavedView,
@@ -600,7 +602,11 @@ function parseChoice(c: ChoiceView): model.Choice {
 }
 
 function parseAIUse(u: AIUseView): settings.AIUse {
-  return { enabled: u.enabled, model: model.parseID(u.model), effort: model.parseEffort(u.effort) };
+  const use = (v: ModelUseView): settings.ModelUse => ({
+    model: model.parseID(v.model),
+    effort: model.parseEffort(v.effort),
+  });
+  return { enabled: u.enabled, ...use(u), kinds: work.byKind((k) => use(u.kinds[k])) };
 }
 
 // repoChoices は画面で選んだリポを値オブジェクトにする。base が空なら undefined(デフォルトブランチを使う)にする。

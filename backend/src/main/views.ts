@@ -15,6 +15,7 @@ import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
 import * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
+import * as work from "../domain/work/work";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   ActivityView,
@@ -79,6 +80,7 @@ export function aiSettingsView(s: settings.AISettings): AISettingsView {
     enabled: u.enabled,
     model: u.model?.toString() ?? "",
     effort: u.effort,
+    kinds: work.byKind((k) => ({ model: u.kinds[k].model?.toString() ?? "", effort: u.kinds[k].effort })),
   });
   return {
     claude: use(s.claude),

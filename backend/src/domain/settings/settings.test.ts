@@ -28,7 +28,7 @@ describe("TestNewLocations", () => {
 
 describe("AISettings", () => {
   const def = settings.defaultAISettings;
-  const on = { enabled: true, model: undefined, effort: "" } as const;
+  const on = { ...def.claude, enabled: true };
   const off = { ...on, enabled: false };
   const sonnet = new model.Choice({ ai: "claude", model: model.newID("sonnet"), effort: "high" });
   const defaultOf = (ai: model.AI) => new model.Choice({ ai, model: undefined, effort: "" });
@@ -68,12 +68,14 @@ describe("AISettings", () => {
     expect(settings.newAISettings({ ...def, agent: "auto" }).agent).toBe("auto");
   });
 
-  test("作るエージェントの AI は、指定、画面の選択の順で決め、自動なら決めない", () => {
+  test("作るエージェントの AI は、指定、画面の選択の順で決め、自動なら使用率で選ぶ。オンの AI が 1 つなら、それに決まる", () => {
     const s = settings.newAISettings({ ...def, openai: on });
-    expect(s.spawnAI("openai", sonnet)).toBe("openai");
-    expect(s.spawnAI("openai", "auto")).toBe("openai");
-    expect(s.spawnAI(undefined, sonnet)).toBe("claude");
-    expect(s.spawnAI(undefined, "auto")).toBeUndefined();
+    expect(s.spawnAI("openai", sonnet)).toEqual({ kind: "asked", ai: "openai" });
+    expect(s.spawnAI("openai", "auto")).toEqual({ kind: "asked", ai: "openai" });
+    expect(s.spawnAI(undefined, sonnet)).toEqual({ kind: "chosen", ai: "claude" });
+    expect(s.spawnAI(undefined, "auto")).toEqual({ kind: "usage" });
+    const one = settings.newAISettings({ ...s, claude: off });
+    expect(one.spawnAI(undefined, "auto")).toEqual({ kind: "only", ai: "openai" });
   });
 
   test("作るエージェントの AI がオフなら断る", () => {
@@ -95,13 +97,70 @@ describe("AISettings", () => {
     );
   });
 
-  test("画面で同じ AI を選んでいればその選択、違うか自動なら設定のその AI の値を土台にする", () => {
-    const gpt = { enabled: true, model: model.newID("gpt"), effort: "low" } as const;
-    const s = settings.newAISettings({ ...def, openai: gpt });
-    const set = new model.Choice({ ai: "openai", model: gpt.model, effort: "low" });
-    expect(s.spawnBase("claude", sonnet)).toEqual(sonnet);
-    expect(s.spawnBase("openai", sonnet)).toEqual(set);
-    expect(s.spawnBase("openai", "auto")).toEqual(set);
+  describe("作るエージェントのモデルとエフォート", () => {
+    const efforts: model.Effort[] = ["low", "high"];
+    const list = ["own", "row"].map((id) => new model.Model({ id: model.newID(id), name: id, efforts }));
+    const [own, row, gone] = [model.newID("own"), model.newID("row"), model.newID("gone")];
+    const unasked = { kind: undefined, model: undefined, effort: undefined };
+    // 設計の行だけを変えた設定。AI の値は own・low
+    const withRow = (design: settings.ModelUse) =>
+      settings.newAISettings({
+        ...def,
+        openai: { enabled: true, model: own, effort: "low", kinds: { ...settings.defaultKinds, design } },
+      });
+    const openai = (id: model.ID | undefined, effort: model.Effort) =>
+      new model.Choice({ ai: "openai", model: id, effort });
+    const design = { ...unasked, kind: "design" } as const;
+
+    test("画面で同じ AI を選んでいればその選択、違えば AI の値を土台にし、どちらも表は使わない", () => {
+      const s = withRow({ model: row, effort: "high" });
+      expect(s.spawn("claude", sonnet, design, [])).toEqual({ choice: sonnet, lost: false });
+      expect(s.spawn("openai", sonnet, design, list)).toEqual({ choice: openai(own, "low"), lost: false });
+    });
+
+    test("自動なら表の行を使い、「既定」は AI の値で埋める。モデルを選んだ行のエフォートは埋めない", () => {
+      for (const [use, want] of [
+        [{ model: undefined, effort: "" }, openai(own, "low")],
+        [{ model: undefined, effort: "high" }, openai(own, "high")],
+        [{ model: row, effort: "" }, openai(row, "")],
+        [{ model: row, effort: "high" }, openai(row, "high")],
+        // モデルが対応しないエフォートは「既定」に戻す
+        [{ model: row, effort: "max" }, openai(row, "")],
+      ] as const) {
+        expect(withRow(use).spawn("openai", "auto", design, list)).toEqual({ choice: want, lost: false });
+      }
+    });
+
+    test("種類を渡されないか、変えていない種類なら、AI の値を使う", () => {
+      const s = withRow({ model: row, effort: "high" });
+      for (const kind of [undefined, "review"] as const) {
+        expect(s.spawn("openai", "auto", { ...unasked, kind }, list).choice).toEqual(openai(own, "low"));
+      }
+    });
+
+    test("リードが渡した項目は、表の行より優先する", () => {
+      const s = withRow({ model: row, effort: "high" });
+      expect(s.spawn("openai", "auto", { ...design, model: own }, list).choice).toEqual(openai(own, "high"));
+      expect(s.spawn("openai", "auto", { ...design, effort: "low" }, list).choice).toEqual(openai(row, "low"));
+    });
+
+    test("行のモデルが一覧に無ければ AI の値を使い、そのことを返す。一覧がまだ無ければそのまま使う", () => {
+      const s = withRow({ model: gone, effort: "high" });
+      expect(s.spawn("openai", "auto", design, list)).toEqual({ choice: openai(own, "low"), lost: true });
+      expect(s.spawn("openai", "auto", design, [])).toEqual({ choice: openai(gone, "high"), lost: false });
+      // モデルを渡されていれば、行のモデルは使わないので返さない
+      expect(s.spawn("openai", "auto", { ...design, model: row }, list)).toEqual({
+        choice: openai(row, "low"),
+        lost: false,
+      });
+    });
+
+    test("保存する前に、表のエフォートも、使うモデルが対応しなければ「既定」に戻す", () => {
+      const lists = { claude: [], openai: list };
+      expect(withRow({ model: row, effort: "max" }).fit(lists).openai.kinds.design).toEqual({ model: row, effort: "" });
+      expect(withRow({ model: undefined, effort: "max" }).fit(lists).openai.kinds.design.effort).toBe("");
+      expect(withRow({ model: row, effort: "high" }).fit(lists).openai.kinds.design.effort).toBe("high");
+    });
   });
 });
 
