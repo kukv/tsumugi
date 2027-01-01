@@ -33,6 +33,7 @@ const aiRow = schema.row({
   agent: choiceRow,
   preferred: schema.text,
   threshold: z.number().nullish(),
+  agentAuto: schema.onlyTrue, // エージェントの AI を自動で選ぶ。そのとき agent は既定にし、前の版でも読めるようにする
 });
 type AIRow = z.infer<typeof aiRow>;
 
@@ -76,7 +77,7 @@ function aiToDomain(r: AIRow | undefined): settings.AISettings {
     claude: use("claude"),
     openai: use("openai"),
     lead: choice(r.lead),
-    agent: choice(r.agent),
+    agent: r.agentAuto ? "auto" : choice(r.agent),
     preferred: r.preferred === "" ? def.preferred : model.parseAI(r.preferred),
     threshold: r.threshold ?? def.threshold,
   });
@@ -93,9 +94,10 @@ function newAIRow(s: settings.AISettings): AIRow {
     claude: use(s.claude),
     openai: use(s.openai),
     lead: choice(s.lead),
-    agent: choice(s.agent),
+    agent: choice(s.agent === "auto" ? model.defaultChoice : s.agent),
     preferred: s.preferred,
     threshold: s.threshold,
+    agentAuto: s.agent === "auto" || undefined,
   };
 }
 

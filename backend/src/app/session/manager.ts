@@ -63,6 +63,9 @@ export class Manager {
   enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void> {
     return this.session(id).enqueue(ev, signal);
   }
+  notify(id: agent.ID, text: string): Promise<void> {
+    return this.session(id).notify(text);
+  }
   exclusively<T>(id: agent.ID, fn: () => Promise<T>): Promise<T> {
     return this.session(id).exclusively(fn);
   }

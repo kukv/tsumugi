@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
-import type { AgentView, ChoiceView, TaskView } from "../../api/client";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import type { AgentView, SpawnChoiceView, TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { ChoiceMenu } from "../model/ChoiceMenu";
 import { enabledAIs } from "../model/enabledAIs";
+import { autoChoice, isFixed } from "../model/labels";
 import { useSettings } from "../settings/useSettings";
 import { useSetModel, useSetSpawnModel } from "../task/useTaskActions";
 
@@ -38,16 +39,18 @@ export function ModelPicker({ agent, task }: { agent: AgentView; task: TaskView 
           applied={spawnApplied}
           disabled={spawn.isPending}
           onChoose={spawn.mutate}
+          onChooseAuto={() => spawn.mutate(autoChoice)}
         />
       )}
     </>
   );
 }
 
-function useApplied(agentId: string, choice: ChoiceView) {
+// 自動なら、使われるものが決まっていないので聞かない
+function useApplied(agentId: string, choice: SpawnChoiceView) {
   const { api } = useApp();
   return useQuery({
     queryKey: queryKeys.appliedModel(agentId, choice),
-    queryFn: () => api.appliedModel(agentId, choice),
+    queryFn: isFixed(choice) ? () => api.appliedModel(agentId, choice) : skipToken,
   }).data;
 }

@@ -484,6 +484,27 @@ describe("AI の設定", () => {
     expect(saveLocations).not.toHaveBeenCalled();
   });
 
+  test("エージェントの初期値は自動にでき、片方の AI をオフにしても残る", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => sampleBothAISettings, saveAISettings }),
+    });
+    const dialog = await load();
+    await user.click(within(dialog).getByRole("button", { name: "エージェントの初期値: Claude 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "自動" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Codex を使う" }));
+    await within(dialog).findByRole("button", { name: "エージェントの初期値: 自動" });
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(saveAISettings).toHaveBeenCalledWith({
+        ...sampleBothAISettings.ai,
+        openai: { enabled: false, model: "", effort: "" },
+        agent: { ai: "auto", model: "", effort: "" },
+      }),
+    );
+  });
+
   test("両方オンなら、自動で選ぶためのモデル、優先、閾値を変えられる。閾値が範囲の外なら保存できない", async () => {
     const user = userEvent.setup();
     const saveAISettings = vi.fn(async () => {});

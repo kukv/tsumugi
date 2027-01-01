@@ -78,6 +78,8 @@ function catalogOf(env: Env): Catalog {
   const orchestration = new Orchestration({
     tasks: env.store,
     spawner: undefined as never,
+    settings: undefined as never,
+    models: undefined as never,
     sessions: env.m,
     timeline: env.tl,
     reviews: { required: async () => false },

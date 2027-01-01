@@ -1,4 +1,5 @@
-// 利用者が確かめるアプリを、子孫ごと止められるように起動する。
+// 利用者が確かめるアプリ(ws_launch)と、サンドボックスの外のコマンド(ws_exec)を、子孫ごと止められるように起動する。
+import type * as appexec from "../../app/exec/service";
 import type * as applaunch from "../../app/launch/service";
 import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
@@ -6,6 +7,7 @@ import { type GroupProcess, lookPath, mergeEnv, spawnGroup } from "../proc/proc"
 
 // 残しておく出力の大きさ。道具の返事に載せるので、エージェントが読める量にする。
 const outputTail = 8 << 10;
+const commandTail = 32 << 10;
 // 止めてから、終わらなければ強く止めるまでの猶予。
 const defaultStopGraceMs = 5000;
 
@@ -26,16 +28,38 @@ export class Programs implements applaunch.Programs {
   }
 }
 
-export class Program implements applaunch.Program {
+// Commands は app/exec の Programs の実装。終わるまで待つコマンドなので、入力は空にする(聞き返して止まらないように)。
+export class Commands implements appexec.Programs {
+  readonly #stopGraceMs: number;
+
+  constructor(stopGraceMs = defaultStopGraceMs) {
+    this.#stopGraceMs = stopGraceMs;
+  }
+
+  start(args: readonly string[], cwd: fspath.Abs): Program {
+    const [cmd = "", ...rest] = args;
+    const env = mergeEnv({});
+    const p = spawnGroup(lookPath(cmd, env), rest, { cwd: cwd.toString(), env });
+    p.stdin.end();
+    return new Program(p, this.#stopGraceMs, commandTail);
+  }
+}
+
+export class Program implements applaunch.Program, appexec.Program {
   readonly #proc: GroupProcess;
   readonly #stopGraceMs: number;
+  readonly #tailSize: number;
   readonly #exited: Promise<void>;
+  readonly #closed: Promise<unknown>; // 出力を読み切ったか
   #code: number | undefined;
   #tail: Buffer = Buffer.alloc(0);
+  #isCut = false;
 
-  constructor(proc: GroupProcess, stopGraceMs: number) {
+  constructor(proc: GroupProcess, stopGraceMs: number, tailSize = outputTail) {
     this.#proc = proc;
     this.#stopGraceMs = stopGraceMs;
+    this.#tailSize = tailSize;
+    this.#closed = Promise.all([proc.stdout, proc.stderr].map((s) => new Promise((r) => s.once("close", r))));
     // 読み続けないと、パイプが詰まって子が止まる
     proc.stdout.on("data", (b: Buffer) => this.#append(b));
     proc.stderr.on("data", (b: Buffer) => this.#append(b));
@@ -61,6 +85,16 @@ export class Program implements applaunch.Program {
   // 末尾だけを残すので、先頭で文字が欠けていることがある(壊れた文字は落とす)。
   output(): string {
     return this.#tail.toString("utf8").replace(/^\uFFFD+/, "");
+  }
+
+  isCut(): boolean {
+    return this.#isCut;
+  }
+
+  // 子孫が出力を持ったままでも、spawnGroup が上限つきで閉じる。起動できなかったときは待たない。
+  async drain(): Promise<void> {
+    await this.#exited;
+    if (this.#proc.pid !== undefined) await this.#closed;
   }
 
   async settle(ms: number): Promise<void> {
@@ -89,6 +123,8 @@ export class Program implements applaunch.Program {
 
   #append(b: Buffer): void {
     const all = Buffer.concat([this.#tail, b]);
-    this.#tail = all.length > outputTail ? all.subarray(all.length - outputTail) : all;
+    const over = all.length - this.#tailSize;
+    if (over > 0) this.#isCut = true;
+    this.#tail = over > 0 ? all.subarray(over) : all;
   }
 }

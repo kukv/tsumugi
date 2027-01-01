@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
+import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
 import {
   abs,
@@ -54,7 +55,7 @@ describe("TestCutBranchAfterDecidedElsewhere", () => {
     const e = newEnv();
     const tk = await agentUndecided(e);
     const br = branch.newName("align-url");
-    await e.svc.spawn(tk.id, "aurora", br, title, true);
+    await e.svc.spawn(tk.id, "aurora", br, title, model.defaultChoice, true);
     e.git.calls = [];
 
     expect(await e.svc.cutBranch(tk.id, first(tk.agents).id, br)).toEqual(br);
@@ -87,7 +88,7 @@ describe("TestCutBranchRejects", () => {
       name: "決まっている名前のブランチが自分のリポにある",
       setup: async (e) => {
         const tk = await agentUndecided(e);
-        await e.svc.spawn(tk.id, "aurora", align, title, true);
+        await e.svc.spawn(tk.id, "aurora", align, title, model.defaultChoice, true);
         e.git.addBranch(abs(soloRepoDir), align);
         return tk;
       },
@@ -167,7 +168,7 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
       }
       return undefined;
     };
-    await e.svc.spawn(tk.id, "aurora", align, title, true);
+    await e.svc.spawn(tk.id, "aurora", align, title, model.defaultChoice, true);
     expect(cut).toBeDefined();
     expect(await cut).toBeInstanceOf(ConflictError);
     expect(e.git.called("SwitchCreate").length).toBe(1);
@@ -179,7 +180,7 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
 async function leadTaskFor(e: Env, b?: branch.Name): Promise<task.Task> {
   const tk = await leadTask(e);
   if (b !== undefined) {
-    await e.svc.spawn(tk.id, "aurora", b, title, true);
+    await e.svc.spawn(tk.id, "aurora", b, title, model.defaultChoice, true);
   }
   e.git.calls = [];
   return e.tasks.find(tk.id);

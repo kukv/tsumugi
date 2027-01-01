@@ -117,6 +117,19 @@ describe("AI の設定", () => {
     expect(Object.keys(savedSettings(dir))).toEqual(["repoRoots", "workspaceRoot"]);
   });
 
+  test("自動は agentAuto だけを足して書き、agent は既定のままにする", async () => {
+    const dir = tempDir();
+    const ai = settings.newAISettings({ ...def, agent: "auto" });
+    await open(abs(dir))
+      .settings()
+      .save(new settings.Settings({ locations: undefined, ai }));
+    expect((await open(abs(dir)).settings().load()).ai).toEqual(ai);
+    expect(savedSettings(dir)["ai"]).toMatchObject({
+      agent: { ai: "claude", model: "", effort: "" },
+      agentAuto: true,
+    });
+  });
+
   test("無い項目は初期値と読む", async () => {
     for (const [row, want] of [
       ["{}", def],

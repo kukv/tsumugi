@@ -91,3 +91,21 @@ test("アプリの起動の確認は、コマンドと、次から確認しな�
   renderWithApi(<PermissionCard agentId={sampleAgent.id} item={{ ...launch, permission: "deny" }} />);
   expect(screen.queryByText(/次から確認なしで/)).toBeNull();
 });
+
+test("エージェントを作る確認は、表示名と使用率と、許可したときに使う AI を出す", () => {
+  const spawn = {
+    ...item,
+    toolName: "mcp__tsumugi__ws_spawn",
+    input: JSON.stringify({ title: "通知の文言を修正", reason: "Claude の週の使用率が 92% です", ai: "Claude" }),
+  };
+  const { unmount } = renderWithApi(<PermissionCard agentId={sampleAgent.id} item={spawn} />);
+
+  expect(screen.getByText("どの AI も使用率が高くなっています。エージェントを作る許可を求めています")).toBeTruthy();
+  expect(screen.getByText("エージェント 通知の文言を修正")).toBeTruthy();
+  expect(screen.getByText("Claude の週の使用率が 92% です")).toBeTruthy();
+  expect(screen.getByText("許可すると Claude で作ります")).toBeTruthy();
+  unmount();
+
+  renderWithApi(<PermissionCard agentId={sampleAgent.id} item={{ ...spawn, permission: "allow" }} />);
+  expect(screen.queryByText("許可すると Claude で作ります")).toBeNull();
+});

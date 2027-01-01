@@ -6,6 +6,7 @@
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みと読み取りの範囲を組む。
+import { type ExecHandlers, execTool } from "../app/exec/tools";
 import { type LaunchHandlers, launchTools } from "../app/launch/tools";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions, ToolSpec } from "../app/session/cli";
@@ -34,6 +35,8 @@ export type SpecDeps = {
   readonly handlers: () => WsHandlers;
   // 動作の確認のための起動のユースケース。
   readonly launches: LaunchHandlers;
+  // Codex からサンドボックスの外でコマンドを動かすユースケース。サンドボックスの無い OS では undefined で、道具を渡さない。
+  readonly execs: ExecHandlers | undefined;
   // 今のタスクの引き方。ガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
   // タスクのワークスペースの引き方。承認の設定と方針のディレクトリを、起動のたびに読む。
@@ -53,9 +56,16 @@ export type SpecDeps = {
 // git の置き場を引けなければ投げる(縛らずに起動しない)。
 export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
-  const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const ai = a.choice.ai;
-  const tools = [...roleTools(a, d.handlers(), w.specReview), ...launchTools(a.role, a.id, d.launches)];
+  const execs = ai === "openai" ? d.execs : undefined;
+  const tail =
+    (execs !== undefined && w.sandbox ? execNote : "") + withPolicy(await readPolicy(w.dir, a.role, d, signal));
+  const guard = a.role === "lead" ? leadGuard(t, d) : agentGuard(t, a, d, w.specReview);
+  const tools = [
+    ...roleTools(a, d.handlers(), w.specReview),
+    ...launchTools(a.role, a.id, d.launches),
+    ...(execs === undefined ? [] : [execTool(a.role, a.id, guard, w.sandbox, execs)]),
+  ];
   if (a.role === "lead") {
     return {
       cwd: t.dir,
@@ -71,7 +81,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
       hidden: d.secrets,
-      guard: leadGuard(t, d),
+      guard,
       sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
     };
@@ -96,11 +106,15 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       ...(configRoot === undefined ? [] : ["skills", "commands", "agents"].map((n) => configRoot.join(".claude", n))),
     ],
     hidden: d.secrets,
-    guard: agentGuard(t, a, d, w.specReview),
+    guard,
     sandbox: w.sandbox ? await agentScope(a, configRoot, d, signal) : undefined,
     tools,
   };
 }
+
+// execNote は ws_exec の使いどころの指示。道具ができる前に始めた会話には無いので、あれば使うように書く。
+const execNote =
+  "\n\ndocker や kubectl のようにサンドボックスの中で動かないコマンドは、`ws_exec` があれば、それで実行してください。動くのは、利用者が Claude の設定の `sandbox.excludedCommands` に入れたコマンドだけです。断られたら、書き方を変えて抜けようとせず、追加が要ることを伝えてください。";
 
 // readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
 async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {

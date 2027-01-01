@@ -719,6 +719,45 @@ test("リードの会話では、リード用と、これから作るエージ�
   expect(setModel).toHaveBeenCalledTimes(1);
 });
 
+test("リードの会話の「エージェント」だけで、自動を選べる", async () => {
+  const user = userEvent.setup();
+  const setSpawnModel = vi.fn(async () => {});
+  const api = fakeApi({ settings: async () => sampleBothAISettings, setSpawnModel });
+  renderWithApi(<Written agent={{ ...sampleLead, started: false }} />, { api });
+  await opened();
+  await user.click(await picker("リード: Claude 既定"));
+  await row("OpenAI");
+  expect(rows()).toEqual(["Claude", "OpenAI"]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^リード: / })));
+
+  await user.click(await picker("エージェント: Claude 既定"));
+  await row("OpenAI");
+  expect(rows()).toEqual(["自動", "Claude", "OpenAI"]);
+  fireEvent.click(await row("自動"));
+  await waitFor(() => expect(setSpawnModel).toHaveBeenCalledWith(sampleTask.id, { ai: "auto", model: "", effort: "" }));
+});
+
+test("オンの AI が 1 つなら自動を出さない。もう選んであれば残す", async () => {
+  const user = userEvent.setup();
+  const appliedModel = vi.fn(async () => ({ model: "", effort: "" }));
+  const api = fakeApi({ appliedModel });
+  const one = renderWithApi(<Written agent={sampleLead} />, { api });
+  await opened();
+  await user.click(await picker("エージェント: Claude 既定"));
+  await row("Claude");
+  expect(rows()).toEqual(["Claude"]);
+  one.unmount();
+
+  const auto = { ai: "auto" as const, model: "", effort: "" };
+  renderWithApi(<Written agent={sampleLead} task={{ ...sampleTask, spawnChoice: auto }} />, { api });
+  await opened();
+  await user.click(await picker("エージェント: 自動"));
+  expect((await row("自動")).getAttribute("aria-current")).toBe("true");
+  expect(rows()).toEqual(["自動", "Claude"]);
+  expect(appliedModel).not.toHaveBeenCalledWith(sampleLead.id, auto);
+});
+
 test("始まった会話では、もう一方の AI を選べない。始まっていなければ選べる", async () => {
   const user = userEvent.setup();
   const setModel = vi.fn(async () => {});

@@ -34,6 +34,8 @@ export const toolWsDelete = "mcp__tsumugi__ws_delete";
 export const toolWsLaunch = "mcp__tsumugi__ws_launch";
 export const toolWsLaunches = "mcp__tsumugi__ws_launches";
 export const toolWsLaunchStop = "mcp__tsumugi__ws_launch_stop";
+// 利用者が外したコマンドを、サンドボックスの外で動かす道具。
+export const toolWsExec = "mcp__tsumugi__ws_exec";
 // 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
 // 道具ではなく、アプリがリードに届けた知らせ(昇格の引き継ぎ、PR の依頼など)の行。名前は最初に作った引き継ぎのまま。
@@ -52,6 +54,7 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolWsLaunch, "アプリを起動"],
   [toolWsLaunches, "起動したアプリの確認"],
   [toolWsLaunchStop, "アプリを停止"],
+  [toolWsExec, "コマンドを実行"],
   [toolReceived, "メッセージを受信"],
   [toolHandoff, "アプリからの知らせ"],
 ]);

@@ -4,6 +4,7 @@ import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import type * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
@@ -18,6 +19,7 @@ const branchTaken = "同じ名前のブランチがすでにあります: ";
 // proposed はブランチ名(渡していなければ undefined)。まだ決まっていないタスクは、ここで決めて保存する(task.resolveBranch)。
 // title は画面に出す表示名。
 // review は依頼したリードのセッションが spec の承認を求めるか(起動のときのワークスペースの設定)。真なら承認待ち、偽なら承認済みで作る。
+// choice は作るエージェントの選択。その AI がオフなら ConflictError。
 // 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのエージェントができないように)。
 // 保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから投げる。
 // 同時に呼ばれると同じチェックアウトや同じ -2 を選び合い、負けた側の後始末が勝った側の worktree を消すので、Service が mu の中で呼ぶ。
@@ -27,16 +29,17 @@ export async function spawn(
   ref: string,
   proposed: branch.Name | undefined,
   title: agent.Title,
+  choice: model.Choice,
   review: boolean,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const t = await d.tasks.find(id, signal);
-  (await d.settings.load(signal)).ai.requireSpawnable(t.spawnChoice);
+  (await d.settings.load(signal)).ai.requireEnabled(choice.ai);
   const c = task.findCheckout(t, ref);
   const name = task.requireSpawnable(t, proposed);
   await requireDecidable(d, t, name, task.repoDirs(t), signal);
   const plan = task.planSpawn(t, c, name, await touched(d, t, c, signal));
-  const a = await spawnPlan(d, id, name, plan, title, agent.initialApproval(review), signal);
+  const a = await spawnPlan(d, id, name, plan, title, choice, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
 }
@@ -52,7 +55,6 @@ export async function requireSpawnable(
   signal?: AbortSignal,
 ): Promise<void> {
   const t = await d.tasks.find(id, signal);
-  (await d.settings.load(signal)).ai.requireSpawnable(t.spawnChoice);
   const name = task.requireSpawnable(t, proposed);
   if (t.branch !== undefined) return;
   const dirs = [...task.repoDirs(t)];
@@ -91,7 +93,7 @@ async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSi
   return !dirt.isClean() || dirt.submodules;
 }
 
-// spawnPlan は plan の worktree とブランチを用意し、表示名 title と承認の状態 approval のエージェントをタスクに足して保存する。
+// spawnPlan は plan の worktree とブランチを用意し、表示名 title と選択 choice と承認の状態 approval のエージェントをタスクに足して保存する。
 // タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。片づけは取り消さない。
 async function spawnPlan(
   d: Deps,
@@ -99,6 +101,7 @@ async function spawnPlan(
   name: branch.Name,
   plan: task.SpawnPlan,
   title: agent.Title,
+  choice: model.Choice,
   approval: agent.Approval,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
@@ -113,7 +116,8 @@ async function spawnPlan(
   }
   const a = agent
     .newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base, approval)
-    .with({ title });
+    .with({ title })
+    .withChoice(choice);
   try {
     await d.tasks.update(id, (cur) => task.addAgent(task.withBranch(cur, name), a), signal);
   } catch (e) {

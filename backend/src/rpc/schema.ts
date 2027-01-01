@@ -31,6 +31,7 @@ import type {
   RemoteWorkspaceView,
   RepoOptionView,
   SettingsView,
+  SpawnChoiceView,
   TaskView,
   WorkspaceClosedView,
   WorkspaceView,
@@ -70,7 +71,7 @@ export type TsumugiRPC = {
       models: Request<{ ai: AI }, ModelView[]>;
       appliedModel: Request<{ agentId: string; choice: ChoiceView }, AppliedModelView>;
       setModel: Request<{ agentId: string; choice: ChoiceView }, void>;
-      setSpawnModel: Request<{ taskId: string; choice: ChoiceView }, void>;
+      setSpawnModel: Request<{ taskId: string; choice: SpawnChoiceView }, void>;
       addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
       removeAttachment: Request<{ agentId: string; attachmentId: string }, void>;
       attachmentData: Request<{ agentId: string; attachmentId: string }, AttachmentDataView>;

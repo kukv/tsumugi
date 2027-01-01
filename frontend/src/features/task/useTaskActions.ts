@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { ChoiceView, CreateTaskInput } from "../../api/client";
+import type { ChoiceView, CreateTaskInput, SpawnChoiceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { useRefreshTree } from "../workspace/useTree";
@@ -54,16 +54,16 @@ export function useRenameTask(taskId: string) {
 // 会話の AI とモデルとエフォートを変える。その会話だけに効く
 export function useSetModel(agentId: string) {
   const { api } = useApp();
-  return useChoose((choice) => api.setModel(agentId, choice));
+  return useChoose((choice: ChoiceView) => api.setModel(agentId, choice));
 }
 
 // タスクの、これから作るエージェント用の AI とモデルとエフォートを変える
 export function useSetSpawnModel(taskId: string) {
   const { api } = useApp();
-  return useChoose((choice) => api.setSpawnModel(taskId, choice));
+  return useChoose((choice: SpawnChoiceView) => api.setSpawnModel(taskId, choice));
 }
 
-function useChoose(mutationFn: (choice: ChoiceView) => Promise<void>) {
+function useChoose<C>(mutationFn: (choice: C) => Promise<void>) {
   const refresh = useRefreshTree();
   // 新しい値が出るまで待つ。断られたのは画面の値が古いときなので、失敗しても取り直す
   return useMutation({ mutationFn, onSettled: refresh, onError: showErrorNotice });

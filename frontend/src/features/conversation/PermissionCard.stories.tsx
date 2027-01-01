@@ -57,6 +57,22 @@ export const 起動の確認: Story = {
   decorators: [withApi()],
 };
 
+// どの AI も使用率が高いときに、エージェントを作る前の確認
+export const エージェントを作る確認: Story = {
+  args: {
+    item: {
+      ...item,
+      toolName: "mcp__tsumugi__ws_spawn",
+      input: JSON.stringify({
+        title: "通知の文言を修正",
+        reason: "Claude の週の使用率が 92%、OpenAI は上限に達しています",
+        ai: "Claude",
+      }),
+    },
+  },
+  decorators: [withApi()],
+};
+
 export const 許可した: Story = { args: { item: { ...item, permission: "allow" } }, decorators: [withApi()] };
 
 export const 拒否した: Story = { args: { item: { ...item, permission: "deny" } }, decorators: [withApi()] };

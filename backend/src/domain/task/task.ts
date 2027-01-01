@@ -28,6 +28,7 @@ export {
   planCheckouts,
 } from "./checkout";
 export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
+export { execDir } from "./exec";
 export { type LaunchTarget, launchTarget, launchTargets } from "./launch";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
@@ -99,7 +100,7 @@ export type TaskInit = {
   readonly lead?: agent.Lead;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
-  readonly spawnChoice?: model.Choice;
+  readonly spawnChoice?: model.SpawnChoice;
   readonly archived?: boolean;
   readonly retired?: readonly agent.Name[];
 };
@@ -121,7 +122,7 @@ export class Task {
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
   readonly checkouts: readonly Checkout[];
   // これから作るエージェントが使う AI、モデル、エフォート。今いるメンバーは自分の choice を持つ。
-  readonly spawnChoice: model.Choice;
+  readonly spawnChoice: model.SpawnChoice;
   // アーカイブしたか。worktree も記録も残したまま、一覧から外してエージェントを動かさない。
   readonly archived: boolean;
   // 消したエージェントの名前。新しいエージェントに使わない。
@@ -174,7 +175,7 @@ export class Task {
   }
 
   // これから作るエージェントの選択を choice にしたコピーを返す。今いるメンバーは変えない。
-  chooseSpawn(choice: model.Choice): Task {
+  chooseSpawn(choice: model.SpawnChoice): Task {
     return this.with({ spawnChoice: choice });
   }
 

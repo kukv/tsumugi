@@ -130,6 +130,9 @@ function sameID(a: ID | undefined, b: ID | undefined): boolean {
   return a === undefined || b === undefined ? a === b : a.equals(b);
 }
 
+// これから作るエージェント用の選択。auto は、作るときに使用率を見て AI を選ぶ。
+export type SpawnChoice = Choice | "auto";
+
 // 何も選んでいない値。
 export const defaultChoice: Choice = new Choice({ ai: "claude", model: undefined, effort: "" });
 
@@ -155,6 +158,29 @@ export function fit(c: Choice, list: readonly Model[]): Choice {
   const m = options(list).find((x) => sameID(x.id, c.model));
   if (m === undefined || c.effort === "" || m.efforts.includes(c.effort)) return c;
   return new Choice({ ai: c.ai, model: c.model, effort: "" });
+}
+
+// base に、指定されたモデルとエフォートを重ねる。指定していない(undefined)項目は base のまま。list は base の AI のもの。
+// 指定されたモデルが一覧に無いか、指定されたエフォートにモデルが対応しなければ、選べるものを添えた ValidationError を投げる。
+// 一覧がまだ取れていなければ(空)、確かめずにそのまま使う。指定していないエフォートが合わなければ「既定」に戻す。
+export function override(
+  base: Choice,
+  asked: { readonly model: ID | undefined; readonly effort: Effort | undefined },
+  list: readonly Model[],
+): Choice {
+  const next = new Choice({ ai: base.ai, model: asked.model ?? base.model, effort: asked.effort ?? base.effort });
+  const found = options(list).find((x) => sameID(x.id, next.model));
+  if (asked.model !== undefined && found === undefined && list.length > 0) {
+    const names = options(list).flatMap((x) => (x.id === undefined ? [] : [`${x.id.toString()}（${x.name}）`]));
+    throw new ValidationError(
+      `${label(base.ai)} に ${quote(asked.model.toString())} というモデルはありません。選べるのは ${names.join("、")} です`,
+    );
+  }
+  if (asked.effort !== undefined && found !== undefined && !found.efforts.includes(asked.effort)) {
+    const able = found.efforts.length === 0 ? "エフォートは選べません" : `選べるのは ${found.efforts.join("、")} です`;
+    throw new ValidationError(`${found.name} はエフォート ${asked.effort} に対応していません。${able}`);
+  }
+  return fit(next, list);
 }
 
 // 実際に使われるモデルとエフォート。「既定」の中身を見せるために使う。

@@ -1,12 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef } from "react";
-import { type AI, type AppliedModelView, type ChoiceView, errorMessage, type ModelView } from "../../api/client";
+import {
+  type AI,
+  type AppliedModelView,
+  type ChoiceView,
+  errorMessage,
+  type ModelView,
+  type SpawnChoiceView,
+} from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { CascadeItem, CascadeMenu, CascadeSub } from "../../ui/CascadeMenu";
 import { AIIcon } from "./AIIcon";
-import { aiNames, choiceLabel, defaultWith, effortLabel } from "./labels";
+import { aiNames, autoLabel, choiceLabel, defaultWith, effortLabel, isFixed } from "./labels";
 
 const unknown: AppliedModelView = { model: "", effort: "" };
 
@@ -14,7 +21,7 @@ type Props = {
   // 何の選択か。caption なら、ボタンの中にも書く
   label: string;
   caption?: boolean;
-  choice: ChoiceView;
+  choice: SpawnChoiceView;
   // 選べる AI。1 つだけ渡して skipAI にすると、AI の段を出さずにモデルから選ぶ
   ais: AI[];
   skipAI?: boolean;
@@ -24,6 +31,8 @@ type Props = {
   applied?: AppliedModelView;
   disabled?: boolean;
   onChoose: (choice: ChoiceView) => void;
+  // 渡すと、先頭に「自動」を出す。選べる AI が 1 つなら、もう選んであるときだけ出す
+  onChooseAuto?: () => void;
 };
 
 // AI、モデル、エフォートを 1 つのボタンで選ぶ。横に 1 段ずつ開き、最後の段を選ぶと 3 つまとめて決まる
@@ -37,11 +46,10 @@ export function ChoiceMenu({
   applied = unknown,
   disabled,
   onChoose,
+  onChooseAuto,
 }: Props) {
-  const { api } = useApp();
-  const models = useQuery({ queryKey: queryKeys.models(choice.ai), queryFn: () => api.models(choice.ai) });
-  const current = withCurrent(models.data ?? [], choice).find((m) => m.id === choice.model);
-  const value = choiceLabel(choice, current?.name ?? choice.model, (current?.efforts ?? []).length > 0, applied);
+  const fixed = isFixed(choice) ? choice : undefined;
+  const value = useChoiceLabel(fixed, applied);
   const list = (ai: AI) => <Models ai={ai} choice={choice} applied={applied} onChoose={onChoose} />;
   return (
     <CascadeMenu
@@ -49,12 +57,17 @@ export function ChoiceMenu({
         <Trigger
           label={label}
           caption={caption}
-          ai={choice.ai}
+          ai={fixed?.ai}
           value={value}
-          disabled={disabled || (started && !ais.includes(choice.ai))}
+          disabled={disabled || (started && fixed !== undefined && !ais.includes(fixed.ai))}
         />
       }
     >
+      {onChooseAuto && (ais.length > 1 || fixed === undefined) && (
+        <CascadeItem current={fixed === undefined} onSelect={onChooseAuto}>
+          {autoLabel}
+        </CascadeItem>
+      )}
       {skipAI
         ? ais.map((ai) => <Models key={ai} ai={ai} choice={choice} applied={applied} onChoose={onChoose} />)
         : ais.map((ai) => {
@@ -76,6 +89,20 @@ export function ChoiceMenu({
   );
 }
 
+// ボタンに出す、選んだモデルとエフォート。自動(undefined)なら「自動」
+function useChoiceLabel(choice: ChoiceView | undefined, applied: AppliedModelView): string {
+  const { api } = useApp();
+  const ai = choice?.ai ?? "claude";
+  const models = useQuery({
+    queryKey: queryKeys.models(ai),
+    queryFn: () => api.models(ai),
+    enabled: choice !== undefined,
+  });
+  if (choice === undefined) return autoLabel;
+  const current = withCurrent(models.data ?? [], choice).find((m) => m.id === choice.model);
+  return choiceLabel(choice, current?.name ?? choice.model, (current?.efforts ?? []).length > 0, applied);
+}
+
 // 選んでいるモデルが一覧に無ければ(無くなったモデル)、ID で足す。対応が分からないので、「既定」と同じ段階を出す
 function withCurrent(list: ModelView[], { model }: ChoiceView): ModelView[] {
   if (list.some((m) => m.id === model)) return list;
@@ -90,7 +117,7 @@ function Models({
   onChoose,
 }: {
   ai: AI;
-  choice: ChoiceView;
+  choice: SpawnChoiceView;
   applied: AppliedModelView;
   onChoose: (choice: ChoiceView) => void;
 }) {
@@ -108,7 +135,7 @@ function Models({
       </CascadeItem>
     );
   }
-  const list = ai === choice.ai ? withCurrent(models.data, choice) : models.data;
+  const list = isFixed(choice) && ai === choice.ai ? withCurrent(models.data, choice) : models.data;
   return list.map(({ id, name, efforts }) => {
     const current = ai === choice.ai && id === choice.model;
     const text = id === "" ? defaultWith(current ? applied.model : "") : name;
@@ -141,7 +168,8 @@ function Models({
 type TriggerProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   caption: boolean;
-  ai: AI;
+  // 自動なら undefined
+  ai: AI | undefined;
   value: string;
 };
 
@@ -149,7 +177,7 @@ const Trigger = forwardRef<HTMLButtonElement, TriggerProps>(function Trigger(
   { label, caption, ai, value, ...rest },
   ref,
 ) {
-  const text = `${label}: ${aiNames[ai]} ${value}`;
+  const text = ai === undefined ? `${label}: ${value}` : `${label}: ${aiNames[ai]} ${value}`;
   return (
     <button
       {...rest}
@@ -160,7 +188,7 @@ const Trigger = forwardRef<HTMLButtonElement, TriggerProps>(function Trigger(
       className="flex h-[26px] max-w-[240px] min-w-0 items-center gap-1.5 rounded-control px-2 text-xs text-ink-sub outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent-ink disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-sub"
     >
       {caption && <span className="shrink-0">{label}</span>}
-      <AIIcon ai={ai} />
+      {ai !== undefined && <AIIcon ai={ai} />}
       <span className="truncate">{value}</span>
       <ChevronDown aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
     </button>

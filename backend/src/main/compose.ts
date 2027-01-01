@@ -9,6 +9,8 @@ import { Watcher } from "../app/attention/watcher";
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
+import { Service as ExecService } from "../app/exec/service";
+import { limitMinutes } from "../app/exec/tools";
 import { Service as LaunchService } from "../app/launch/service";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
@@ -33,9 +35,11 @@ import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
 import { CodexAdapter } from "../infra/agent/codex/adapter";
 import { unavailable as codexUnavailable } from "../infra/agent/codex/available";
+import { ExecChecks, hasExec } from "../infra/agent/codex/exec";
 import { newOpenGuard } from "../infra/agent/codex/guard";
 import { sweepLeftovers } from "../infra/agent/codex/leftovers";
 import { Attachments } from "../infra/attachments/attachments";
+import { UserSettings } from "../infra/claudesettings/claudesettings";
 import * as config from "../infra/config/config";
 import { ConfigRoots } from "../infra/configroot/configroot";
 import * as filestore from "../infra/filestore/filestore";
@@ -44,7 +48,7 @@ import { RemotePeersRepository } from "../infra/filestore/remotepeers";
 import { Ghq } from "../infra/ghq/ghq";
 import { Git } from "../infra/git/git";
 import { GitHub } from "../infra/github/github";
-import { Programs } from "../infra/launch/launch";
+import { Commands, Programs } from "../infra/launch/launch";
 import * as plugin from "../infra/plugin/plugin";
 import { withTimeout } from "../infra/proc/proc";
 import { pcName } from "../infra/remotelink/host";
@@ -209,6 +213,13 @@ export async function compose(
     approvals: store.launches(),
     programs: new Programs(),
   });
+  const execs = new ExecService({
+    tasks: store.tasks(),
+    settings: new UserSettings(),
+    checks: new ExecChecks(support),
+    programs: new Commands(),
+    limitMs: limitMinutes * 60_000,
+  });
   const sessions = new Manager({
     clis,
     agents: store.tasks(),
@@ -235,6 +246,7 @@ export async function compose(
             return orchestration;
           },
           launches,
+          execs: hasExec ? execs : undefined,
           tasks: store.tasks(),
           workspaces: store.workspaces(),
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
@@ -324,7 +336,15 @@ export async function compose(
     stopper: sessions,
     talks: sessions,
     settings: store.settings(),
-    launches,
+    launches: {
+      stopTask: async (id) => {
+        await Promise.all([launches.stopTask(id), execs.stopTask(id)]);
+      },
+      stopWorktree: async (dir) => {
+        await Promise.all([launches.stopWorktree(dir), execs.stopWorktree(dir)]);
+      },
+      isRunning: (dir) => launches.isRunning(dir) || execs.isRunning(dir),
+    },
     sender: sessions,
     specReviews: workspaceService,
     timeline: store.timeline(),
@@ -345,6 +365,8 @@ export async function compose(
     sessions,
     timeline: store.timeline(),
     reviews: { required: async (t) => (await store.workspaces().find(t.workspace)).specReview },
+    settings: store.settings(),
+    models: store.models(),
     now: () => new Date(),
   });
 
@@ -411,7 +433,7 @@ export async function compose(
     // エージェントを先に止める(止める途中に、また起動させない)
     stopAll: async () => {
       await sessions.stopAll();
-      await launches.stopAll();
+      await Promise.all([launches.stopAll(), execs.stopAll()]);
     },
     settleRemote: () => remoteService.settled(),
     closeWatcher: () => watcher.close(),
@@ -419,6 +441,7 @@ export async function compose(
     killAll: () => {
       sessions.killAll();
       launches.killAll();
+      execs.killAll();
     },
   });
   return {

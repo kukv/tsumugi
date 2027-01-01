@@ -4,15 +4,21 @@ import { userEvent, within } from "storybook/test";
 import { failing } from "../../testing/fakeApi";
 import { withApi } from "../../testing/StoryProviders";
 import { ChoiceMenu } from "./ChoiceMenu";
+import { autoChoice } from "./labels";
 
-type Props = Omit<ComponentProps<typeof ChoiceMenu>, "onChoose"> & { right?: boolean };
+type Props = Omit<ComponentProps<typeof ChoiceMenu>, "onChoose" | "onChooseAuto"> & { right?: boolean; auto?: boolean };
 
-// 選ぶと、ボタンの文字が変わる。right なら、右に場所が無い位置に置く
-function Demo({ right = false, choice: initial, ...rest }: Props) {
+// 選ぶと、ボタンの文字が変わる。right なら、右に場所が無い位置に置く。auto なら「自動」も出す
+function Demo({ right = false, auto = false, choice: initial, ...rest }: Props) {
   const [choice, setChoice] = useState(initial);
   return (
     <div className={right ? "flex h-[420px] justify-end" : "flex h-[420px] pl-40"}>
-      <ChoiceMenu {...rest} choice={choice} onChoose={setChoice} />
+      <ChoiceMenu
+        {...rest}
+        choice={choice}
+        onChoose={setChoice}
+        onChooseAuto={auto ? () => setChoice(autoChoice) : undefined}
+      />
     </div>
   );
 }
@@ -65,6 +71,11 @@ export const エフォートの無いモデル: Story = {
 
 // もう一方の AI は選べない
 export const 始まった会話: Story = { args: { started: true }, play: open() };
+
+// これから作るエージェント用。先頭の「自動」は、選ぶとすぐ決まる
+export const 自動を選べる: Story = { args: { auto: true }, play: open() };
+
+export const 自動を選んだ: Story = { args: { auto: true, choice: autoChoice }, play: open() };
 
 export const OpenAI: Story = { args: { choice: { ai: "openai", model: "gpt-5.5", effort: "low" } } };
 

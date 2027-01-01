@@ -251,6 +251,8 @@ export function newEnv(
       sessions,
       timeline: tl,
       reviews: { required: async () => true },
+      settings: st,
+      models: { last: async () => [] },
       now: () => new Date(),
     }),
     // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む

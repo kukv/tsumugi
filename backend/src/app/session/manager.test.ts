@@ -1213,3 +1213,24 @@ describe("アーカイブしたタスク", () => {
     expect(await queued(e)).toEqual([]);
   });
 });
+
+describe("notify", () => {
+  const notices = async (e: Env) =>
+    (await e.m.timeline(e.id)).filter((it) => it.kind === "message" && it.from === timeline.fromAppToUser);
+
+  test("会話に残して発行するだけで、エージェントを起動せず、溜め置きにも入れない", async () => {
+    const e = newEnv("");
+    await e.m.notify(e.id, "自動で Claude を選びました（優先する AI）");
+    expect(await notices(e)).toMatchObject([{ text: "自動で Claude を選びました（優先する AI）" }]);
+    expect(e.cli.starts()).toHaveLength(0);
+    await send(e, "hello");
+    expect(JSON.stringify(e.cli.last().sent())).not.toContain("自動で");
+  });
+
+  test("閉じたあとなら残さない", async () => {
+    const e = newEnv("");
+    await e.m.retire(e.id);
+    await e.m.notify(e.id, "x");
+    expect(await notices(e)).toEqual([]);
+  });
+});

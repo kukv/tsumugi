@@ -685,6 +685,20 @@ export const sampleRestartedTimeline: ItemView[] = [
   }),
 ];
 
+// リードが「自動」でエージェントを作ったとき。リードの会話に残る、利用者への知らせ。
+// 本文はバックエンドの usage.autoReason に、エージェントの表示名を付けたもの
+export const sampleAutoPickedTimeline: ItemView[] = [
+  item({ at: "2027-01-02T10:00:00Z", role: "user", text: "通知の文言を直して", outgoing: true }),
+  item({
+    at: "2027-01-02T10:00:20Z",
+    role: "user",
+    from: "@tsumugi:user",
+    text: "「通知の文言を修正」は自動で OpenAI を選びました（Claude の使用率が 80% を超えたため）",
+    messageId: "n1",
+  }),
+  item({ at: "2027-01-02T10:00:30Z", role: "assistant", text: "エージェントに任せました。", messageId: "a1" }),
+];
+
 // 書き直せる発言が 2 つと、書き直せない発言(ID を残す前のもの)が 1 つの会話
 export const sampleRewritableTimeline: ItemView[] = [
   item({
