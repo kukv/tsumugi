@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskView } from "../../api/client";
-import { sampleTask } from "../../testing/samples";
+import { defaultChoice, sampleTask } from "../../testing/samples";
 import { closeRows } from "./closeWorkspace";
 
 const renovate: TaskView = {
@@ -8,8 +8,7 @@ const renovate: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "aurora", status: "working" }],
   outcomes: [],
 };

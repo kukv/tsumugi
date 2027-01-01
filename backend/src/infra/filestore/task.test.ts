@@ -399,17 +399,65 @@ test("エージェントの表示名を保存する。無い行(前の版)は付
   expect(await open(abs(dir)).tasks().find(want.id)).toEqual(want);
 });
 
-test("モデルとエフォートの選択を保存する。無い行(前の版)は既定になる", async () => {
-  const dir = tempDir();
-  const tk = newTask();
-  await open(abs(dir)).tasks().save(tk);
-  const raw = readFileSync(path.join(dir, "state.json"), "utf8");
-  expect(raw).not.toContain(`"model"`);
-  expect(raw).not.toContain(`"effort"`);
-  expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(model.defaultChoice);
-  const choice = new model.Choice({ model: model.newID("opus"), effort: "max" });
-  await open(abs(dir)).tasks().save(tk.choose(choice));
-  expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(choice);
+describe("AI とモデルとエフォートの選択", () => {
+  const choice = (ai: model.AI, id: string, effort: model.Effort) =>
+    new model.Choice({ ai, model: model.parseID(id), effort });
+  const state = (dir: string) => readFileSync(path.join(dir, "state.json"), "utf8");
+
+  // 前の版の state.json を作る。選択はタスクの model と effort にだけある
+  async function legacy(tk: task.Task, fields: Readonly<Record<string, string>>): Promise<string> {
+    const dir = tempDir();
+    await open(abs(dir)).tasks().save(tk);
+    const st = JSON.parse(state(dir)) as { tasks: Record<string, unknown>[] };
+    expect(state(dir)).not.toMatch(/"(ai|choice|model|effort)"/);
+    Object.assign(st.tasks[0] ?? {}, fields);
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify(st), { mode: 0o600 });
+    return dir;
+  }
+
+  test.each([
+    ["選んでいる", { model: "opus", effort: "high" }, choice("claude", "opus", "high")],
+    ["選んでいない", {}, model.defaultChoice],
+  ] as const)("前の版のタスクは、全員とこれから作るエージェントに同じ選択を写す: %s", async (_, fields, want) => {
+    const tk = newLeadTask();
+    const got = await open(abs(await legacy(tk, fields)))
+      .tasks()
+      .find(tk.id);
+    expect(got.spawnChoice).toEqual(want);
+    expect(got.members().length).toBeGreaterThan(1);
+    for (const m of got.members()) expect(m.choice).toEqual(want);
+  });
+
+  test("前の版のソロのタスクは、付けたリードにも写す", async () => {
+    const tk = newTask();
+    const dir = abs(await legacy(tk, { model: "opus" }));
+    const solo = await open(dir).tasks().find(tk.id);
+    await open(dir)
+      .tasks()
+      .save(task.migrateSolo(solo, agent.newLead(agent.newID(), solo.dir)));
+    const got = await open(dir).tasks().find(tk.id);
+    expect(got.members().map((m) => m.choice.model?.toString())).toEqual(["opus", "opus"]);
+  });
+
+  test("メンバーとこれから作るエージェントで別々に保存する", async () => {
+    const dir = abs(tempDir());
+    const tk = newLeadTask();
+    const [lead, first] = tk.members();
+    if (lead === undefined || first === undefined) throw new Error("メンバーが足りません");
+    const want = tk
+      .choose(lead.id, choice("openai", "gpt", "low"))
+      .choose(first.id, choice("claude", "opus", "max"))
+      .chooseSpawn(choice("openai", "", "high"));
+    await open(dir).tasks().save(want);
+    expect(await open(dir).tasks().find(tk.id)).toEqual(want);
+  });
+
+  test("これから作るエージェント用だけを変えても、既定のままのメンバーは既定で読み戻す", async () => {
+    const dir = abs(tempDir());
+    const want = newLeadTask().chooseSpawn(choice("claude", "opus", "max"));
+    await open(dir).tasks().save(want);
+    expect(await open(dir).tasks().find(want.id)).toEqual(want);
+  });
 });
 
 test("エージェントを閉じたときだけ書き、読み直しても残る", async () => {

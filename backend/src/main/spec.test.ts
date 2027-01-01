@@ -165,9 +165,9 @@ describe("TestSpec", () => {
     ]) {
       expect(got.systemPrompt).toContain(want);
     }
-    // resume は Manager が入れる。モデルとエフォートはタスクの選択
+    // resume は Manager が入れる。モデルとエフォートは自分の選択
     expect(got.resume).toBeUndefined();
-    expect(got.choice).toEqual(tk.choice);
+    expect(got.choice).toEqual(a.choice);
     // 設定は自分の写しから読む。確認なしで読めるのは、自分の会話の添付と、写しの 3 つのフォルダだけ
     expect(got.configRoot).toEqual(copyDir(a.id));
     expect(strs(got.readable)).toEqual([

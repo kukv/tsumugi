@@ -721,7 +721,7 @@ export class Timeline implements TimelineRepository {
 // CommandStore は session の CommandStore のインメモリ実装。
 export class CommandStore implements SessionCommandStore {
   private readonly watch: Watch;
-  private savedList: command.Command[] = [];
+  private readonly lists = new Map<model.AI, command.Command[]>();
   private err: unknown;
 
   constructor(watch: Watch) {
@@ -733,38 +733,39 @@ export class CommandStore implements SessionCommandStore {
     this.err = err;
   }
 
-  async last(): Promise<command.Command[]> {
+  async last(ai: model.AI): Promise<command.Command[]> {
     if (this.err !== undefined) throw this.err;
-    return [...this.savedList];
+    return this.saved(ai);
   }
 
-  async saveLast(cmds: readonly command.Command[]): Promise<void> {
-    this.savedList = [...cmds];
+  async saveLast(ai: model.AI, cmds: readonly command.Command[]): Promise<void> {
+    this.lists.set(ai, [...cmds]);
     this.watch.notify();
   }
 
-  // saved は最後に saveLast された一覧を返す。failLast の影響は受けない。
-  saved(): command.Command[] {
-    return [...this.savedList];
+  // saved は ai の、最後に saveLast された一覧を返す。failLast の影響は受けない。
+  saved(ai: model.AI): command.Command[] {
+    return [...(this.lists.get(ai) ?? [])];
   }
 }
 
 // ModelStore は session の ModelStore のインメモリ実装。
 export class ModelStore implements SessionModelStore {
   private readonly watch: Watch;
-  private list: model.Model[];
+  private readonly lists = new Map<model.AI, model.Model[]>();
 
+  // list は Claude の一覧。
   constructor(watch: Watch, ...list: model.Model[]) {
     this.watch = watch;
-    this.list = list;
+    this.lists.set("claude", list);
   }
 
-  async last(): Promise<model.Model[]> {
-    return [...this.list];
+  async last(ai: model.AI): Promise<model.Model[]> {
+    return [...(this.lists.get(ai) ?? [])];
   }
 
-  async saveLast(models: readonly model.Model[]): Promise<void> {
-    this.list = [...models];
+  async saveLast(ai: model.AI, models: readonly model.Model[]): Promise<void> {
+    this.lists.set(ai, [...models]);
     this.watch.notify();
   }
 }

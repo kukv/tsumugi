@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef } from "react";
-import type { TaskView } from "../../api/client";
+import type { AgentView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { Popover, PopoverItem } from "../../ui/Popover";
@@ -23,28 +23,29 @@ const defaultWith = (actual: string) => (actual === "" ? defaultLabel : `${defau
 
 const effortLabel = (effort: string) => effortLabels[effort] ?? effort;
 
-// タスクのモデルとエフォートを選ぶ 2 つのボタン。どの会話で変えても、タスクの全員に効く
-export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string }) {
+// 会話のモデルとエフォートを選ぶ 2 つのボタン。その会話だけに効く(リードでは、これから作るエージェントにも)
+export function ModelPicker({ agent, taskId }: { agent: AgentView; taskId: string }) {
   const { api } = useApp();
-  const models = useQuery({ queryKey: queryKeys.models, queryFn: () => api.models() });
+  const { choice } = agent;
+  const models = useQuery({ queryKey: queryKeys.models(choice.ai), queryFn: () => api.models(choice.ai) });
   const applied = useQuery({
-    queryKey: queryKeys.appliedModel(agentId, task.model, task.effort),
-    queryFn: () => api.appliedModel(agentId),
+    queryKey: queryKeys.appliedModel(agent.id, choice),
+    queryFn: () => api.appliedModel(agent.id),
   });
-  const choose = useSetModel(task.id);
+  const choose = useSetModel(agent, taskId);
   // 一覧はエージェントが動くと新しくなるので、開くたびに取り直す
   const refresh = (open: boolean) => {
     if (open) void models.refetch();
   };
 
   const list = models.data ?? [];
-  const current = list.find((m) => m.id === task.model);
+  const current = list.find((m) => m.id === choice.model);
   // 実際の値を添えるのは、いま「既定」を選んでいるほうだけ
-  const actualModel = task.model === "" ? (applied.data?.model ?? "") : "";
-  const actualEffort = task.effort === "" ? (applied.data?.effort ?? "") : "";
+  const actualModel = choice.model === "" ? (applied.data?.model ?? "") : "";
+  const actualEffort = choice.effort === "" ? (applied.data?.effort ?? "") : "";
   const defaultModel = defaultWith(actualModel);
   const defaultEffort = defaultWith(actualEffort === "" ? "" : effortLabel(actualEffort));
-  const modelLabel = task.model === "" ? defaultModel : (current?.name ?? task.model);
+  const modelLabel = choice.model === "" ? defaultModel : (current?.name ?? choice.model);
   // 一覧から消えたモデルは対応が分からないので、「既定」と同じく全部の段階を出す
   const efforts = (current ?? list.find((m) => m.id === ""))?.efforts ?? [];
   return (
@@ -54,14 +55,14 @@ export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string
         align="end"
         width={220}
         onOpenChange={refresh}
-        trigger={<Trigger kind="モデル" value={modelLabel} plain={task.model !== "" || actualModel !== ""} />}
+        trigger={<Trigger kind="モデル" value={modelLabel} plain={choice.model !== "" || actualModel !== ""} />}
       >
         {list.map((m) => (
           <PopoverItem
             key={m.id}
-            current={m.id === task.model}
+            current={m.id === choice.model}
             disabled={choose.isPending}
-            onSelect={() => choose.mutate({ model: m.id, effort: task.effort })}
+            onSelect={() => choose.mutate({ ...choice, model: m.id })}
           >
             {m.id === "" ? defaultModel : m.name}
           </PopoverItem>
@@ -75,17 +76,17 @@ export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string
           trigger={
             <Trigger
               kind="エフォート"
-              value={task.effort === "" ? defaultEffort : effortLabel(task.effort)}
-              plain={task.effort !== "" || actualEffort !== ""}
+              value={choice.effort === "" ? defaultEffort : effortLabel(choice.effort)}
+              plain={choice.effort !== "" || actualEffort !== ""}
             />
           }
         >
           {["", ...efforts].map((effort) => (
             <PopoverItem
               key={effort}
-              current={effort === task.effort}
+              current={effort === choice.effort}
               disabled={choose.isPending}
-              onSelect={() => choose.mutate({ model: task.model, effort })}
+              onSelect={() => choose.mutate({ ...choice, effort })}
             >
               {effort === "" ? defaultEffort : effortLabel(effort)}
             </PopoverItem>

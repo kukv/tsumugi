@@ -86,7 +86,7 @@ export function parseMode(raw: string): Mode {
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
 }
 
-// Task の組み立てに使う値。ブランチと表示名は省けば「無い」、配列は省けば空、モデルとエフォートは省けば既定。
+// Task の組み立てに使う値。ブランチと表示名は省けば「無い」、配列は省けば空、選択は省けば既定。
 export type TaskInit = {
   readonly id: ID;
   readonly workspace: workspace.Name;
@@ -98,7 +98,7 @@ export type TaskInit = {
   readonly lead?: agent.Lead;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
-  readonly choice?: model.Choice;
+  readonly spawnChoice?: model.Choice;
   readonly archived?: boolean;
 };
 
@@ -118,8 +118,8 @@ export class Task {
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
   readonly checkouts: readonly Checkout[];
-  // 選んだモデルとエフォート。リードとエージェントの全員に効く。
-  readonly choice: model.Choice;
+  // これから作るエージェントが使う AI、モデル、エフォート。今いるメンバーは自分の choice を持つ。
+  readonly spawnChoice: model.Choice;
   // アーカイブしたか。worktree も記録も残したまま、一覧から外してエージェントを動かさない。
   readonly archived: boolean;
 
@@ -134,7 +134,7 @@ export class Task {
     this.lead = init.lead;
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
-    this.choice = init.choice ?? model.defaultChoice;
+    this.spawnChoice = init.spawnChoice ?? model.defaultChoice;
     this.archived = init.archived ?? false;
   }
 
@@ -151,7 +151,7 @@ export class Task {
       lead: this.lead,
       agents: this.agents,
       checkouts: this.checkouts,
-      choice: this.choice,
+      spawnChoice: this.spawnChoice,
       archived: this.archived,
       ...changes,
     });
@@ -162,9 +162,14 @@ export class Task {
     return this.with({ title });
   }
 
-  // モデルとエフォートを choice にしたコピーを返す。
-  choose(choice: model.Choice): Task {
-    return this.with({ choice });
+  // id のメンバー(リードを含む)の選択を choice にしたコピーを返す。ほかのメンバーは変えない。なければ NotFoundError。
+  choose(id: agent.ID, choice: model.Choice): Task {
+    return this.replaceAgent(this.agent(id).withChoice(choice));
+  }
+
+  // これから作るエージェントの選択を choice にしたコピーを返す。今いるメンバーは変えない。
+  chooseSpawn(choice: model.Choice): Task {
+    return this.with({ spawnChoice: choice });
   }
 
   // アーカイブしたコピーを返す。

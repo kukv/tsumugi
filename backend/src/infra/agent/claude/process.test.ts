@@ -943,7 +943,7 @@ describe("applyChoice", () => {
 
   test("選んだものだけを flag の設定として送る", async () => {
     const { p, fp } = await start();
-    await p.applyChoice(new model.Choice({ model: model.newID("opus"), effort: "" }));
+    await p.applyChoice(new model.Choice({ ai: "claude", model: model.newID("opus"), effort: "" }));
     const req = await fp.waitLine((l) => l["type"] === "control_request" && subtypeOf(l) === "apply_flag_settings");
     expect((req["request"] as { settings: unknown }).settings).toEqual({ model: "opus" });
   });
@@ -951,7 +951,7 @@ describe("applyChoice", () => {
   test("断られたら、理由を残した ConflictError を投げる", async () => {
     const { p } = await start({ apply_flag_settings: { error: "使えないモデルです" } });
     const err = await p
-      .applyChoice(new model.Choice({ model: model.newID("opus"), effort: "max" }))
+      .applyChoice(new model.Choice({ ai: "claude", model: model.newID("opus"), effort: "max" }))
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toBe("いまの状態ではできません: モデルを切り替えられません: 使えないモデルです");

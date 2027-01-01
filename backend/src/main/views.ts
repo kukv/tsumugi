@@ -22,6 +22,7 @@ import type {
   AttachmentView,
   BlockerView,
   ChangesView,
+  ChoiceView,
   CommandView,
   ContextUsageView,
   ItemView,
@@ -59,6 +60,10 @@ export function treeView(
   }));
 }
 
+function choiceView(c: model.Choice): ChoiceView {
+  return { ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort };
+}
+
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a): AgentView => {
     // リードはリポとブランチを持たないので、空にする
@@ -74,6 +79,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       worktree: a.worktree.toString(),
       status: status(a.id),
       closed: isAgent && a.closed,
+      choice: choiceView(a.choice),
     };
   });
   return {
@@ -81,8 +87,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    model: t.choice.model?.toString() ?? "",
-    effort: t.choice.effort,
+    spawnChoice: choiceView(t.spawnChoice),
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({
       agentId: w.owner.id.toString(),

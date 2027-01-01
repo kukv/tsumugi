@@ -3,6 +3,7 @@ import type * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
+import * as model from "../model/model";
 import type * as repo from "../repo/repo";
 import * as timeline from "../timeline/timeline";
 import type { Title } from "./title";
@@ -154,7 +155,7 @@ export function initialApproval(review: boolean): Approval {
   return review ? "pending" : "approved";
 }
 
-// Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」、closed を省けば閉じていない。
+// Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」、closed を省けば閉じていない、choice を省けば既定。
 export type AgentInit = {
   readonly id: ID;
   readonly name: Name;
@@ -167,6 +168,7 @@ export type AgentInit = {
   readonly session?: SessionID;
   readonly approval?: Approval;
   readonly closed?: boolean;
+  readonly choice?: model.Choice;
 };
 
 // 1 つの worktree で動くエージェント。
@@ -185,6 +187,8 @@ export class Agent {
   readonly approval: Approval;
   // 作業が終わって閉じたか。worktree も記録も残したまま、動かさず、上限にも数えない。
   readonly closed: boolean;
+  // 選んだ AI、モデル、エフォート。このエージェントだけに効く。
+  readonly choice: model.Choice;
 
   private readonly sessionID: SessionID | undefined;
 
@@ -200,6 +204,7 @@ export class Agent {
     this.sessionID = init.session;
     this.approval = init.approval ?? "approved";
     this.closed = init.closed ?? false;
+    this.choice = init.choice ?? model.defaultChoice;
   }
 
   // セッション ID を返す。まだ無ければ undefined。
@@ -226,6 +231,7 @@ export class Agent {
       session: this.sessionID,
       approval: this.approval,
       closed: this.closed,
+      choice: this.choice,
       ...changes,
     });
   }
@@ -233,6 +239,11 @@ export class Agent {
   // セッション ID を持つコピーを返す(undefined なら「まだ無い」に戻す)。元の値は変えない。
   withSession(s: SessionID | undefined): Agent {
     return this.with({ session: s });
+  }
+
+  // 選択を choice にしたコピーを返す。元の値は変えない。
+  withChoice(choice: model.Choice): Agent {
+    return this.with({ choice });
   }
 
   // spec の承認の状態を持つコピーを返す。元の値は変えない。
@@ -247,13 +258,21 @@ export class Lead {
   readonly id: ID;
   readonly name: Name;
   readonly worktree: fspath.Abs; // タスクのディレクトリ
+  // 選んだ AI、モデル、エフォート。リードだけに効く。
+  readonly choice: model.Choice;
 
   private readonly sessionID: SessionID | undefined;
 
-  constructor(init: { readonly id: ID; readonly worktree: fspath.Abs; readonly session?: SessionID }) {
+  constructor(init: {
+    readonly id: ID;
+    readonly worktree: fspath.Abs;
+    readonly session?: SessionID;
+    readonly choice?: model.Choice;
+  }) {
     this.id = init.id;
     this.name = leadName();
     this.worktree = init.worktree;
+    this.choice = init.choice ?? model.defaultChoice;
     this.sessionID = init.session;
   }
 
@@ -269,7 +288,12 @@ export class Lead {
 
   // セッション ID を持つコピーを返す(undefined なら「まだ無い」に戻す)。元の値は変えない。
   withSession(s: SessionID | undefined): Lead {
-    return new Lead({ id: this.id, worktree: this.worktree, session: s });
+    return new Lead({ id: this.id, worktree: this.worktree, session: s, choice: this.choice });
+  }
+
+  // 選択を choice にしたコピーを返す。元の値は変えない。
+  withChoice(choice: model.Choice): Lead {
+    return new Lead({ id: this.id, worktree: this.worktree, session: this.sessionID, choice });
   }
 }
 

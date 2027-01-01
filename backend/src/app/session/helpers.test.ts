@@ -147,13 +147,13 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     applied: e.applied,
     contexts: e.ctxs,
     configRoots: e.roots,
-    spec: async (t, a) => {
+    spec: async (_, a) => {
       e.roots.calls.push(`spec ${a.id.toString()}`);
       if (specErr !== undefined) throw specErr;
       return {
         cwd: a.worktree,
         systemPrompt: "role",
-        choice: t.choice,
+        choice: a.choice,
         resume: undefined,
         resumeAt: "",
         configRoot: undefined,

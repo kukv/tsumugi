@@ -55,9 +55,9 @@ export interface ConfigRootRemover {
   remove(a: agent.Agent, signal?: AbortSignal): Promise<void>;
 }
 
-// ModelLister は最後に取れたモデルの一覧を返す(取れていなければ空)。
+// ModelLister は ai の、最後に取れたモデルの一覧を返す(取れていなければ空)。
 export interface ModelLister {
-  last(signal?: AbortSignal): Promise<readonly model.Model[]>;
+  last(ai: model.AI, signal?: AbortSignal): Promise<readonly model.Model[]>;
 }
 
 // RepoFinder はリポジトリの置き場所の下で見つかったリポジトリを返す。実装は workspace.Service。

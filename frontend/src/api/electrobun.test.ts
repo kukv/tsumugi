@@ -31,7 +31,7 @@ type Case<K extends keyof Api> = {
   value: Extract<Requests[K]["response"], { ok: true }>["value"];
 };
 
-const choice = { model: "model", effort: "effort" };
+const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
 const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
@@ -40,8 +40,7 @@ const taskView = {
   name: "name",
   title: "title",
   workspace: "workspace",
-  model: "",
-  effort: "",
+  spawnChoice: { ai: "claude" as const, model: "", effort: "" },
   agents: [],
   outcomes: [],
 };
@@ -82,9 +81,10 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     params: { agentId: "agent", messageId: "message", text: "text" },
     value: undefined,
   },
-  models: { args: [], params: undefined, value: [{ id: "id", name: "name", efforts: ["low"] }] },
+  models: { args: ["claude"], params: { ai: "claude" }, value: [{ id: "id", name: "name", efforts: ["low"] }] },
   appliedModel: { args: ["agent"], params: { agentId: "agent" }, value: { model: "model", effort: "effort" } },
-  setModel: { args: ["task", choice], params: { taskId: "task", choice }, value: undefined },
+  setModel: { args: ["agent", choice], params: { agentId: "agent", choice }, value: undefined },
+  setSpawnModel: { args: ["task", choice], params: { taskId: "task", choice }, value: undefined },
   addAttachment: {
     args: ["agent", "name", "data"],
     params: { agentId: "agent", name: "name", data: "data" },

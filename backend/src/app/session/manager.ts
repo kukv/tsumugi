@@ -107,9 +107,9 @@ export class Manager {
     return this.session(id).status;
   }
 
-  // models は画面で選ぶモデルの一覧を返す。本体は models.ts。
-  models(signal?: AbortSignal): Promise<readonly model.Option[]> {
-    return this.host.models.list(signal);
+  // models は ai の、画面で選ぶモデルの一覧を返す。本体は models.ts。
+  models(ai: model.AI, signal?: AbortSignal): Promise<readonly model.Option[]> {
+    return this.host.models.list(ai, signal);
   }
 
   // planUsage はプランの使用率を返す。動いているプロセスに登録順に問い合わせる。本体は usage.ts。

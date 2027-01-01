@@ -12,6 +12,8 @@ import * as remote from "./remote";
 // 渡さない項目に入れる目印。JSON のどこにも出てはいけない。
 const mark = "HIMITSU";
 
+const choice = new model.Choice({ ai: "claude", model: model.newID(`${mark}-model`), effort: "high" });
+
 const abs = (name: string) => fspathtest.abs(`/${mark}/${name}`);
 
 function member(name: string, title?: string, closed = false): agent.Agent {
@@ -27,6 +29,7 @@ function member(name: string, title?: string, closed = false): agent.Agent {
     session: agent.newSessionID(`${mark}-session`),
     approval: "pending",
     closed,
+    choice,
   });
 }
 
@@ -38,7 +41,12 @@ function newTask(ws: string, name: string, init: Partial<task.TaskInit> = {}): t
     branch: branch.newName(`${mark}-task-branch`),
     dir: abs(name),
     mode: "lead",
-    lead: new agent.Lead({ id: agent.newID(), worktree: abs("lead"), session: agent.newSessionID(`${mark}-lead`) }),
+    lead: new agent.Lead({
+      id: agent.newID(),
+      worktree: abs("lead"),
+      session: agent.newSessionID(`${mark}-lead`),
+      choice,
+    }),
     agents: [],
     checkouts: [
       {
@@ -50,7 +58,7 @@ function newTask(ws: string, name: string, init: Partial<task.TaskInit> = {}): t
         branch: branch.newName(`${mark}-checkout-branch`),
       },
     ],
-    choice: new model.Choice({ model: model.newID(`${mark}-model`), effort: "high" }),
+    spawnChoice: choice,
     ...init,
   });
 }
