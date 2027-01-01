@@ -3,6 +3,7 @@
 import { ConflictError, errorText } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Catalog } from "./catalog";
+import { Refused } from "./inbox";
 import type { ExchangeMessage } from "./link";
 
 // 頼んでから、返事が何も届かない時間の上限。
@@ -30,10 +31,24 @@ const sendUnavailable = () => new ConflictError("相手の PC のこのエージ
 const sendBusy = () => new ConflictError("相手の PC が混み合っています。少し待って、もう一度送信してください");
 const sendFailed = () => new ConflictError("相手の PC で受け付けられませんでした");
 
+// 相手から届いた 1 通の送信。
+export type Sending = {
+  readonly agent: string;
+  readonly text: string;
+  readonly sendId: string;
+  // 頼みが届いた時刻
+  readonly receivedAt: Date;
+  // 接続が閉じたか
+  readonly closed: () => boolean;
+};
+
 export type ExchangeDeps = {
   readonly send: (m: remote.Message) => void;
   readonly after: (ms: number, fn: () => void) => () => void;
   readonly catalog: Catalog;
+  readonly now: () => Date;
+  // 相手から届いた送信を受け付ける。断るときは Refused を投げる
+  readonly accept: (s: Sending) => Promise<void>;
   // 相手の一覧が変わった
   readonly onChanged: () => void;
   // 最後に頼んだ会話が変わった
@@ -145,11 +160,12 @@ export class Exchange {
     this.tasksNotice = new Throttle(d.after, d.onChanged);
   }
 
-  receive(m: ExchangeMessage): void {
+  // at は届いた時刻。つながる前に届いて持っていた頼みは、その時刻を渡す
+  receive(m: ExchangeMessage, at: Date = this.d.now()): void {
     if (this.closed) return;
     switch (m.type) {
       case "request":
-        this.request(m);
+        this.request(m, at);
         return;
       case "response":
         this.response(m.id, m.body, m.last);
@@ -313,7 +329,7 @@ export class Exchange {
     else job.reject(error);
   }
 
-  private request(m: Extract<ExchangeMessage, { type: "request" }>): void {
+  private request(m: Extract<ExchangeMessage, { type: "request" }>, receivedAt: Date): void {
     const { id, agent } = m;
     const operation = this.own.find((o) => o === m.operation);
     if (operation === undefined) return this.refuse(id, "unsupported");
@@ -345,8 +361,26 @@ export class Exchange {
           ),
         );
         break;
-      case "send":
-        return this.refuse(id, "unsupported");
+      case "send": {
+        const { text, sendId } = m;
+        if (agent === undefined || text === undefined || sendId === undefined || !remote.isSend(text, sendId)) {
+          return this.refuse(id, "failed");
+        }
+        if (full) return this.refuse(id, "busy");
+        const sending: Sending = { agent, text, sendId, receivedAt, closed: () => this.closed };
+        this.pending.push(() =>
+          this.answer(
+            id,
+            async () => {
+              await this.d.accept(sending);
+              return "{}";
+            },
+            (e) =>
+              console.warn("相手の PC からの送信に答えられません", { err: e instanceof Error ? e.name : typeof e }),
+          ),
+        );
+        break;
+      }
       default:
         operation satisfies never;
     }
@@ -413,6 +447,7 @@ export class Exchange {
       }
     } catch (e) {
       if (this.closed) return;
+      if (e instanceof Refused) return this.refuse(id, e.reason);
       warn(e);
       this.refuse(id, "failed");
     } finally {

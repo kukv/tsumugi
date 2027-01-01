@@ -25,6 +25,11 @@ const maxPermissionInputLength = 2_000;
 // コマンドや選択肢を、別のものに見せられないようにする。
 const disguising = /(?![\n\t])[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
+// 表示の向きを変える文字と、改行とタブ以外の制御文字を除く。
+export function stripDisguising(s: string): string {
+  return s.replace(disguising, "");
+}
+
 const textMark = "…（以下略）";
 const summaryMark = "…";
 
@@ -387,7 +392,7 @@ function time(v: unknown): Date {
 function body(v: unknown, max = maxTextLength, mark = textMark): string {
   const s = string(v);
   if (cutEnd(s, max + [...mark].length) < s.length) throw malformed();
-  return s.replace(disguising, "");
+  return stripDisguising(s);
 }
 
 function receivedName(v: unknown): string {

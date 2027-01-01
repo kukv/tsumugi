@@ -3,14 +3,16 @@
 //
 // 状態は同期の区間で変える。
 // 待ちから戻ったら世代を見て、終わっていれば(オフか鍵の再作成)、開いたものを閉じて、終わった理由を投げる。
-import { ConflictError, errorText, ValidationError } from "../../domain/errors";
+import { ConflictError, errorText, NotFoundError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
+import { trimSpace } from "../../domain/strings";
 import type { Event, Publisher } from "../events";
 import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
 import { Backoff } from "./backoff";
 import type { Catalog } from "./catalog";
-import { Exchange, notConnected } from "./exchange";
+import { Exchange, notConnected, type Sending } from "./exchange";
+import { Inbox, Refused } from "./inbox";
 import { Keeper } from "./keeper";
 import { type ExchangeMessage, Link, refused, type Side } from "./link";
 import type { Lock, Repository } from "./repository";
@@ -18,6 +20,8 @@ import type { Conn, Identity, Transport } from "./transport";
 
 // dial を始めてから、TLS がつながるまでの上限。
 const dialMs = 10_000;
+// 送信が届いてから、記録するまでの上限。送った側が返事を待つ時間より短くして、遅れて届くのを防ぐ
+const sendDeadlineMs = 20_000;
 
 const off = () => new ConflictError("リモート接続がオフです");
 const renewed = () => new ConflictError("鍵を再作成したので、中断しました");
@@ -179,6 +183,8 @@ export class Service implements RemoteSwitch {
   // 相手ごとの、送信の許可をオフにした印。記録より優先する。オフを呼ぶたびに替え、後ろで呼んだオフかオンを
   // 保存できたら消す。保存できなかった印は、アプリを終えるまで残る(stop では消さない)
   private readonly sendOffs = new Map<remote.Fingerprint, object>();
+  // 相手からの送信の受け付け。つなぎ直しても、オフにしても残る
+  private readonly inbox: Inbox;
   // コードは 1 回しか使えず、作り直すと閉じるので、1 つだけ
   private pending: Pending | undefined;
   // 入れた側で、相手の PC の許可を待っている接続
@@ -195,6 +201,7 @@ export class Service implements RemoteSwitch {
   constructor(d: Deps) {
     this.d = d;
     this.keeper = new Keeper(d.repository, d.lock);
+    this.inbox = new Inbox(d.now, (fingerprint) => this.requireSendAllowed(fingerprint));
   }
 
   // オンにして、錠を取り、覚えた相手を読み始める。鍵は作らない。
@@ -482,6 +489,51 @@ export class Service implements RemoteSwitch {
     const cut = this.cutSince(fingerprint, before);
     if (cut !== undefined) throw cut;
     this.changed();
+  }
+
+  private requireSendAllowed(fingerprint: remote.Fingerprint): void {
+    if (!this.acceptsSend(fingerprint)) throw new Refused("denied");
+  }
+
+  // 相手から届いた 1 通を受け付ける。断るときは Refused を投げる。文、名前、エラーの文はログに出さない。
+  private async acceptSend(fingerprint: remote.Fingerprint, s: Sending): Promise<void> {
+    // 画面に出る文と、エージェントに渡る文を同じにする
+    const text = remote.stripDisguising(s.text);
+    if (trimSpace(text) === "") throw new Refused("failed");
+    // 記録の直前にも呼ばれるので、同期で確かめる
+    const admit = () => {
+      // 閉じた接続には、理由を返さない(Exchange が何も送らない)
+      if (s.closed()) throw new Refused("failed");
+      this.requireSendAllowed(fingerprint);
+      if (this.d.now().getTime() - s.receivedAt.getTime() > sendDeadlineMs) throw new Refused("busy");
+    };
+    const target = async () => remote.openAgent(await this.d.catalog.tasks(), s.agent);
+    let outcome: "accepted" | "busy" | "uncertain";
+    try {
+      outcome = await this.inbox.accept(
+        fingerprint,
+        s.sendId,
+        async () => {
+          const id = await target();
+          if (id === undefined) throw new Refused("not_found");
+          // 相手がその場で名乗った名前ではなく、覚えた名前を添える
+          const peer = this.known(fingerprint);
+          if (peer === undefined) throw new Refused("denied");
+          return this.d.catalog.send(id, { text, via: remote.cleanName(peer.name), admit });
+        },
+        async (messageID) => {
+          const id = await target();
+          if (id === undefined) throw new Refused("not_found");
+          return this.d.catalog.hasMessage(id, messageID);
+        },
+      );
+    } catch (e) {
+      if (e instanceof Refused) throw e;
+      console.warn("相手の PC からの送信を受け付けられません", { err: e instanceof Error ? e.name : typeof e });
+      if (e instanceof ConflictError) throw new Refused("unavailable");
+      throw new Refused(e instanceof NotFoundError ? "not_found" : "failed");
+    }
+    if (outcome !== "accepted") throw new Refused(outcome);
   }
 
   private requested(id: string): Pending {
@@ -810,13 +862,15 @@ export class Service implements RemoteSwitch {
     let theirs: readonly remote.Operation[] = [];
     // 入れた側は、相手を覚えてからつながった相手にする。その間に届いた頼みは、覚えるまで答えない。
     // 相手は頼みを 1 つずつ送り、待ちきれないと次を送るので、持つのは最後の 1 つ
-    let early: Extract<ExchangeMessage, { type: "request" }> | undefined;
+    let early: { readonly m: Extract<ExchangeMessage, { type: "request" }>; readonly at: Date } | undefined;
     const attach: Attach = () => {
       const made = new Exchange(
         {
           send: (m) => link.tell(m),
           after: this.d.after,
           catalog: this.d.catalog,
+          now: this.d.now,
+          accept: (s) => this.acceptSend(fingerprint, s),
           onChanged: () => this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint }),
           onTimelineChanged: (agent) =>
             this.d.publisher.publish({ type: "RemoteTimelineChanged", peer: fingerprint, agent }),
@@ -825,7 +879,7 @@ export class Service implements RemoteSwitch {
         theirs,
       );
       exchange = made;
-      if (early !== undefined) made.receive(early);
+      if (early !== undefined) made.receive(early.m, early.at);
       return made;
     };
     const link: Link = new Link(conn, watched, {
@@ -854,7 +908,7 @@ export class Service implements RemoteSwitch {
       },
       onMessage: (m) => {
         if (exchange !== undefined) exchange.receive(m);
-        else if (m.type === "request") early = m;
+        else if (m.type === "request") early = { m, at: this.d.now() };
       },
       // 消すのは、この接続の指紋の相手だけ
       onRevoked: () => void this.distrust(fingerprint, refused, (l) => l.close(refused())),

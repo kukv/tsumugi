@@ -11,6 +11,7 @@ export type Operation = (typeof knownOperations)[number];
 export const operations: readonly Operation[] = ["tasks", "timeline"];
 
 // denied は送信の許可が無い、unavailable はそのエージェントに送れない、uncertain は届いたか分からない
+// 知らない理由は failed(届いていない)と読まれるので、届いたかもしれない意味の理由を足すときは注意する
 const refusedReasons = ["unsupported", "busy", "failed", "not_found", "denied", "unavailable", "uncertain"] as const;
 export type RefusedReason = (typeof refusedReasons)[number];
 
