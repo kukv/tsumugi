@@ -196,6 +196,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
       waitingNumber: null,
       blocked: null,
       listenError: null,
+      canRenewKey: true,
     },
   },
   issueRemoteCode: { args: [], params: undefined, value: undefined },
@@ -204,6 +205,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   rejectRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   revokeRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   changeRemoteAddress: { args: ["id", "address"], params: { id: "id", address: "address" }, value: undefined },
+  renewRemoteKey: { args: [], params: undefined, value: undefined },
   remoteTasks: {
     args: ["peer"],
     params: { peerId: "peer" },

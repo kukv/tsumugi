@@ -8,6 +8,7 @@ import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { CopyButton } from "../conversation/CodeBlock";
 import { AddressDialog } from "./AddressDialog";
+import { RenewKeyDialog } from "./RenewKeyDialog";
 import { RevokeDialog } from "./RevokeDialog";
 import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
 
@@ -31,6 +32,7 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
             <Connect waitingNumber={status.data.waitingNumber} />
           </>
         )}
+        <Key canRenew={status.data.canRenewKey} blocked={status.data.blocked} peers={status.data.peers} />
       </>
     );
   } else if (status.isError) {
@@ -152,6 +154,38 @@ function PeerRow({
         )}
       </div>
     </li>
+  );
+}
+
+// この PC の鍵の作り直し。確かめを開いている間は、作り直せなくなって節が消えても残す(閉じるのは確かめが決める)
+function Key({ canRenew, blocked, peers }: { canRenew: boolean } & Pick<RemoteView, "blocked" | "peers">) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      {canRenew && (
+        <Section title="この PC の鍵">
+          <Button
+            variant="secondary"
+            className="self-start"
+            onClick={(e) => {
+              // 相手の行のボタンと同じく、閉じたときに戻れるよう、自分でフォーカスを当てる
+              e.currentTarget.focus();
+              setConfirming(true);
+            }}
+          >
+            鍵を再作成
+          </Button>
+        </Section>
+      )}
+      {confirming && (
+        <RenewKeyDialog
+          canRenew={canRenew}
+          broken={blocked !== null}
+          peers={peers}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </>
   );
 }
 

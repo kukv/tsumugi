@@ -539,4 +539,18 @@ describe("remoteView", () => {
     });
     expect(view.peers.map((p) => p.address)).toEqual(["192.0.2.1", null]);
   });
+
+  test.each([true, false])("鍵を作り直せるか(%s)を渡す", (canRenewKey) => {
+    const view = remoteView({
+      code: undefined,
+      addresses: [],
+      peers: [],
+      request: undefined,
+      waitingNumber: undefined,
+      blocked: undefined,
+      listenError: undefined,
+      canRenewKey,
+    });
+    expect(view.canRenewKey).toBe(canRenewKey);
+  });
 });

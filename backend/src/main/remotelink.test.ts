@@ -44,6 +44,7 @@ const empty: RemoteView = {
   waitingNumber: null,
   blocked: null,
   listenError: null,
+  canRenewKey: false,
 };
 
 const cleanups: (() => void)[] = [];
@@ -160,7 +161,11 @@ function flows(open: () => Promise<Net>) {
     expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
     expect(await a.status()).toEqual(empty);
     const left = await b.until((v) => v.peers[0]?.connected === false);
-    expect(left).toEqual({ ...empty, peers: [{ ...fromB.peers[0], connected: false, canListTasks: false }] });
+    expect(left).toEqual({
+      ...empty,
+      peers: [{ ...fromB.peers[0], connected: false, canListTasks: false }],
+      canRenewKey: true,
+    });
     unchanged(a, beforeA, false);
     unchanged(b, beforeB, true);
     expectNotLogged([...secrets, a.keyDir, b.keyDir, ...(name === "" ? [] : [name])]);
@@ -216,6 +221,61 @@ function flows(open: () => Promise<Net>) {
     },
     30_000,
   );
+
+  test.each(["出した側", "入れた側"] as const)(
+    "%sで鍵を作り直すと両方の一覧から消え、新しいコードと許可でつながり直せる",
+    async (which) => {
+      const n = await open();
+      const identities = [spyOn(n.a, "createIdentity"), spyOn(n.b, "createIdentity")];
+      const a = await boot(supportDir(true), n.a);
+      const b = await boot(supportDir(true), n.b);
+      await join(a, b, n.address, (await issue(a)).code);
+      const [from, to] = which === "出した側" ? [a, b] : [b, a];
+      // id は相手の証明書の指紋
+      const old = (await to.status()).peers[0]?.id ?? "";
+      expect((await from.status()).canRenewKey).toBe(true);
+
+      expect(await from.c.handlers.renewRemoteKey(undefined)).toEqual({ ok: true, value: undefined });
+
+      await to.until((v) => v.peers.length === 0);
+      expect(await from.status()).toEqual(empty);
+      expect(readdirSync(from.keyDir)).toEqual(["lock.db"]);
+
+      await join(a, b, n.address, (await issue(a)).code);
+      expect((await to.status()).peers[0]?.id).not.toBe(old);
+      for (const pc of [a, b]) expect((await pc.status()).peers).toMatchObject([{ connected: true }]);
+      const keys = identities.flatMap((s) => s.mock.results).flatMap((r) => (r.type === "return" ? [r.value] : []));
+      expect(keys).toHaveLength(3);
+      const name = pcName();
+      expectNotLogged([
+        ...keys.flatMap((k) => [k.key, k.cert, n.a.fingerprint(k)]),
+        n.address,
+        a.keyDir,
+        b.keyDir,
+        ...(name === "" ? [] : [name]),
+      ]);
+    },
+    30_000,
+  );
+
+  test("覚えた記録が壊れていても、鍵を作り直すと使えるようになる", async () => {
+    const n = await open();
+    const keyDir = path.join(supportDir(), "keys");
+    mkdirSync(keyDir);
+    writeFileSync(path.join(keyDir, "peers.json"), "x");
+    const a = await boot(supportDir(true), n.a, false, keyDir);
+    const broken = await a.until((v) => v.blocked !== null);
+    expect(broken.canRenewKey).toBe(true);
+
+    expect(await a.c.handlers.renewRemoteKey(undefined)).toEqual({ ok: true, value: undefined });
+
+    expect(await a.status()).toEqual(empty);
+    expect(readdirSync(keyDir)).toEqual(["lock.db"]);
+    const b = await boot(supportDir(true), n.b);
+    await join(a, b, n.address, (await issue(a)).code);
+    expect((await a.status()).peers).toMatchObject([{ connected: true }]);
+    expectNotLogged([keyDir, b.keyDir, n.address]);
+  }, 20_000);
 
   test("つながらないときも、コードと合言葉とアドレスをログに出さない", async () => {
     const n = await open();
