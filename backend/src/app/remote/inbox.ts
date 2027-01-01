@@ -27,7 +27,7 @@ type Remembered =
 
 type Peer = {
   readonly ids: Map<string, Remembered>; // 覚えた順
-  busy: boolean;
+  processing: string | undefined; // 処理中の送信の ID
   starts: number[]; // 処理を始めた時刻
 };
 
@@ -52,10 +52,12 @@ export class Inbox {
   ): Promise<"accepted" | "busy" | "uncertain"> {
     const known = this.peers.get(fingerprint)?.ids.get(sendId);
     if (known !== undefined && known.kind !== "unconfirmed") return known.kind;
+    // 処理中の ID は届くかもしれないので、許可を見る前に busy を返す(denied は届いていないという意味になる)
+    if (this.peers.get(fingerprint)?.processing === sendId) return "busy";
     if (known === undefined) this.allow(fingerprint);
     const peer = this.peerOf(fingerprint);
-    if (peer.busy) return "busy";
-    peer.busy = true;
+    if (peer.processing !== undefined) return "busy";
+    peer.processing = sendId;
     try {
       if (known !== undefined) {
         const found = await hasMessage(known.messageID).catch(() => undefined);
@@ -81,14 +83,14 @@ export class Inbox {
       remember(peer, sendId, { kind });
       return kind;
     } finally {
-      peer.busy = false;
+      peer.processing = undefined;
     }
   }
 
   private peerOf(fingerprint: remote.Fingerprint): Peer {
     let peer = this.peers.get(fingerprint);
     if (peer === undefined) {
-      peer = { ids: new Map(), busy: false, starts: [] };
+      peer = { ids: new Map(), processing: undefined, starts: [] };
       this.peers.set(fingerprint, peer);
     }
     return peer;

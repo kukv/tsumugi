@@ -7,8 +7,16 @@ import type * as timeline from "../../domain/timeline/timeline";
 import { Recorder } from "../apptest/recorder";
 import { settle } from "../apptest/settle";
 import { Service as Orchestration } from "../orchestration/service";
-import { newEnv, turnEnd, waitStatus } from "../session/helpers.test";
-import { FakeCatalog, FakeClock, FakeNetwork, FakeTransport, MemoryLock, MemoryRepository } from "./remotetest/fake";
+import { type Env, newEnv, turnEnd, waitStatus } from "../session/helpers.test";
+import {
+  FakeCatalog,
+  FakeClock,
+  FakeNetwork,
+  FakeTransport,
+  Gate,
+  MemoryLock,
+  MemoryRepository,
+} from "./remotetest/fake";
 import { Service } from "./service";
 
 const text = "届いた文の目印";
@@ -40,7 +48,9 @@ afterEach(() => {
   expect(out).not.toContain(peerName);
 });
 
-function pc(host: string, name: string, catalog: ConstructorParameters<typeof Service>[0]["catalog"], ops = withSend) {
+type Catalog = ConstructorParameters<typeof Service>[0]["catalog"];
+
+function pc(host: string, name: string, catalog: Catalog, ops = withSend, repository = new MemoryRepository()) {
   const events = new Recorder();
   const service = new Service({
     catalog,
@@ -54,16 +64,15 @@ function pc(host: string, name: string, catalog: ConstructorParameters<typeof Se
     focused: () => false,
     notify: () => {},
     unavailable: undefined,
-    repository: new MemoryRepository(),
+    repository,
     lock: new MemoryLock(),
   });
   service.start();
   return { service, address: remote.newAddress(host) };
 }
 
-// この PC(a)と、送ってくる相手(b)をつなぐ。allow が偽なら、送信は許していない
-async function setup(o: { allow?: boolean; operations?: readonly remote.Operation[] } = {}) {
-  const env = newEnv("");
+// env のエージェントに渡す、この PC の Catalog
+function catalogOf(env: Env): Catalog {
   const orchestration = new Orchestration({
     tasks: env.store,
     spawner: undefined as never,
@@ -72,19 +81,20 @@ async function setup(o: { allow?: boolean; operations?: readonly remote.Operatio
     reviews: { required: async () => false },
     now: clock.now,
   });
-  const a = pc(
-    "a",
-    "この PC",
-    {
-      workspaces: async () => [],
-      tasks: async () => [await env.store.findByAgent(env.id)],
-      status: (id) => env.m.status(id),
-      timeline: (id) => env.m.timeline(id),
-      send: (id, m) => orchestration.sendFromPeer(id, m),
-      hasMessage: (id, messageID) => env.m.hasMessage(id, messageID),
-    },
-    o.operations ?? withSend,
-  );
+  return {
+    workspaces: async () => [],
+    tasks: async () => [await env.store.findByAgent(env.id)],
+    status: (id) => env.m.status(id),
+    timeline: (id) => env.m.timeline(id),
+    send: (id, m) => orchestration.sendFromPeer(id, m),
+    hasMessage: (id, messageID) => env.m.hasMessage(id, messageID),
+  };
+}
+
+// この PC(a)と、送ってくる相手(b)をつなぐ。allow が偽なら、送信は許していない
+async function setup(o: { allow?: boolean; operations?: readonly remote.Operation[] } = {}) {
+  const env = newEnv("");
+  const a = pc("a", "この PC", catalogOf(env), o.operations ?? withSend);
   const b = pc("b", peerName, new FakeCatalog());
   await a.service.issueCode();
   const code = remote.parseCode(a.service.status().code ?? "");
@@ -259,6 +269,51 @@ describe("起動を待つ間に受け付けなくなる", () => {
     await clock.advance(500);
     expect(second.answer()).toBe("busy");
     expect(await e.messages()).toEqual([]);
+  });
+});
+
+describe("つながる前に届いた送信", () => {
+  test("入れた側が相手を覚える間に届き、20 秒を過ぎて覚え終わったら busy で、記録しない", async () => {
+    const env = newEnv("");
+    const b = pc("b", peerName, new FakeCatalog());
+    await b.service.issueCode();
+    const code = remote.parseCode(b.service.status().code ?? "");
+    // 前に覚えて、送信を許してある相手のコードを入れ直す
+    const repository = new MemoryRepository();
+    repository.identity = new FakeTransport(net, "a").createIdentity();
+    repository.peers.set(code.fingerprint, {
+      fingerprint: code.fingerprint,
+      name: peerName,
+      issued: true,
+      address: undefined,
+      acceptsSend: true,
+    });
+    const a = pc("a", "この PC", catalogOf(env), withSend, repository);
+    await settle();
+    const save = new Gate();
+    repository.saveGate = save;
+    const joining = a.service.connect(b.address, code);
+    joining.catch(() => {});
+    await settle();
+    await b.service.approve(b.service.status().request?.id ?? "");
+    await settle();
+
+    const link = net.links.at(-1);
+    if (link === undefined) throw new Error("接続が無い");
+    const request = { type: "request", id: 101, operation: "send", agent: env.id.toString(), text, sendId: "s1" };
+    link.accepted.send(JSON.stringify(request));
+    await clock.advance(20_001);
+    save.open();
+    await joining;
+    await clock.advance(500);
+
+    expect(link.dialed.sent.map((line) => JSON.parse(line) as unknown)).toContainEqual({
+      type: "refused",
+      id: 101,
+      reason: "busy",
+    });
+    expect(await env.tl.list(env.id)).toEqual([]);
+    expect(env.cli.starts()).toEqual([]);
   });
 });
 

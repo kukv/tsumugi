@@ -165,12 +165,16 @@ describe("記録する直前の確かめ", () => {
   test("ほかの記録の保存を待つ間に外れたら、記録も送信もしない", async () => {
     const e = newEnv("");
     await send(e, "最初");
-    const release = e.tl.holdAppend((ev) => ev.kind === "turn_end");
-    e.cli.last().emit(turnEnd());
-    await e.watch.until("turn_end の保存", () => e.tl.appendsWaiting() === 1);
+    // 起動の側が mu を取り終えたあと(溜め置きの読み取り)で止めてから、mu をふさぐ
+    const releaseList = e.box.holdList();
     const { m, gate, refusal } = incoming();
     const done = receive(e, m);
     done.catch(() => {});
+    await e.watch.until("溜め置きの読み取り", () => e.box.listsWaiting() === 1);
+    const release = e.tl.holdAppend((ev) => ev.kind === "turn_end");
+    e.cli.last().emit(turnEnd());
+    await e.watch.until("turn_end の保存", () => e.tl.appendsWaiting() === 1);
+    releaseList();
     await settle();
     gate.ok = false;
     release();

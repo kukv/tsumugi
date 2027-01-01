@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as remote from "../../domain/remote/remote";
+import { settle } from "../apptest/settle";
 import type { Received } from "../session/session";
 import { Inbox, Refused } from "./inbox";
 
@@ -148,6 +149,30 @@ describe("許可と上限", () => {
     held.resolve({ kind: "accepted" });
     expect(await first).toBe("accepted");
     expect(await e.accept("s2")).toBe("accepted");
+  });
+
+  test("処理中に許可が外れても、同じ ID は busy(届いていないと答えない)。別の ID は denied", async () => {
+    const e = setup();
+    const held = Promise.withResolvers<Received>();
+    const first = e.accept("s1", one, () => held.promise);
+    e.state.allowed = false;
+    expect(await e.accept("s1")).toBe("busy");
+    await refusedAs(e.accept("s2"), "denied");
+    held.resolve({ kind: "accepted" });
+    expect(await first).toBe("accepted");
+  });
+
+  test("未確認の ID を処理中も、同じ ID は busy", async () => {
+    const e = setup();
+    e.state.result = { kind: "unconfirmed", messageID: "m1" };
+    await e.accept("s1");
+    const held = Promise.withResolvers<Received>();
+    const again = e.accept("s1", one, () => held.promise);
+    await settle();
+    e.state.allowed = false;
+    expect(await e.accept("s1")).toBe("busy");
+    held.resolve({ kind: "accepted" });
+    expect(await again).toBe("accepted");
   });
 
   test("1 分に 11 通目は busy で、1 分たてば通る。覚えた ID は数えない", async () => {

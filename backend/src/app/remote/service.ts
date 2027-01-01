@@ -483,6 +483,7 @@ export class Service implements RemoteSwitch {
       throw this.cutSince(fingerprint, before) ?? new ConflictError(sendNotSaved);
     }
     // 後ろに並んだ保存の merge より先に消すので、keeper.save を await したあと、ほかを挟まない
+    // (Keeper.save が並びの Promise をそのまま返すことにも頼る)
     if (this.sendOffs.get(fingerprint) === mark) this.sendOffs.delete(fingerprint);
     this.check(generation);
     // 保存を待つ間に断るか取り消した相手の記録は、この保存の後ろで消える
