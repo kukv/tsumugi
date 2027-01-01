@@ -101,8 +101,16 @@ export async function profileArgs(o: ProfileOptions, config: Table): Promise<str
       unix_sockets: allow(o.env.sockets, table(network["unix_sockets"])),
     },
   };
-  // 通信の許可先は network_proxy が無いと効かない
-  return ["-c", `permissions.${profileName}=${toml(profile)}`, "--enable", "network_proxy"];
+  return [
+    "-c",
+    `permissions.${profileName}=${toml(profile)}`,
+    // プロファイルを定義するだけでは、利用者が選んでいないと codex が起動しない。利用者の古い書き方(sandbox_mode)にも勝つ
+    "-c",
+    `default_permissions=${toml(profileName)}`,
+    // 通信の許可先は network_proxy が無いと効かない
+    "--enable",
+    "network_proxy",
+  ];
 }
 
 const table = (v: unknown): Table => (isTable(v) ? v : {});

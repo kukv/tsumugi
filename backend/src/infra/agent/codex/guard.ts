@@ -10,7 +10,8 @@ import { ConflictError, errorText, quote } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import type { GuardScope } from "../../../domain/guard/guard";
 import { writable } from "../../../domain/sandbox/sandbox";
-import { mergeEnv, run, withTimeout } from "../../proc/proc";
+import { trimSpace } from "../../../domain/strings";
+import { lookPath, mergeEnv, run, withTimeout } from "../../proc/proc";
 import { envOf } from "../claude/options";
 import { gitBash } from "../gitbash";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
@@ -18,7 +19,7 @@ import { agentSockets } from "../sandbox";
 import { patchPaths } from "./patch";
 import { agentGitDirs, profileArgs, profileName, readConfig } from "./profile";
 import { rulesDenial, rulesDirs } from "./rules";
-import { wrapCommand } from "./shell";
+import { psQuote, wrapCommand } from "./shell";
 import { toml } from "./toml";
 
 // codex の hooks/list が返すフックのうち、信頼の指定に使う項目。
@@ -166,8 +167,9 @@ function ascii(v: unknown): string {
   return JSON.stringify(v).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-// hookCommand は codex のフックに書くコマンド。POSIX は $SHELL -lc、Windows は cmd /C に渡る。
-// 先に dir へ移るのは、bun が作業フォルダの bunfig.toml(preload で任意のコードを動かせる)を読むため。
+// hookCommand は codex のフックに書くコマンド。codex は既定のシェルに渡す(macOS は zsh などの -c、Windows は PowerShell の -Command)。
+// 違うシェル(Windows の cmd など)に渡っても、構文の誤りで 0 でない終わり方をし、道具は拒否される。
+// 先に dir へ移るのは、bun が作業フォルダの bunfig.toml(preload で任意のコードを動かせる)を読むため。移れなければそこで止める。
 export function hookCommand(
   dir: string,
   bun: string,
@@ -175,16 +177,12 @@ export function hookCommand(
   address: string,
   windows: boolean = isWindows,
 ): string {
-  const parts = [dir, bun, file, address];
-  if (!windows) {
-    const [d, ...cmd] = parts.map((s) => `'${s.replaceAll("'", "'\\''")}'`);
-    return `cd ${d} && exec ${cmd.join(" ")}`;
-  }
-  // cmd は引用符の中でも %NAME% を開く
-  const bad = parts.find((s) => /[%"]/.test(s));
-  if (bad !== undefined) throw cannotStart(`パスに使えない文字があります(${quote(bad)})`);
-  const [d, ...cmd] = parts.map((s) => `"${s}"`);
-  return `cd /d ${d} && ${cmd.join(" ")}`;
+  const quoted = windows ? psQuote : (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+  const cmd = [bun, file, address].map(quoted).join(" ");
+  if (!windows) return `cd ${quoted(dir)} && exec ${cmd}`;
+  // PowerShell が間に入って出力を読み直しても、断る理由の日本語が崩れないようにする
+  const utf8 = "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false";
+  return `${utf8}; Set-Location -LiteralPath ${quoted(dir)} -ErrorAction Stop; & ${cmd}`;
 }
 
 // trustHook は LaunchGuard.trustArgs の中身。
@@ -286,9 +284,15 @@ export function newOpenGuard(o: {
   };
 }
 
-// codex が Windows でフックを起こすのと同じ形(cmd /C "<コマンド>")で 1 度動かし、答えがそのまま届くことを確かめる。
-// codex は、0 で終わったフックの読めない出力を捨てて元のコマンドを通すので、余計な出力(cmd の AutoRun など)が
-// 混ざるだけで、書き換えが外れて PowerShell で動いてしまう。
+// hookArgs は、codex が Windows でフックを起こすときに PowerShell へ渡す引数。後ろの行は codex が足すもの。
+export function hookArgs(command: string): string[] {
+  const exit = "if ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
+  return ["-NoProfile", "-Command", `${command}\n${exit}`];
+}
+
+// codex が Windows でフックを起こすのと同じ形で 1 度動かし、答えがそのまま届くことを確かめる。
+// codex は、0 で終わったフックの読めない出力を捨てて元のコマンドを通すので、余計な出力が混ざるだけで、
+// 書き換えが外れて PowerShell で動いてしまう。
 async function selfTest(
   command: string,
   input: string,
@@ -298,21 +302,28 @@ async function selfTest(
 ): Promise<void> {
   let got: string;
   try {
-    const comspec = Object.entries(env).find(([k]) => k.toUpperCase() === "COMSPEC")?.[1] ?? "cmd.exe";
-    const r = await run(comspec, ["/C", `"${command}"`], {
+    const r = await run(powerShell(env), hookArgs(command), {
       env,
       stdin: input,
       signal: withTimeout(signal, hookTimeoutSeconds * 1000),
-      windowsVerbatimArguments: true,
     });
-    got = r.code === 0 ? r.stdout : `exit ${r.code}: ${r.stderr}`;
+    got = r.code === 0 ? trimSpace(r.stdout) : `exit ${r.code}: ${r.stderr}`;
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     got = errorText(e);
   }
   if (got === want) return;
   console.warn("Codex のフックの確かめに失敗しました", { got: got.slice(0, 2000) });
-  throw cannotStart("フックが正しく動きません。コマンドプロンプトの AutoRun の設定があれば外してください");
+  throw cannotStart("フックが正しく動きません。PowerShell が動くかを確かめてください");
+}
+
+// codex と同じ順で選ぶ(pwsh があれば pwsh)。
+function powerShell(env: Readonly<Record<string, string>>): string {
+  try {
+    return lookPath("pwsh", env);
+  } catch {
+    return "powershell";
+  }
 }
 
 // スクリプトからの問い合わせを受ける口。接続 1 つで 1 回だけ答える。

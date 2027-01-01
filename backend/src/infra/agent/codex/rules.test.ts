@@ -67,11 +67,12 @@ test("TestRulesDirs", () => {
 });
 
 describe("TestRulesDenial", () => {
-  let warn: ReturnType<typeof spyOn>;
+  let restore = () => {};
   beforeEach(() => {
-    warn = spyOn(console, "warn").mockImplementation(() => {});
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    restore = () => warn.mockRestore();
   });
-  afterEach(() => warn.mockRestore());
+  afterEach(() => restore());
 
   const unread =
     "tsumugi: Codex の rules と照らせないため、コマンドを止めました。利用者に rules のファイルを確かめてもらってください。";

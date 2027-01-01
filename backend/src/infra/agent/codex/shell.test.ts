@@ -20,7 +20,7 @@ describe("TestWrapCommand", () => {
   });
 
   test("パスの単引用符を逃がす", () => {
-    expect(wrapCommand(String.raw`C:\it's\bash.exe`, "ls")).toStartWith(String.raw`& 'C:\it''s\bash.exe' -c `);
+    expect(wrapCommand(String.raw`C:\it's\a’b\bash.exe`, "ls")).toStartWith(String.raw`& 'C:\it''s\a’’b\bash.exe' -c `);
   });
 
   test("長すぎるコマンドは包まない", () => {
@@ -79,7 +79,7 @@ describe.skipIf(!onWindows)("TestWrappedCommandRuns", () => {
       const marker = path.join(dir, "ran");
       const wrapped = wrapCommand(gitBash(), "echo x > ran") ?? "";
       for (const r of [
-        await run("cmd", ["/C", `"${wrapped}"`], { cwd: dir, windowsVerbatimArguments: true }),
+        await run("cmd", ["/C", wrapped], { cwd: dir }),
         await run(gitBash(), ["-c", wrapped], { cwd: dir }),
       ]) {
         expect(r.code).not.toBe(0);

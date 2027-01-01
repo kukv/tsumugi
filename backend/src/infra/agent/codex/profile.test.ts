@@ -46,7 +46,7 @@ describe.skipIf(onWindows)("TestProfile", () => {
   const build = async (config: Record<string, unknown>, o = options()): Promise<Profile> => {
     const args = await profileArgs(o, config);
     expect(args[0]).toBe("-c");
-    expect(args.slice(2)).toEqual(["--enable", "network_proxy"]);
+    expect(args.slice(2)).toEqual(["-c", 'default_permissions="tsumugi"', "--enable", "network_proxy"]);
     return (Bun.TOML.parse(args[1] ?? "") as { permissions: { tsumugi: Profile } }).permissions.tsumugi;
   };
 

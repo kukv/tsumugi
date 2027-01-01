@@ -58,7 +58,7 @@ export async function rulesDenial(
 
 type Checked = {
   readonly decision?: unknown;
-  readonly matchedRules: readonly {
+  readonly matchedRules?: readonly {
     readonly prefixRuleMatch?: { readonly decision?: unknown; readonly justification?: unknown };
   }[];
 };
@@ -68,7 +68,7 @@ type Checked = {
 function denial(v: unknown): string | undefined {
   const r = v as Checked;
   // 当たらなければ decision が無い。形が変わったのを、当たらなかったものと取り違えない
-  if (!Array.isArray(r.matchedRules)) throw new Error("codex execpolicy check の答えが読めません");
+  if (r.matchedRules === undefined) throw new Error("codex execpolicy check の答えが読めません");
   if (r.decision === undefined || r.decision === "allow") return undefined;
   const hit = r.matchedRules.find((m) => m.prefixRuleMatch?.decision === r.decision)?.prefixRuleMatch?.justification;
   const why = typeof hit === "string" && hit !== "" ? `理由: ${hit}` : "";
