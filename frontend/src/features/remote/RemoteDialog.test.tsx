@@ -953,3 +953,54 @@ test("送っている間は、開き直しても二重に送らず、送った�
   expect(forgotten()).toEqual([[connectedPeer.name, "接続中"]]);
   expect(renewRemoteKey).toHaveBeenCalledTimes(1);
 });
+
+const renewFailure = "鍵を再作成できませんでした。もう一度試してください";
+
+test("失敗のあと別の tsumugi が使っていたら、理由だけを出して閉じない", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const renewRemoteKey = () => new Promise<void>((_, reject) => (fail = reject));
+  const { user, set } = openKeyed(keyed(connectedPeer), { renewRemoteKey });
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  set({ ...sampleRemote, blocked: "別の tsumugi が使っています", canRenewKey: false });
+  await act(async () => fail(new ApiError("conflict", renewFailure)));
+  await waitFor(() => expect(paragraphs()).toEqual([renewFailure]));
+  expect(screen.queryByRole("region", { name: "この PC の鍵", hidden: true })).toBeNull();
+  expect(forgotten()).toEqual([]);
+});
+
+// 確かめを開いて送る。失敗は fail で起こす
+async function sendRenew() {
+  let fail: (e: unknown) => void = () => {};
+  const renewRemoteKey = () => new Promise<void>((_, reject) => (fail = reject));
+  const user = userEvent.setup();
+  renderWithApi(
+    <>
+      <RemoteDialog onOpenChange={() => {}} />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi({ remoteStatus: async () => keyed(connectedPeer), renewRemoteKey }) },
+  );
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  return { user, fail: () => act(async () => fail(new ApiError("conflict", renewFailure))) };
+}
+
+test("確かめを開いたままの失敗は中に出すだけで、通知しない", async () => {
+  const { fail } = await sendRenew();
+  await fail();
+  expect((await within(renewDialog()).findByRole("alert")).textContent).toBe(renewFailure);
+  expect(notice()).toBe("");
+});
+
+test.each<[string, boolean]>([
+  ["閉じたあと", false],
+  ["閉じて開き直したあと", true],
+])("%sの失敗は通知で知らせる", async (_, reopen) => {
+  const { user, fail } = await sendRenew();
+  await user.click(inRenew("キャンセル"));
+  await waitFor(() => expect(renewShown()).toBeNull());
+  if (reopen) await askRenew(user);
+  await fail();
+  await waitFor(() => expect(notice()).toBe(renewFailure));
+});
