@@ -318,7 +318,7 @@ jobs:
             integrity: sha512-b9yS5gEnQTGbNsu3FIhbqlgQ9g7Yplc9VCZWuOHR2Y4Wc996iZ/u8+3BE8W2IkPGn0+iqnaX/7gQ+NZbL3OHGA==
     name: claude-guard (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       # CRLF で checkout させない
       - name: Keep LF on checkout
@@ -358,7 +358,6 @@ jobs:
           ls -l package
           node -p 'require("node:path").resolve("package")' >> "$GITHUB_PATH"
 
-      - name: Guard smoke (mutants)
-        shell: bash
+      - name: Guard smoke
         working-directory: backend
-        run: bun scripts/claude-guard-mutate.ts
+        run: bun scripts/claude-guard-smoke.ts
