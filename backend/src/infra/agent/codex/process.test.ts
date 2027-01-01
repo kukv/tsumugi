@@ -61,13 +61,13 @@ describe("送信", () => {
     expect(evs.slice(0, -1)).toEqual([
       {
         kind: "tool_use",
-        at: expect.any(Date),
+        at: expect.any(Date) as Date,
         toolUseID: "c1",
         toolName: "apply_patch",
         input: { file_path: "../a.txt", patch: command },
         replyTo: ["r1"],
       },
-      { kind: "tool_result", at: expect.any(Date), toolUseID: "c1", output: "担当の外です", isError: true },
+      { kind: "tool_result", at: expect.any(Date) as Date, toolUseID: "c1", output: "担当の外です", isError: true },
     ]);
     await p.stop(1000);
   });
