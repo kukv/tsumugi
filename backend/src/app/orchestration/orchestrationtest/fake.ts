@@ -4,8 +4,10 @@
 import * as agent from "../../../domain/agent/agent";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as branch from "../../../domain/branch/branch";
+import type * as model from "../../../domain/model/model";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
+import type * as usage from "../../../domain/usage/usage";
 import type { RewriteInput, Rewritten } from "../../session/rewrite";
 import type {
   Added,
@@ -31,7 +33,8 @@ export type Call = {
     | "Enqueue"
     | "Send"
     | "Rewrite"
-    | "RefreshSandbox";
+    | "RefreshSandbox"
+    | "Notify";
   readonly task?: task.ID;
   readonly ref?: string;
   readonly branch?: branch.Name;
@@ -42,6 +45,7 @@ export type Call = {
   readonly messageID?: string;
   readonly attachments?: readonly attachment.Attachment[];
   readonly title?: agent.Title;
+  readonly choice?: model.Choice;
   readonly review?: boolean;
   // 渡された signal(渡されなければ積まない)。
   readonly signal?: AbortSignal;
@@ -103,9 +107,10 @@ export class Spawner implements OrchestrationSpawner {
     ref: string,
     proposed: branch.Name,
     title: agent.Title,
+    choice: model.Choice,
     review: boolean,
   ): Promise<agent.Agent> {
-    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, title, review });
+    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, title, choice, review });
     if (this.err !== undefined) throw this.err;
     if (this.agent === undefined) throw new Error("Spawner.agent を入れていません");
     return this.agent;
@@ -149,6 +154,7 @@ export class Spawner implements OrchestrationSpawner {
 }
 
 // Sessions は orchestration の Sessions のフェイク。deliverErr / enqueueErr / sendErr / rewriteErr を投げ、statuses の状態を返す(なければ stopped)。
+// planUsage は plans を返し、notify は notifyErr があれば投げる。
 // deliverErrs に宛先(agent.ID の toString())があれば、deliver はその宛先には deliverErr の代わりにそれを使う
 // (undefined も入れられ、そのときは投げない)。
 export class Sessions implements OrchestrationSessions {
@@ -158,6 +164,8 @@ export class Sessions implements OrchestrationSessions {
   enqueueErr: unknown;
   sendErr: unknown;
   rewriteErr: unknown;
+  notifyErr: unknown;
+  plans: () => Promise<usage.Plans> = async () => new Map();
   withdrawn = false;
   kept: readonly attachment.Attachment[] = []; // rewrite が引き継いだ添付
   statuses = new Map<string, agent.Status>();
@@ -191,6 +199,15 @@ export class Sessions implements OrchestrationSessions {
 
   status(id: agent.ID): agent.Status {
     return this.statuses.get(id.toString()) ?? "stopped";
+  }
+
+  async notify(id: agent.ID, text: string): Promise<void> {
+    this.log.add({ method: "Notify", agent: id, text });
+    if (this.notifyErr !== undefined) throw this.notifyErr;
+  }
+
+  planUsage(): Promise<usage.Plans> {
+    return this.plans();
   }
 
   async refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void> {

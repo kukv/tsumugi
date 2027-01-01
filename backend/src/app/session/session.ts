@@ -165,6 +165,15 @@ export class Session {
     });
   }
 
+  // notify は、自動で選んだ AI の知らせを会話に残す。エージェントには送らない。閉じている途中なら何もしない。
+  // op は取らない(リードの道具の呼び出しから呼ぶので、op を持って止めるのを待つ stop と止め合う)。
+  notify(text: string): Promise<void> {
+    return this.journal.mu.run(async () => {
+      if (this.retired) return;
+      await this.journal.recordLocked(timeline.autoNotice(this.deps.now(), this.deps.newMessageID(), text));
+    });
+  }
+
   // appliedModel は、choice で動くときに実際に使うモデルとエフォートを返す。動いていれば取り直してから、
   // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないときは undefined。
   async appliedModel(choice: model.Choice, signal?: AbortSignal): Promise<model.Applied | undefined> {

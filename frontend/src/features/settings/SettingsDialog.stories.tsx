@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
 import { sampleBothAISettings, sampleSettings } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
+import { autoChoice } from "../model/labels";
 import { SettingsDialog } from "./SettingsDialog";
 
 const meta: Meta<typeof SettingsDialog> = {
@@ -40,6 +41,15 @@ export const 保存できない: Story = {
 
 // 自動で選ぶための、AI ごとのモデル、優先、閾値も出る
 export const AIが両方オン: Story = { decorators: [withApi({ settings: async () => sampleBothAISettings })] };
+
+// 新しいタスクのエージェントの初期値が「自動」
+export const エージェントが自動: Story = {
+  decorators: [
+    withApi({
+      settings: async () => ({ ...sampleBothAISettings, ai: { ...sampleBothAISettings.ai, agent: autoChoice } }),
+    }),
+  ],
+};
 
 // Codex を使えない OS
 export const Codexを使えない: Story = {

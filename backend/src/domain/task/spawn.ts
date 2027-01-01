@@ -54,13 +54,13 @@ export function requireSpawnable(t: Task, proposed: branch.Name | undefined): br
   return name;
 }
 
-// エージェントを足したコピーを返す。エージェントの選択は、タスクのこれから作るエージェント用のものにする。上限を超えるか、名前がほかのメンバーとぶつかれば ConflictError。
+// エージェントを足したコピーを返す。上限を超えるか、名前がほかのメンバーとぶつかれば ConflictError。
 export function addAgent(t: Task, a: agent.Agent): Task {
   requireRoom(t);
   if (memberNamed(t, a.name)) {
     throw new ConflictError(`エージェントの名前 ${a.name.toString()} はもう使われています`);
   }
-  return t.with({ agents: [...t.agents, a.withChoice(t.spawnChoice)] });
+  return t.with({ agents: [...t.agents, a] });
 }
 
 // 閉じていないエージェントが maxAgents 体いれば ConflictError。

@@ -10,6 +10,7 @@ export type AISettingsView = rpc.AISettingsView;
 export type ModelView = rpc.ModelView;
 export type AI = rpc.AI;
 export type ChoiceView = rpc.ChoiceView;
+export type SpawnChoiceView = rpc.SpawnChoiceView;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
@@ -109,7 +110,7 @@ export interface Api {
   // 始まった会話の AI は変えられない
   setModel(agentId: string, choice: ChoiceView): Promise<void>;
   // これから作るエージェント用の AI とモデルとエフォートを変える。今いるエージェントには効かない
-  setSpawnModel(taskId: string, choice: ChoiceView): Promise<void>;
+  setSpawnModel(taskId: string, choice: SpawnChoiceView): Promise<void>;
   // 送る前の添付のコピーを置く。data は base64
   addAttachment(agentId: string, name: string, data: string): Promise<AttachmentView>;
   // 送る前に外した添付のコピーを消す

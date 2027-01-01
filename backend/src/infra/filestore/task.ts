@@ -81,12 +81,15 @@ export const taskRow = z.preprocess(
     archived: schema.onlyTrue,
     ai: schema.optionalText, // 無ければ claude
     retired: schema.optionalList(schema.text), // 消したエージェントの名前
+    spawnAuto: schema.onlyTrue, // これから作るエージェントの AI を自動で選ぶ。そのとき model と effort と ai は既定にし、前の版でも読めるようにする
   }),
 );
 type TaskRow = z.infer<typeof taskRow>;
 
 function newTaskRow(t: task.Task): TaskRow {
   const o = t.leadIfAny();
+  const auto = t.spawnChoice === "auto";
+  const spawn = t.spawnChoice === "auto" ? model.defaultChoice : t.spawnChoice;
   return {
     id: t.id.toString(),
     workspace: t.workspace.toString(),
@@ -95,18 +98,19 @@ function newTaskRow(t: task.Task): TaskRow {
     title: t.title?.toString(),
     dir: t.dir.toString(),
     mode: t.mode,
-    agents: t.agents.map((a) => newAgentRow(a, t.spawnChoice)),
-    lead: o !== undefined ? newLeadRow(o, t.spawnChoice) : undefined,
+    agents: t.agents.map((a) => newAgentRow(a, spawn)),
+    lead: o !== undefined ? newLeadRow(o, spawn) : undefined,
     checkouts: schema.unlessEmpty(t.checkouts.map(newCheckoutRow)),
-    model: t.spawnChoice.model?.toString(),
-    effort: t.spawnChoice.effort || undefined,
+    model: spawn.model?.toString(),
+    effort: spawn.effort || undefined,
     archived: t.archived || undefined,
-    ai: t.spawnChoice.ai === "claude" ? undefined : t.spawnChoice.ai,
+    ai: spawn.ai === "claude" ? undefined : spawn.ai,
     retired: schema.unlessEmpty(t.retired.map((n) => n.toString())),
+    spawnAuto: auto || undefined,
   };
 }
 
-// newChoiceRow はメンバーの選択を書く形にする。タスクの選択 spawn と同じなら書かない。
+// newChoiceRow はメンバーの選択を書く形にする。タスクの選択 spawn(自動なら既定)と同じなら書かない。
 function newChoiceRow(c: model.Choice, spawn: model.Choice): ChoiceRow | undefined {
   if (c.equals(spawn)) return undefined;
   return { ai: c.ai, model: c.model?.toString(), effort: c.effort || undefined };
@@ -170,9 +174,9 @@ function taskToDomain(r: TaskRow): task.Task {
   const title = task.parseTitle(r.title ?? "");
   const dir = fspath.newAbs(r.dir);
   const mode = task.parseMode(r.mode);
-  const spawnChoice = choiceToDomain({ ai: r.ai ?? "claude", model: r.model, effort: r.effort });
-  const agents = r.agents.map((a) => agentToDomain(a, spawnChoice));
-  const lead = r.lead === undefined ? undefined : leadToDomain(r.lead, spawnChoice);
+  const spawn = choiceToDomain({ ai: r.ai ?? "claude", model: r.model, effort: r.effort });
+  const agents = r.agents.map((a) => agentToDomain(a, spawn));
+  const lead = r.lead === undefined ? undefined : leadToDomain(r.lead, spawn);
   const checkouts = (r.checkouts ?? []).map(checkoutToDomain);
   return new task.Task({
     id,
@@ -185,7 +189,7 @@ function taskToDomain(r: TaskRow): task.Task {
     agents,
     lead,
     checkouts,
-    spawnChoice,
+    spawnChoice: r.spawnAuto ? "auto" : spawn,
     archived: r.archived ?? false,
     retired: (r.retired ?? []).map(agent.newName),
   });

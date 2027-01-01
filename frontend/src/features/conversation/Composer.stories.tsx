@@ -5,6 +5,7 @@ import type { AgentView, TaskView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
 import { sampleAgent, sampleBothAISettings, sampleLead, sampleTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
+import { autoChoice } from "../model/labels";
 import { Composer } from "./Composer";
 import { createDrafts } from "./drafts";
 
@@ -121,6 +122,12 @@ export const リードの会話: Story = {
     task: { ...sampleTask, spawnChoice: { ai: "claude", model: "haiku", effort: "" } },
   },
   decorators: [withApi()],
+};
+
+// 「エージェント」のボタンは、選んだ「自動」だけを出す
+export const エージェントが自動のリードの会話: Story = {
+  args: { agent: sampleLead, task: { ...sampleTask, spawnChoice: autoChoice } },
+  decorators: [withApi({ settings: async () => sampleBothAISettings })],
 };
 
 // 送信は押せず、理由が欄の下に出る

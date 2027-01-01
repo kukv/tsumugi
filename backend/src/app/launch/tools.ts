@@ -1,7 +1,7 @@
 // リードとエージェントに渡す、起動の道具 ws_launch・ws_launches・ws_launch_stop。
 import * as agent from "../../domain/agent/agent";
 import * as launch from "../../domain/launch/launch";
-import { guarded, ok } from "../orchestration/tools";
+import { guarded, ok, refuse } from "../orchestration/tools";
 import type { Ask, ToolSpec } from "../session/cli";
 
 export type LaunchInput = {
@@ -32,9 +32,6 @@ function line(l: Launched): string {
 function detail(l: Launched): string {
   return `${line(l)}\n出力の末尾:\n${l.output === "" ? "（まだありません）" : l.output}`;
 }
-
-// ask を渡されなければ、確かめられないので許可しない。
-const refuse: Ask = async () => false;
 
 // launchTools は役割 role のセッションに渡す起動の道具を返す。リードは worktree の名前を必ず渡す。
 export function launchTools(role: agent.Role, caller: agent.ID, h: LaunchHandlers): ToolSpec[] {

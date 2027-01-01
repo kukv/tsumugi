@@ -340,6 +340,8 @@ export async function compose(
     sessions,
     timeline: store.timeline(),
     reviews: { required: async (t) => (await store.workspaces().find(t.workspace)).specReview },
+    settings: store.settings(),
+    models: store.models(),
     now: () => new Date(),
   });
 

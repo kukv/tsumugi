@@ -19,6 +19,12 @@ describe("TestAskText", () => {
       input: `{"command":"mise run dev"}`,
       want: "アプリの起動の許可を求めています",
     },
+    {
+      name: "エージェントを作る許可確認は、使用率を載せない",
+      tool: "mcp__tsumugi__ws_spawn",
+      input: `{"title":"修正","reason":"Claude の週の使用率が 92% です"}`,
+      want: "エージェントを作る許可を求めています",
+    },
     { name: "質問は 1 つ目の文を出す", tool: "AskUserQuestion", input: twoQuestions, want: "質問があります: 色は？" },
     {
       name: "読めない質問",

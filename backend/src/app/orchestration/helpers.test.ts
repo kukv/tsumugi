@@ -1,18 +1,31 @@
 // app/orchestration のテストで共有する補助。テストは置かない。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
+import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
+import type { Ask } from "../session/cli";
 import { QueuedError } from "../session/errors";
 import * as tasktest from "../task/tasktest/fake";
 import * as orchestrationtest from "./orchestrationtest/fake";
 import { type Added, Service } from "./service";
+import type { SpawnInput } from "./tools";
 
 export const now = new Date("2026-12-21T09:00:00Z");
+
+// unasked は、ws_spawn で AI もモデルもエフォートも指定していない入力の分。
+export const unasked: Pick<SpawnInput, "ai" | "model" | "effort"> = {
+  ai: undefined,
+  model: undefined,
+  effort: undefined,
+};
+
+// allow は、利用者がいつも許可する確認。
+export const allow: Ask = async () => true;
 
 // addedOf は a のチェックアウトをタスクに足した(added が false なら、もうあった)ときの Spawner.add の結果。
 export function addedOf(a: agent.Agent, added = true): Added {
@@ -86,6 +99,8 @@ export type Env = {
   spawner: orchestrationtest.Spawner;
   sessions: orchestrationtest.Sessions;
   timeline: orchestrationtest.Timeline;
+  settings: tasktest.Settings;
+  models: Map<model.AI, readonly model.Model[]>;
 };
 
 export function newEnv(...tasks: task.Task[]): Env {
@@ -97,6 +112,8 @@ export function newEnv(...tasks: task.Task[]): Env {
     spawner: new orchestrationtest.Spawner(log),
     sessions: new orchestrationtest.Sessions(log),
     timeline: new orchestrationtest.Timeline(),
+    settings: new tasktest.Settings(),
+    models: new Map<model.AI, readonly model.Model[]>(),
   };
   const svc = new Service({
     tasks: repoFake,
@@ -104,6 +121,8 @@ export function newEnv(...tasks: task.Task[]): Env {
     sessions: e.sessions,
     timeline: e.timeline,
     reviews: { required: async () => true },
+    settings: e.settings,
+    models: { last: async (ai) => e.models.get(ai) ?? [] },
     now: () => now,
   });
   return { ...e, svc };

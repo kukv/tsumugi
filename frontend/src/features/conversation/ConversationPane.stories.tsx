@@ -9,6 +9,7 @@ import {
   sampleAttachmentItem,
   sampleClearedTimeline,
   sampleCompactedTimeline,
+  sampleAutoPickedTimeline,
   sampleRestartedTimeline,
   sampleRewritableTimeline,
   sampleTask,
@@ -56,6 +57,12 @@ export const アプリからの知らせ: Story = {
 
 export const 会話を始め直した: Story = {
   decorators: [withApi({ timeline: async () => sampleRestartedTimeline })],
+};
+
+// エージェントの AI を自動で選んだことの知らせ
+export const 自動で選んだAIの知らせ: Story = {
+  args: { agent: sampleLead },
+  decorators: [withApi({ timeline: async () => sampleAutoPickedTimeline })],
 };
 
 // 作業の途中で圧縮されると、作業が目印の前後に分かれる

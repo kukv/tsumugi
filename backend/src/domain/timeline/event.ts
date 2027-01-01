@@ -57,6 +57,12 @@ export const fromApp = "@tsumugi";
 // アプリが利用者に向けて会話に残す知らせの送り手。fromApp と違い、CLI には流さず、リードの会話でもたたまない。
 export const fromAppToUser = "@tsumugi:user";
 
+// 自動で選んだ AI の知らせ。ID を付けて、始め直しの知らせ(ID が無い)と見分ける。
+// 始め直しの知らせは会話の記憶が入れ替わった印なので、取り違えると発言の書き直しの判定が狂う(rewrite.ts の isRestart)。
+export function autoNotice(at: Date, messageID: string, text: string): MessageEvent {
+  return { kind: "message", at, role: "user", from: fromAppToUser, messageID, text };
+}
+
 // 前のセッションの記録が消えていて新しく始めたときに、会話に残すアプリからの知らせの本文。
 export function sessionRestarted(ai: model.AI): string {
   return `前の会話の記録が ${model.cliName(ai)} から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。`;

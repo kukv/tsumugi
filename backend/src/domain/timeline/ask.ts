@@ -1,5 +1,5 @@
 // 許可確認の通知の文。
-import { toolWsLaunch } from "./item";
+import { toolWsLaunch, toolWsSpawn } from "./item";
 import { parseQuestions } from "./question";
 
 // 許可確認を、通知に出す 1 文にする。質問なら 1 つ目の質問の文を出す。
@@ -15,6 +15,9 @@ export function askText(toolName: string, input: unknown): string {
   }
   if (toolName === toolWsLaunch) {
     return "アプリの起動の許可を求めています";
+  }
+  if (toolName === toolWsSpawn) {
+    return "エージェントを作る許可を求めています";
   }
   return toolName + " の実行の許可を求めています";
 }

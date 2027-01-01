@@ -169,7 +169,7 @@ export async function leadTask(e: Env): Promise<task.Task> {
 
 // spawn は最初の 1 体で決めるブランチ名 fix-login で、承認を求めるリードとしてエージェントを増やす。2 体目からも同じ名前を渡せる。
 export function spawn(e: Env, id: task.ID, ref: string): Promise<agent.Agent> {
-  return e.svc.spawn(id, ref, fixLogin, title, true);
+  return e.svc.spawn(id, ref, fixLogin, title, model.defaultChoice, true);
 }
 
 export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name | undefined> {

@@ -94,7 +94,13 @@ describe("タスクを作るとき", () => {
     expect(tk.spawnChoice).toEqual(opusWith(""));
   });
 
-  test("エージェント用の AI がオフなら、git に触る前に、選び直し方を伝えて断る", async () => {
+  test("初期値が自動なら、これから作るエージェントも自動にする", async () => {
+    const e = newEnv();
+    e.settings.ai = settings.newAISettings({ ...settings.defaultAISettings, agent: "auto" });
+    expect((await createdTask(e)).spawnChoice).toBe("auto");
+  });
+
+  test("エージェントの AI がオフなら、git に触る前に断る", async () => {
     const e = newEnv();
     const tk = await createdTask(e);
     const def = settings.defaultAISettings;
@@ -103,16 +109,11 @@ describe("タスクを作るとき", () => {
       claude: { ...def.claude, enabled: false },
       openai: { ...def.openai, enabled: true },
     });
-    const want =
-      "いまの状態ではできません: これから作るエージェントの AI(Claude)がオフです。利用者がリードの会話の「エージェント」のボタンで選び直すと、作れます";
-    for (const act of [
-      () => e.svc.requireSpawnable(tk.id, "tsumugi", fixLogin),
-      () => e.svc.spawn(tk.id, "tsumugi", fixLogin, title, true),
-    ]) {
-      const err = await act().catch((x: unknown) => x);
-      expect(err).toBeInstanceOf(ConflictError);
-      expect((err as Error).message).toBe(want);
-    }
+    const err = await e.svc
+      .spawn(tk.id, "tsumugi", fixLogin, title, model.defaultChoice, true)
+      .catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: Claude はオフです。設定でオンにすると使えます");
     expect(e.git.calls).toEqual([]);
   });
 });
@@ -124,6 +125,13 @@ describe("chooseSpawnModel", () => {
     await e.svc.chooseSpawnModel(tk.id, opusWith("max"));
     expect(await e.tasks.find(tk.id)).toEqual(tk.chooseSpawn(opusWith("")));
     expect(e.pub.events()).toEqual([{ type: "TaskChanged", task: tk.id }]);
+  });
+
+  test("自動を選べる", async () => {
+    const e = newEnv();
+    const tk = await createdTask(e);
+    await e.svc.chooseSpawnModel(tk.id, "auto");
+    expect((await e.tasks.find(tk.id)).spawnChoice).toBe("auto");
   });
 
   test("無いタスクは NotFoundError", async () => {

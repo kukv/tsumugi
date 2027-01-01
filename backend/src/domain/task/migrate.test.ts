@@ -56,3 +56,7 @@ test("リードは、タスクのこれから作るエージェント用の選�
   const choice = new model.Choice({ ai: "claude", model: model.newID("opus"), effort: "high" });
   expect(leadOf(migrated(soloTask("github.com/kukv/stratus").chooseSpawn(choice))).choice).toEqual(choice);
 });
+
+test("自動のタスクのリードは、既定で始める", () => {
+  expect(leadOf(migrated(soloTask("github.com/kukv/stratus").chooseSpawn("auto"))).choice).toEqual(model.defaultChoice);
+});

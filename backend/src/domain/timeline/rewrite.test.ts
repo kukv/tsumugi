@@ -576,3 +576,18 @@ test("話し手の無い古い発言は、書き直せず、要約では利用�
   expect(timeline.rewritable(evs, "").size).toBe(0);
   expect(timeline.recap(evs, "web")).toBe("【利用者】\n古い");
 });
+
+// 自動で選んだ AI の知らせは、どこに挟まっても判定を変えない(始め直しの知らせとは違う)
+test("自動で選んだ AI の知らせは、書き直しと読まれたかの判定を変えない", () => {
+  const auto = timeline.autoNotice(new Date(0), "n1", "自動で Claude を選びました（優先する AI）");
+  const base = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T1"), R("R1"), A("A2"), E, W("U2", "A1"), U("U3")];
+  for (let i = 0; i <= base.length; i++) {
+    const evs = base.toSpliced(i, 0, auto);
+    const at = `${i} 番目に挟む`;
+    expect([at, mustResume(evs).resend]).toEqual([at, mustResume(base).resend]);
+    expect([at, mustResume(evs).resumeAt]).toEqual([at, mustResume(base).resumeAt]);
+    expect([at, pointsOf(evs, "S1")]).toEqual([at, pointsOf(base, "S1")]);
+  }
+  expect(timeline.isReceived(auto)).toBe(false);
+  expect(timeline.isOwn(auto)).toBe(false);
+});

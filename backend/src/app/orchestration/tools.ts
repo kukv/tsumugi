@@ -4,6 +4,7 @@
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { errorText, ValidationError } from "../../domain/errors";
+import * as model from "../../domain/model/model";
 import type * as task from "../../domain/task/task";
 import type { Ask, ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
@@ -23,6 +24,16 @@ export type SpawnInput = {
   // undefined は「渡していない」。
   readonly branch: branch.Name | undefined;
   readonly instruction: string;
+  // 利用者が指定した AI、モデル、エフォート。undefined は「渡していない」。
+  readonly ai: model.AI | undefined;
+  readonly model: model.ID | undefined;
+  readonly effort: model.Effort | undefined;
+};
+
+// Spawned は spawn の結果。reason は AI を自動で選んだときだけの、選んだ AI と理由の文。
+export type Spawned = {
+  readonly agent: agent.Agent;
+  readonly reason: string | undefined;
 };
 
 // AddInput は ws_add の入力。
@@ -40,8 +51,9 @@ export interface WsHandlers {
   // list は caller のタスクのエージェント(リードは含めない)と、それぞれの今の状態を返す。
   list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]>;
   // spawn はリード caller の依頼でエージェントを増やし、作ったエージェントを返す。
+  // どの AI も使用率が高ければ、ask で利用者に確かめてから作る。
   // review は caller のセッションが spec の承認を求める(ws_approve を持つ)か。真なら作るエージェントを承認待ちにする。
-  spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
+  spawn(caller: agent.ID, input: SpawnInput, review: boolean, ask: Ask, signal?: AbortSignal): Promise<Spawned>;
   // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
@@ -131,6 +143,18 @@ function remainsText({ dirtiness }: task.Remains): string {
   return parts.join("、");
 }
 
+// askedChoice は ws_spawn の ai・model・effort を読む。空は「渡していない」。
+// モデルは AI ごとに違うので、model だけを渡されたら断る。
+function askedChoice(args: Readonly<Record<string, string>>): Pick<SpawnInput, "ai" | "model" | "effort"> {
+  const [ai, id, effort] = [args["ai"] ?? "", args["model"] ?? "", args["effort"] ?? ""];
+  if (id !== "" && ai === "") throw new ValidationError("model は ai と一緒に渡してください");
+  return {
+    ai: ai === "" ? undefined : model.parseAI(ai),
+    model: model.parseID(id),
+    effort: effort === "" ? undefined : model.parseEffort(effort),
+  };
+}
+
 export function ok(text: string): ToolResult {
   return { text, isError: false };
 }
@@ -152,6 +176,9 @@ export function guarded(
     }
   };
 }
+
+// ask を渡されなければ、確かめられないので許可しない。
+export const refuse: Ask = async () => false;
 
 // wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add と ws_close と ws_reopen と ws_delete はリードだけに出す。
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
@@ -200,7 +227,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
     tools.push({
       name: "ws_spawn",
       description:
-        "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
+        "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。ai・model・effort は、利用者が指定したときだけ渡す(渡さなければ、アプリが利用者の設定と使用率から決める)。断られたら、別の値で勝手にやり直さず、どうするかを利用者に聞く。",
       input: {
         repo: {
           description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
@@ -217,8 +244,21 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           optional: true,
         },
         instruction: { description: "エージェントに渡す最初の指示", optional: false },
+        ai: {
+          description: "使う AI。claude か openai。利用者がこのエージェントの AI を指定したときだけ渡す",
+          optional: true,
+        },
+        model: {
+          description:
+            "モデルの ID。利用者が指定したときだけ、ai と一緒に渡す。ID が分からなければ利用者の言葉のまま渡す(無ければ、選べる ID を返す)",
+          optional: true,
+        },
+        effort: {
+          description: "エフォート。low・medium・high・xhigh・max のどれか。利用者が指定したときだけ渡す",
+          optional: true,
+        },
       },
-      handle: guarded(async (args, signal) => {
+      handle: guarded(async (args, signal, ask = refuse) => {
         // 空は「渡していない」
         const raw = args["branch"] ?? "";
         const br = raw === "" ? undefined : branch.newName(raw);
@@ -227,9 +267,10 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           title: agent.newTitle(args["title"] ?? ""),
           branch: br,
           instruction: args["instruction"] ?? "",
+          ...askedChoice(args),
         };
-        const a = await h.spawn(caller, input, review, signal);
-        return ok(a.name.toString());
+        const { agent: a, reason } = await h.spawn(caller, input, review, ask, signal);
+        return ok(reason === undefined ? a.name.toString() : `${a.name.toString()}\n${reason}`);
       }),
     });
     tools.push({

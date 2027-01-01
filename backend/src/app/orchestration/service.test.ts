@@ -15,7 +15,21 @@ import type { StartOptions } from "../session/cli";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
-import { addedOf, at, caught, message, newAgent, newEnv, now, leadOf, queued, teamTask } from "./helpers.test";
+import * as tasktest from "../task/tasktest/fake";
+import {
+  addedOf,
+  allow,
+  at,
+  caught,
+  message,
+  newAgent,
+  newEnv,
+  now,
+  leadOf,
+  queued,
+  teamTask,
+  unasked,
+} from "./helpers.test";
 import * as orchestrationtest from "./orchestrationtest/fake";
 import { Service } from "./service";
 import { type Member, membersText, wsTools } from "./tools";
@@ -38,10 +52,12 @@ describe("TestSpawnDeliversFirstInstruction", () => {
         branch: br,
         title,
         instruction: "README を直して",
+        ...unasked,
       },
       true,
+      allow,
     );
-    expect(got.id).toEqual(created.id);
+    expect(got).toEqual({ agent: created, reason: undefined });
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
     const calls = e.log.calls();
     const sp = at(calls, 2);
@@ -112,7 +128,12 @@ describe("TestSpawnByAgentIsRejected", () => {
     const e = newEnv(tk);
 
     const err = await caught(
-      e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: undefined, title, instruction: "増やして" }, true),
+      e.svc.spawn(
+        at(tk.agents, 0).id,
+        { repo: "aurora", branch: undefined, title, instruction: "増やして", ...unasked },
+        true,
+        allow,
+      ),
     );
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toBe("いまの状態ではできません: リードだけが使えます");
@@ -129,7 +150,12 @@ describe("TestSpawnPassesSpawnerError", () => {
     e.spawner.err = err;
 
     await expect(
-      e.svc.spawn(leadOf(tk).id, { repo: "aurora", branch: undefined, title, instruction: "増やして" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "aurora", branch: undefined, title, instruction: "増やして", ...unasked },
+        true,
+        allow,
+      ),
     ).rejects.toBe(err);
     // 足したリポは残るので、作れなくてもリードの範囲を組み直す
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
@@ -153,8 +179,10 @@ describe("TestSpawnAddsRepoFirst", () => {
         branch: branch.newName("align-url"),
         title,
         instruction: "直して",
+        ...unasked,
       },
       true,
+      allow,
     );
     const calls = e.log.calls();
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
@@ -175,7 +203,12 @@ describe("TestSpawnAddFails", () => {
     e.spawner.addErr = err;
 
     await expect(
-      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "nimbus", branch: undefined, title, instruction: "直して", ...unasked },
+        true,
+        allow,
+      ),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add"]);
   });
@@ -189,7 +222,12 @@ describe("TestSpawnChecksBeforeAdd", () => {
     e.spawner.agent = newAgent("nimbus");
     e.spawner.added = addedOf(newAgent("nimbus"));
     const br = branch.newName("align-url");
-    await e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: br, title, instruction: "直して" }, true);
+    await e.svc.spawn(
+      leadOf(tk).id,
+      { repo: "nimbus", branch: br, title, instruction: "直して", ...unasked },
+      true,
+      allow,
+    );
     expect(at(e.log.calls(), 0)).toEqual({ method: "RequireSpawnable", task: tk.id, ref: "nimbus", branch: br });
   });
 
@@ -201,7 +239,12 @@ describe("TestSpawnChecksBeforeAdd", () => {
     e.spawner.added = addedOf(newAgent("nimbus"));
     e.spawner.checkErr = err;
     await expect(
-      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "nimbus", branch: undefined, title, instruction: "直して", ...unasked },
+        true,
+        allow,
+      ),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["RequireSpawnable"]);
   });
@@ -216,7 +259,12 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
     const boom = new Error("git switch -c に失敗しました");
     e.spawner.err = boom;
     const err = await caught(
-      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "nimbus", branch: undefined, title, instruction: "直して", ...unasked },
+        true,
+        allow,
+      ),
     );
     expect((err as Error).cause).toBe(boom);
     expect((err as Error).message).toBe("git switch -c に失敗しました\nリポジトリ nimbus はタスクに追加したままです。");
@@ -257,7 +305,13 @@ describe("TestRefreshSandboxIgnoresSignal", () => {
     e.spawner.agent = newAgent("nimbus");
     e.spawner.added = addedOf(newAgent("nimbus"));
     const signal = new AbortController().signal;
-    await e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true, signal);
+    await e.svc.spawn(
+      leadOf(tk).id,
+      { repo: "nimbus", branch: undefined, title, instruction: "直して", ...unasked },
+      true,
+      allow,
+      signal,
+    );
     expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: leadOf(tk).id });
   });
 
@@ -281,7 +335,12 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const q = queued();
     e.sessions.deliverErr = q;
     const err = await caught(
-      e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: undefined, title, instruction: "直して" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "stratus", branch: undefined, title, instruction: "直して", ...unasked },
+        true,
+        allow,
+      ),
     );
     expect(isQueued(err)).toBe(true);
     expect((err as Error).cause).toBe(q);
@@ -300,7 +359,12 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const boom = new Error("書けません");
     e.sessions.deliverErr = boom;
     const err = await caught(
-      e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: undefined, title, instruction: "直して" }, true),
+      e.svc.spawn(
+        leadOf(tk).id,
+        { repo: "stratus", branch: undefined, title, instruction: "直して", ...unasked },
+        true,
+        allow,
+      ),
     );
     expect(isQueued(err)).toBe(false);
     expect((err as Error).cause).toBe(boom);
@@ -534,7 +598,12 @@ describe("TestRejectsEmptyText", () => {
       const e = newEnv(tk);
       e.spawner.agent = newAgent("stratus");
       const spawnErr = await caught(
-        e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: undefined, title, instruction: text }, true),
+        e.svc.spawn(
+          leadOf(tk).id,
+          { repo: "stratus", branch: undefined, title, instruction: text, ...unasked },
+          true,
+          allow,
+        ),
       );
       expect(spawnErr).toBeInstanceOf(ValidationError);
       expect((spawnErr as Error).message).toBe(
@@ -652,6 +721,8 @@ describe("wsTools から Manager へ", () => {
       sessions: m,
       timeline: tl,
       reviews: { required: async () => true },
+      settings: new tasktest.Settings(),
+      models: { last: async () => [] },
       now: () => now,
     });
     return { tk, cli, tl, box, m, svc };
