@@ -94,7 +94,7 @@ describe("TestArgsWithRestrictions", () => {
       {
         ...opts(),
         resume: agent.newSessionID("sess-1"),
-        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
+        choice: new model.Choice({ ai: "claude", model: model.newID("haiku"), effort: "high" }),
         permissionMode: "default",
         allowedTools: ["mcp__tsumugi__*", "Bash(git status*)"],
         disallowedTools: ["Edit", "Write"],

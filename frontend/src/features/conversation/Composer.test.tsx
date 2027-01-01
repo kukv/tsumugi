@@ -7,7 +7,7 @@ import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleCommands, sampleTask } from "../../testing/samples";
+import { sampleAgent, sampleCommands, sampleLead, sampleTask } from "../../testing/samples";
 import { Composer } from "./Composer";
 import { createDrafts } from "./drafts";
 
@@ -601,20 +601,24 @@ test("コピーを置けなければ、添付を外して理由を出す", async
   expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
 });
 
+// モデルとエフォートを選んだ、手の空いたエージェント
+const chosen = (model: string, effort: string): AgentView => ({ ...idle, choice: { ai: "claude", model, effort } });
+
 const picker = (name: string) => screen.findByRole("button", { name });
 
-test("モデルとエフォートを、もう片方を保ったまま変える", async () => {
+test("エージェントのモデルとエフォートだけを、もう片方を保ったまま変える", async () => {
   const user = userEvent.setup();
   const setModel = vi.fn(async () => {});
-  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "opus", effort: "high" }} />, {
-    api: fakeApi({ setModel }),
+  const setSpawnModel = vi.fn(async () => {});
+  renderWithApi(<Written agent={chosen("opus", "high")} />, {
+    api: fakeApi({ setModel, setSpawnModel }),
   });
 
   await user.click(await picker("モデル: Opus"));
   const models = await screen.findByRole("dialog", { name: "モデル" });
   expect(within(models).getByRole("button", { current: true }).textContent).toBe("Opus");
   await user.click(within(models).getByRole("button", { name: "既定" }));
-  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(sampleTask.id, { model: "", effort: "high" }));
+  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(idle.id, { ai: "claude", model: "", effort: "high" }));
 
   await user.click(await picker("エフォート: 高"));
   const efforts = await screen.findByRole("dialog", { name: "エフォート" });
@@ -625,13 +629,44 @@ test("モデルとエフォートを、もう片方を保ったまま変える",
       .map((b) => b.textContent),
   ).toEqual(["既定", "低", "中", "高", "最大"]);
   await user.click(within(efforts).getByRole("button", { name: "最大" }));
-  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(sampleTask.id, { model: "opus", effort: "max" }));
+  await waitFor(() =>
+    expect(setModel).toHaveBeenLastCalledWith(idle.id, { ai: "claude", model: "opus", effort: "max" }),
+  );
+  expect(setSpawnModel).not.toHaveBeenCalled();
+});
+
+test("リードで変えると、これから作るエージェントの選択も変える", async () => {
+  const user = userEvent.setup();
+  const setModel = vi.fn(async () => {});
+  const setSpawnModel = vi.fn(async () => {});
+  renderWithApi(<Written agent={sampleLead} />, { api: fakeApi({ setModel, setSpawnModel }) });
+  await user.click(await picker("モデル: 既定"));
+  await user.click(await screen.findByRole("button", { name: "Opus" }));
+  const opus = { ai: "claude", model: "opus", effort: "" };
+  await waitFor(() => expect(setSpawnModel).toHaveBeenCalledWith(sampleTask.id, opus));
+  expect(setModel).toHaveBeenCalledWith(sampleLead.id, opus);
+});
+
+test("リードの選択を変えられなければ、これから作るエージェントの選択は変えない", async () => {
+  const user = userEvent.setup();
+  const setSpawnModel = vi.fn(async () => {});
+  renderWithApi(
+    <>
+      <Written agent={sampleLead} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ setModel: failing, setSpawnModel }) },
+  );
+  await user.click(await picker("モデル: 既定"));
+  await user.click(await screen.findByRole("button", { name: "Opus" }));
+  await waitFor(() => expect(notice()).toContain("予期しないエラーが起きました"));
+  expect(setSpawnModel).not.toHaveBeenCalled();
 });
 
 test("「既定」には、実際に使われるモデルとエフォートを添える", async () => {
   const user = userEvent.setup();
   const appliedModel = vi.fn(async () => ({ model: "Opus 5.6", effort: "medium" }));
-  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "", effort: "" }} />, {
+  renderWithApi(<Written agent={chosen("", "")} />, {
     api: fakeApi({ appliedModel }),
   });
   await picker("エフォート: 既定（中）");
@@ -642,7 +677,7 @@ test("「既定」には、実際に使われるモデルとエフォートを�
 });
 
 test("選んだほうには、実際の値を添えない", async () => {
-  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "opus", effort: "" }} />, {
+  renderWithApi(<Written agent={chosen("opus", "")} />, {
     api: fakeApi({ appliedModel: async () => ({ model: "Opus 5.6", effort: "high" }) }),
   });
   await picker("エフォート: 既定（高）");
@@ -650,7 +685,7 @@ test("選んだほうには、実際の値を添えない", async () => {
 });
 
 test("エフォートに対応しないモデルでは、エフォートを出さない", async () => {
-  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "haiku" }} />);
+  renderWithApi(<Written agent={chosen("haiku", "")} />);
   await picker("モデル: Haiku");
   expect(screen.queryByRole("button", { name: /^エフォート/ })).toBeNull();
 });
@@ -659,7 +694,7 @@ test("一覧に無いモデルは ID で出す。変えられなければ理由�
   const user = userEvent.setup();
   renderWithApi(
     <>
-      <Written agent={idle} task={{ ...sampleTask, model: "old-model" }} />
+      <Written agent={chosen("old-model", "")} />
       <NoticeHost />
     </>,
     { api: fakeApi({ setModel: failing }) },

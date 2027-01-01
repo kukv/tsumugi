@@ -1,10 +1,22 @@
-// タスクで使うモデルとエフォート。
+// 会話で使う AI、モデル、エフォート。
 import type * as agent from "../agent/agent";
 import { quote, ValidationError } from "../errors";
 
+// 会話を動かす AI。
+export type AI = "claude" | "openai";
+
+export function parseAI(raw: string): AI {
+  switch (raw) {
+    case "claude":
+    case "openai":
+      return raw;
+  }
+  throw new ValidationError(`AI ${quote(raw)} が正しくありません`);
+}
+
 let createID: (value: string) => ID;
 
-// claude に渡すモデルの名前。
+// CLI に渡すモデルの名前。
 export class ID {
   private readonly value: string;
 
@@ -25,7 +37,7 @@ export class ID {
   }
 }
 
-// claude の引数に渡すので、空白・制御文字と、オプションに見える先頭の「-」を断る。
+// CLI の引数に渡すので、空白・制御文字と、オプションに見える先頭の「-」を断る。
 export function newID(raw: string): ID {
   if (!/^[^\s\x00-\x1f\x7f-\x9f-][^\s\x00-\x1f\x7f-\x9f]*$/u.test(raw)) {
     throw new ValidationError(`モデル ${quote(raw)} が正しくありません`);
@@ -63,18 +75,20 @@ export class Model {
   }
 }
 
-// タスクで選んだモデルとエフォート。model の undefined は「既定」(利用者の普段の設定で動く)。
+// 選んだ AI、モデル、エフォート。model の undefined は「既定」(利用者の普段の設定で動く)。
 export class Choice {
+  readonly ai: AI;
   readonly model: ID | undefined;
   readonly effort: Effort;
 
-  constructor(init: { readonly model: ID | undefined; readonly effort: Effort }) {
+  constructor(init: { readonly ai: AI; readonly model: ID | undefined; readonly effort: Effort }) {
+    this.ai = init.ai;
     this.model = init.model;
     this.effort = init.effort;
   }
 
   equals(other: Choice): boolean {
-    return sameID(this.model, other.model) && this.effort === other.effort;
+    return this.ai === other.ai && sameID(this.model, other.model) && this.effort === other.effort;
   }
 
   // next に変えると、選んでいたものが「既定」に戻るかを返す。
@@ -90,7 +104,7 @@ function sameID(a: ID | undefined, b: ID | undefined): boolean {
 }
 
 // 何も選んでいない値。
-export const defaultChoice: Choice = new Choice({ model: undefined, effort: "" });
+export const defaultChoice: Choice = new Choice({ ai: "claude", model: undefined, effort: "" });
 
 // claude の一覧で、Claude Code の初期のモデルを指す行。
 const cliDefault = "default";
@@ -109,11 +123,11 @@ export function options(list: readonly Model[]): readonly Option[] {
   return [own, ...list.filter((m) => m.id.toString() !== cliDefault)];
 }
 
-// モデルが対応しないエフォートを「既定」に戻す。一覧に無いモデルは、対応が分からないので変えない。
+// モデルが対応しないエフォートを「既定」に戻す。list は c の AI のもの。一覧に無いモデルは、対応が分からないので変えない。
 export function fit(c: Choice, list: readonly Model[]): Choice {
   const m = options(list).find((x) => sameID(x.id, c.model));
   if (m === undefined || c.effort === "" || m.efforts.includes(c.effort)) return c;
-  return new Choice({ model: c.model, effort: "" });
+  return new Choice({ ai: c.ai, model: c.model, effort: "" });
 }
 
 // 実際に使われるモデルとエフォート。「既定」の中身を見せるために使う。

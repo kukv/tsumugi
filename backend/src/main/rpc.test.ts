@@ -32,7 +32,7 @@ const taskInput = {
   repos: [{ repo: "repo", base: "base" }],
   firstMessage: "first",
 };
-const choice = { model: "model", effort: "effort" };
+const choice = { ai: "claude" as const, model: "model", effort: "effort" };
 const attachments = ["attachment"];
 const answers = [{ question: "question", labels: ["label"], other: "other" }];
 const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
@@ -48,9 +48,10 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   timeline: { params: { agentId: "agent" }, args: ["agent"] },
   commands: { params: { agentId: "agent" }, args: ["agent"] },
   rewrite: { params: { agentId: "agent", messageId: "message", text: "text" }, args: ["agent", "message", "text"] },
-  models: { params: undefined, args: [] },
+  models: { params: { ai: "claude" }, args: ["claude"] },
   appliedModel: { params: { agentId: "agent" }, args: ["agent"] },
-  setModel: { params: { taskId: "task", choice }, args: ["task", choice] },
+  setModel: { params: { agentId: "agent", choice }, args: ["agent", choice] },
+  setSpawnModel: { params: { taskId: "task", choice }, args: ["task", choice] },
   addAttachment: { params: { agentId: "agent", name: "name", data: "data" }, args: ["agent", "name", "data"] },
   removeAttachment: { params: { agentId: "agent", attachmentId: "attachment" }, args: ["agent", "attachment"] },
   attachmentData: { params: { agentId: "agent", attachmentId: "attachment" }, args: ["agent", "attachment"] },
@@ -89,6 +90,8 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   approveRemote: { params: { id: "id" }, args: ["id"] },
   rejectRemote: { params: { id: "id" }, args: ["id"] },
   revokeRemote: { params: { id: "id" }, args: ["id"] },
+  changeRemoteAddress: { params: { id: "id", address: "address" }, args: ["id", "address"] },
+  renewRemoteKey: { params: undefined, args: [] },
   remoteTasks: { params: { peerId: "peer" }, args: ["peer"] },
   remoteTimeline: { params: { peerId: "peer", agentId: "agent" }, args: ["peer", "agent"] },
   checkLocation: { params: { path: "path" }, args: ["path"] },

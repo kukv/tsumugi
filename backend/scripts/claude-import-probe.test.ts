@@ -146,7 +146,7 @@ describe.skipIf(process.platform === "win32")("世界", () => {
     expect(await git(w.main, "rev-parse", "HEAD")).toBe(head);
     expect(w.start.configRoot?.toString()).toBe(w.copy);
     expect(w.start.hidden.map(String)).toEqual([w.remote]);
-    expect(w.start.guard?.secret.toString()).toBe(w.remote);
+    expect(w.start.guard?.secrets.map(String)).toEqual([w.remote]);
     expect(w.start.sandbox).toBeUndefined();
     expect(existsSync(path.join(w.copy, ".claude", "skills", "probe-plain", "SKILL.md"))).toBe(true);
   });

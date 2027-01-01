@@ -84,12 +84,29 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
-  // chooseModel はタスクのモデルとエフォートを変えて保存し、TaskChanged を発行する。
-  // モデルが対応しないエフォートは既定に戻す。動いているエージェントには、次にメッセージを渡すときに効く(session.Manager)。
-  async chooseModel(id: task.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
-    const fitted = model.fit(choice, await this.deps.models.last(signal));
-    await this.deps.tasks.update(id, (cur) => cur.choose(fitted), signal);
+  // chooseModel は id のエージェント(かリード)だけの選択を変えて保存し、TaskChanged を発行する。
+  // モデルが対応しないエフォートは既定に戻す。動いていれば、次にメッセージを渡すときに効く(session.Manager)。
+  async chooseModel(id: agent.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
+    const fitted = await this.fitChoice(choice, signal);
+    const t = await this.deps.tasks.findByAgent(id, signal);
+    await this.deps.tasks.update(t.id, (cur) => cur.choose(id, fitted), signal);
+    this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
+  }
+
+  // chooseSpawnModel はタスクの、これから作るエージェント用の選択を変えて保存し、TaskChanged を発行する。
+  // モデルが対応しないエフォートは既定に戻す。今いるエージェントには効かない。
+  async chooseSpawnModel(id: task.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
+    const fitted = await this.fitChoice(choice, signal);
+    await this.deps.tasks.update(id, (cur) => cur.chooseSpawn(fitted), signal);
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
+  }
+
+  // fitChoice は保存してよい選択にする。
+  // OpenAI を動かすアダプターがまだ無く、通すと OpenAI のモデル名で claude を起動してしまうので、ここで断る。
+  // Codex のアダプターを足すとき(docs/superpowers/specs/2027-01-02-codex-support-design.md の 7 節の手順 4)に外す。
+  private async fitChoice(choice: model.Choice, signal?: AbortSignal): Promise<model.Choice> {
+    if (choice.ai === "openai") throw new ConflictError("OpenAI はまだ使えません");
+    return model.fit(choice, await this.deps.models.last(choice.ai, signal));
   }
 
   // create はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクにする。

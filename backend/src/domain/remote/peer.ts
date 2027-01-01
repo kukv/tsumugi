@@ -12,6 +12,11 @@ export type KnownPeer = {
   | { readonly issued: false; readonly address: Address }
 );
 
+// アドレスだけを替える。アドレスの役が無い相手に足すかは、呼ぶ側が確かめる。
+export function changeAddress(old: KnownPeer, address: Address): KnownPeer {
+  return { ...old, address };
+}
+
 // 役は足すだけで消さない。片方を消すと、途中の切断や保存の失敗で 2 台の記録が食い違い、
 // どちらからもつながらなくなる。
 

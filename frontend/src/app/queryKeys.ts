@@ -1,3 +1,5 @@
+import type { AI, ChoiceView } from "../api/client";
+
 // クエリのキー。取得も無効化も、ここのキーだけを使う。形は [名前, ID] の順。
 // バックエンドの変化で古くなるキーを足したら、useAgentEvents.ts にも足す
 export const queryKeys = {
@@ -6,7 +8,7 @@ export const queryKeys = {
   remote: ["remote"],
   repos: ["repos"],
   warnings: ["warnings"],
-  models: ["models"],
+  models: (ai: AI) => ["models", ai],
   planUsage: ["plan-usage"],
   suggestedRepoRoot: ["suggested-repo-root"],
   location: (path: string) => ["location", path],
@@ -27,7 +29,7 @@ export const queryKeys = {
   activities: (agentId: string) => ["activities", agentId],
   contextUsage: (agentId: string) => ["context-usage", agentId],
   // 選択で中身が変わるので、選択もキーに入れる
-  appliedModel: (agentId: string, model: string, effort: string) => ["applied-model", agentId, model, effort],
+  appliedModel: (agentId: string, { ai, model, effort }: ChoiceView) => ["applied-model", agentId, ai, model, effort],
   changes: (agentId: string, worktree: string) => ["changes", agentId, worktree],
   pullRequest: (agentId: string, worktree: string) => ["pull-request", agentId, worktree],
   // そのエージェントの分をまとめて無効にするときのキー(どの選択でも、どの worktree でも)

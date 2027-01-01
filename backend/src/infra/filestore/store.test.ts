@@ -202,12 +202,12 @@ describe("Review Focus", () => {
     };
     const s = open(abs(dir), io);
     const kept = [new command.Command({ name: "compact", description: "", argumentHint: "" })];
-    await s.commands().saveLast(kept);
+    await s.commands().saveLast("claude", kept);
     failRename = true;
     await expect(
-      s.commands().saveLast([new command.Command({ name: "other", description: "", argumentHint: "" })]),
+      s.commands().saveLast("claude", [new command.Command({ name: "other", description: "", argumentHint: "" })]),
     ).rejects.toThrow("commands.json を置き換えられません: boom");
-    expect(await open(abs(dir)).commands().last()).toEqual(kept);
+    expect(await open(abs(dir)).commands().last("claude")).toEqual(kept);
   });
 
   // async のメソッドは await のところで入れ替わる。同時に保存しても、どの更新も失わない。

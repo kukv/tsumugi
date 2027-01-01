@@ -154,7 +154,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
           {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
           {send.isError && <ErrorText size="2xs">{errorMessage(send.error)}</ErrorText>}
         </div>
-        <ModelPicker task={task} agentId={agent.id} />
+        <ModelPicker agent={agent} taskId={task.id} />
         {active && (
           <button
             type="button"

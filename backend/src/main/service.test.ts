@@ -503,25 +503,31 @@ describe("OpenUrl", () => {
 });
 
 describe("モデルとエフォート", () => {
-  test("選んだものが木に出る。空は既定で、知らない段階は断る", async () => {
-    const { tk } = soloTask();
+  test("会話ごとと、これから作るエージェント用の選択が木に出る。空は既定で、知らない値は断る", async () => {
+    const { tk, a } = soloTask();
     const { s } = newEnv([alphaOf(tk)], [tk], []);
-    const id = tk.id.toString();
+    const [id, agentId] = [tk.id.toString(), a.id.toString()];
     const chosen = async () => {
       const t = at(at(await s.tree(), 0).tasks, 0);
-      return { model: t.model, effort: t.effort };
+      return [at(t.agents, 0).choice, t.spawnChoice];
     };
-    expect(await chosen()).toEqual({ model: "", effort: "" });
-    await s.setModel(id, { model: "opus", effort: "high" });
-    expect(await chosen()).toEqual({ model: "opus", effort: "high" });
-    await expect(s.setModel(id, { model: "opus", effort: "超" })).rejects.toBeInstanceOf(ValidationError);
-    await s.setModel(id, { model: "", effort: "" });
-    expect(await chosen()).toEqual({ model: "", effort: "" });
+    const own = { ai: "claude" as const, model: "", effort: "" };
+    const opus = { ...own, model: "opus", effort: "high" };
+    expect(await chosen()).toEqual([own, own]);
+    await s.setModel(agentId, opus);
+    expect(await chosen()).toEqual([opus, own]);
+    await s.setSpawnModel(id, opus);
+    await s.setModel(agentId, own);
+    expect(await chosen()).toEqual([own, opus]);
+    await expect(s.setModel(agentId, { ...own, effort: "超" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(s.models("gemini")).rejects.toBeInstanceOf(ValidationError);
   });
 
   test("一覧を取れていなくても、既定は選べる", async () => {
     const { s } = newEnv([], [], []);
-    expect(await s.models()).toEqual([{ id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] }]);
+    expect(await s.models("claude")).toEqual([
+      { id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] },
+    ]);
   });
 });
 

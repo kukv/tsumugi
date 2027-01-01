@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { CreateTaskInput, ModelChoiceInput } from "../../api/client";
+import type { AgentView, ChoiceView, CreateTaskInput } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { useRefreshTree } from "../workspace/useTree";
@@ -51,13 +51,18 @@ export function useRenameTask(taskId: string) {
   });
 }
 
-export function useSetModel(taskId: string) {
+// 会話のモデルとエフォートを変える。これから作るエージェント用を選ぶところがまだ無いので、リードの会話ではそちらも同じにする
+export function useSetModel(agent: AgentView, taskId: string) {
   const { api } = useApp();
   const refresh = useRefreshTree();
   return useMutation({
-    mutationFn: (choice: ModelChoiceInput) => api.setModel(taskId, choice),
-    // 取り直すまで待つ。待たずに続けて選ぶと、古いもう片方の値で上書きする
-    onSuccess: refresh,
+    mutationFn: async (choice: ChoiceView) => {
+      await api.setModel(agent.id, choice);
+      if (agent.role === "lead") await api.setSpawnModel(taskId, choice);
+    },
+    // 取り直すまで待つ。待たずに続けて選ぶと、古いもう片方の値で上書きする。
+    // 途中で失敗しても、変わった分を出すために取り直す
+    onSettled: refresh,
     onError: showErrorNotice,
   });
 }

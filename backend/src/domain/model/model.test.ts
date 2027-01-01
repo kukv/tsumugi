@@ -8,7 +8,8 @@ const haiku = new model.Model({ id: model.newID("haiku"), name: "Haiku", efforts
 const cliDefault = new model.Model({ id: model.newID("default"), name: "Default", efforts: model.efforts });
 const list = [cliDefault, opus, haiku];
 
-const choice = (id: string, effort: model.Effort) => new model.Choice({ model: model.parseID(id), effort });
+const choice = (id: string, effort: model.Effort) =>
+  new model.Choice({ ai: "claude", model: model.parseID(id), effort });
 
 describe("ID", () => {
   test("claude のモデルの名前を受け付け、空は既定にする", () => {
@@ -22,6 +23,11 @@ describe("ID", () => {
     }
     expect(() => model.newID("-p")).toThrow('入力が正しくありません: モデル "-p" が正しくありません');
   });
+});
+
+test("知らない AI を断る", () => {
+  expect(model.parseAI("openai")).toBe("openai");
+  expect(() => model.parseAI("gemini")).toThrow('入力が正しくありません: AI "gemini" が正しくありません');
 });
 
 test("知らないエフォートを断る", () => {
@@ -75,6 +81,8 @@ describe("実際に使われたものの記録", () => {
     expect(name(a, base)).toBe("A");
     expect(name(c, base)).toBe("B");
     expect(name(a, choice("opus", "high"))).toBe("");
+    // 同じ「既定」でも、AI が違えば別の選択
+    expect(name(a, new model.Choice({ ai: "openai", model: undefined, effort: "" }))).toBe("");
   });
 
   test("同じエージェントの前の記録は置き換え、200 件を超えたら古いものから捨てる", () => {

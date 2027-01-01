@@ -357,6 +357,7 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
           id: "peer-2",
           name,
           number: "0000 1111 2222 3333 4444",
+          address: null,
           connected: true,
           problem: null,
           canListTasks: true,
@@ -437,6 +438,7 @@ const lostPeer: RemoteView["peers"][number] = {
   id: "peer-2",
   name: "mac-mini",
   number: "0000 1111 2222 3333 4444",
+  address: null,
   connected: false,
   problem: null,
   canListTasks: false,
@@ -605,4 +607,412 @@ test("確かめの中の長い名前は、途中で折り返す", async () => {
   const { user } = openRemembered([{ ...connectedPeer, name }]);
   await askRevoke(user, name);
   expect(within(confirm()).getByText(name).closest("p")?.className.split(" ")).toContain("break-words");
+});
+
+const addressName = "アドレスの変更";
+const addressDialog = () => screen.getByRole("dialog", { name: addressName });
+const addressShown = () => screen.queryByRole("dialog", { name: addressName });
+const inAddress = (name: string) => within(addressDialog()).getByRole<HTMLButtonElement>("button", { name });
+const addressInput = () => within(addressDialog()).getByRole<HTMLInputElement>("textbox", { name: "アドレス" });
+const keptNote = "今の接続はそのままで、次につなぐときから使います";
+
+// この PC がコードを入れた相手
+const joinedPeer = { ...connectedPeer, address: "192.168.1.10" };
+
+async function askAddress(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = within(await region("相手の PC"))
+    .getByText(name)
+    .closest("li");
+  await user.click(within(row!).getByRole("button", { name: "アドレスを変更" }));
+}
+
+async function retype(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.clear(addressInput());
+  if (text) await user.type(addressInput(), text);
+}
+
+test("アドレスのある相手にだけ、アドレスの行とボタンを出す", async () => {
+  open({ remoteStatus: async () => remembered(joinedPeer, lostPeer) });
+  const [first, second] = within(await region("相手の PC")).getAllByRole("listitem");
+  expect(within(first!).getByText("アドレス 192.168.1.10")).toBeTruthy();
+  const change = within(first!).getByRole("button", { name: "アドレスを変更" });
+  expect(document.getElementById(change.getAttribute("aria-describedby")!)?.textContent).toBe(joinedPeer.name);
+  expect(within(second!).queryByRole("button", { name: "アドレスを変更" })).toBeNull();
+  expect(within(second!).queryByText(/^アドレス/)).toBeNull();
+});
+
+test.each<[string, boolean]>([
+  ["接続中", true],
+  ["切断中", false],
+])("%sの相手のアドレスを直すと、入れた値を渡して閉じる", async (_, connected) => {
+  const peer = { ...joinedPeer, connected };
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([peer], { changeRemoteAddress });
+  await askAddress(user, peer.name);
+  expect(within(addressDialog()).getByText(peer.name).closest("p")?.className.split(" ")).toContain("break-words");
+  expect(addressInput().value).toBe("192.168.1.10");
+  expect(document.activeElement).toBe(addressInput());
+  expect(within(addressDialog()).queryByText(keptNote) !== null).toBe(connected);
+
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("変更"));
+  expect(changeRemoteAddress).toHaveBeenCalledExactlyOnceWith(peer.id, "192.168.1.30");
+  await waitFor(() => expect(addressShown()).toBeNull());
+  expect(screen.getByRole("dialog", { name: "リモート接続" })).toBeTruthy();
+});
+
+test("Enter でも送る。日本語の変換中の Enter では送らない", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  expect(fireEvent.keyDown(addressInput(), { key: "Enter", isComposing: true })).toBe(false);
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).toHaveBeenCalledTimes(1);
+});
+
+test("空白だけなら「変更」を押せず、Enter でも送らない", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "  ");
+  expect(inAddress("変更").disabled).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+});
+
+test("変更をやめると呼ばず、開き直すと今の値から始める", async () => {
+  const changeRemoteAddress = vi.fn(async () => {});
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("キャンセル"));
+  await waitFor(() => expect(addressShown()).toBeNull());
+  await askAddress(user, joinedPeer.name);
+  expect(addressInput().value).toBe("192.168.1.10");
+  expect(changeRemoteAddress).not.toHaveBeenCalled();
+});
+
+test("直せなければ理由を中に出し、入れた値を残す。欄を変えたら消して、もう一度送れる", async () => {
+  const reason = "アドレスを確かめてください";
+  const changeRemoteAddress = vi
+    .fn<Api["changeRemoteAddress"]>()
+    .mockRejectedValueOnce(new ApiError("validation", reason))
+    .mockResolvedValue(undefined);
+  const remoteStatus = vi.fn(async () => remembered(joinedPeer));
+  const { user } = open({ remoteStatus, changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "http://192.168.1.30");
+  const reads = remoteStatus.mock.calls.length;
+  await user.click(inAddress("変更"));
+  expect((await within(addressDialog()).findByRole("alert")).textContent).toBe(reason);
+  expect(addressInput().value).toBe("http://192.168.1.30");
+  expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
+
+  await retype(user, "192.168.1.30");
+  await waitFor(() => expect(within(addressDialog()).queryByRole("alert")).toBeNull());
+  await user.click(inAddress("変更"));
+  await waitFor(() => expect(addressShown()).toBeNull());
+});
+
+test("送っている間は、開き直しても二重に送らない", async () => {
+  const changeRemoteAddress = vi.fn<Api["changeRemoteAddress"]>(() => new Promise<void>(() => {}));
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await user.type(addressInput(), "{Enter}");
+  await waitFor(() => expect(inAddress("変更").disabled).toBe(true));
+  expect(addressInput().readOnly).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+
+  await user.click(inAddress("キャンセル"));
+  await askAddress(user, joinedPeer.name);
+  expect(inAddress("変更").disabled).toBe(true);
+  await user.type(addressInput(), "{Enter}");
+  expect(changeRemoteAddress).toHaveBeenCalledTimes(1);
+});
+
+test("返事を待つ間に開き直すと送った値で始まり、成功したあとも前のアドレスを送らない", async () => {
+  let resolve = () => {};
+  const changeRemoteAddress = vi.fn<Api["changeRemoteAddress"]>(() => new Promise<void>((ok) => (resolve = ok)));
+  const { user } = openRemembered([joinedPeer], { changeRemoteAddress });
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.30");
+  await user.click(inAddress("変更"));
+  await user.click(inAddress("キャンセル"));
+  await askAddress(user, joinedPeer.name);
+  expect(addressInput().value).toBe("192.168.1.30");
+
+  await act(async () => resolve());
+  await waitFor(() => expect(inAddress("変更").disabled).toBe(false));
+  await user.click(inAddress("変更"));
+  expect(changeRemoteAddress.mock.calls.map(([, address]) => address)).toEqual(["192.168.1.30", "192.168.1.30"]);
+});
+
+test("読み直しでアドレスが変わっても、入力中の値は変えない", async () => {
+  const { user, set, reload } = openRemembered([joinedPeer]);
+  await askAddress(user, joinedPeer.name);
+  await retype(user, "192.168.1.3");
+  set({ ...joinedPeer, address: "192.168.1.40", connected: false });
+  await reload();
+  await waitFor(() => expect(within(addressDialog()).queryByText(keptNote)).toBeNull());
+  expect(addressInput().value).toBe("192.168.1.3");
+});
+
+test.each<[string, RemoteView["peers"]]>([
+  ["相手が一覧から消える", []],
+  ["アドレスの役が無くなる", [{ ...joinedPeer, address: null }]],
+])("%sと閉じ、戻っても開かない", async (_, next) => {
+  const { user, set, reload } = openRemembered([joinedPeer]);
+  await askAddress(user, joinedPeer.name);
+  set(...next);
+  await reload();
+  await waitFor(() => expect(addressShown()).toBeNull());
+  set(joinedPeer);
+  await reload();
+  expect(await screen.findByText("アドレス 192.168.1.10")).toBeTruthy();
+  expect(addressShown()).toBeNull();
+});
+
+const renewName = "鍵の再作成";
+const renewDialog = () => screen.getByRole("dialog", { name: renewName });
+const renewShown = () => screen.queryByRole("dialog", { name: renewName });
+const inRenew = (name: string) => within(renewDialog()).getByRole<HTMLButtonElement>("button", { name });
+const renewLead =
+  "鍵を再作成しますか? 次の PC をすべて忘れ、すぐに切断します。もう一度つなぐには、新しい接続コードと許可が要ります";
+const renewLeadEmpty = "鍵を再作成しますか? すぐに切断します。もう一度つなぐには、新しい接続コードと許可が要ります";
+const renewLeadBroken =
+  "鍵を再作成しますか? 覚えている PC をすべて忘れます。もう一度つなぐには、新しい接続コードと許可が要ります";
+const renewUnreadable =
+  "読めないので、一覧は出せません。先に、設定でリモート接続をオフにしてからオンに戻し、直らないか試してください";
+const oldRecords =
+  "切断中の PC には古い記録が残ります。相手の PC でも取り消してください。鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC が一覧に残っていないか確かめてください";
+const renewLeaked = "鍵が漏れた疑いがあるときは、すべての相手の PC で、この PC が一覧に残っていないか確かめてください";
+const keyed = (...peers: RemoteView["peers"]): RemoteView => ({ ...remembered(...peers), canRenewKey: true });
+const unreadable = "この PC の鍵か、覚えた相手の記録を読めないので、リモート接続を使えません";
+const brokenView: RemoteView = { ...sampleRemote, blocked: unreadable, canRenewKey: true };
+
+// 状態を差し替えられる。作り直すと空になる
+function openKeyed(initial: RemoteView, overrides: Partial<Api> = {}) {
+  let status = initial;
+  const set = (next: RemoteView) => {
+    status = next;
+  };
+  const renewRemoteKey = vi.fn<Api["renewRemoteKey"]>(async () => set(sampleRemote));
+  const result = open({ remoteStatus: async () => status, renewRemoteKey, ...overrides });
+  const reload = () => act(() => result.queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  return { ...result, renewRemoteKey, set, reload };
+}
+
+async function askRenew(user: ReturnType<typeof userEvent.setup>) {
+  const section = within(await region("この PC の鍵"));
+  await user.click(section.getByRole("button", { name: "鍵を再作成" }));
+}
+
+// 確かめに出ている相手。1 件ごとの、名前と状態
+const forgotten = () =>
+  within(renewDialog())
+    .queryAllByRole("listitem")
+    .map((li) => Array.from(li.children, (child) => child.textContent));
+
+// 確かめの中の段落
+const paragraphs = () => Array.from(renewDialog().querySelectorAll("p"), (p) => p.textContent);
+
+test.each<[string, RemoteView, boolean]>([
+  ["作り直せる", keyed(), true],
+  ["使えない理由があっても作り直せる", brokenView, true],
+  ["鍵が無い", sampleRemote, false],
+  ["作り直せない理由で使えない", { ...sampleRemote, blocked: "別の tsumugi が使っています" }, false],
+])("%sとき、「鍵を再作成」を出すかを分ける", async (_, status, shown) => {
+  open({ remoteStatus: async () => status });
+  await screen.findByRole("dialog", { name: "リモート接続" });
+  await waitFor(() => expect(screen.queryByText(/覚えている PC はありません|使っています|使えません/)).not.toBeNull());
+  expect(screen.queryByRole("button", { name: "鍵を再作成" }) !== null).toBe(shown);
+  expect(screen.queryByRole("region", { name: "この PC の鍵" }) !== null).toBe(shown);
+});
+
+test("確かめに覚えている相手が全部出て、やめると呼ばない", async () => {
+  const name = "n".repeat(64);
+  const { user, renewRemoteKey } = openKeyed(keyed(connectedPeer, { ...lostPeer, name }));
+  await askRenew(user);
+  expect(paragraphs()).toEqual([renewLead, oldRecords]);
+  expect(forgotten()).toEqual([
+    [connectedPeer.name, "接続中"],
+    [name, "切断中"],
+  ]);
+  expect(within(renewDialog()).getByText(name).className.split(" ")).toContain("break-words");
+  // 長い一覧は中でスクロールし、キーボードでもスクロールできる
+  const list = within(renewDialog()).getByRole("group", { name: "忘れる PC" });
+  expect(list.className.split(" ")).toContain("overflow-y-auto");
+  expect(list.tabIndex).toBe(0);
+
+  await user.click(inRenew("キャンセル"));
+  await waitFor(() => expect(renewShown()).toBeNull());
+  await askRenew(user);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(renewShown()).toBeNull());
+  expect(screen.getByRole("dialog", { name: "リモート接続" })).toBeTruthy();
+  expect(renewRemoteKey).not.toHaveBeenCalled();
+});
+
+test("相手がいなければ、一覧と切断中の PC の文は出さず、漏れた疑いの文は出す", async () => {
+  const { user } = openKeyed(keyed());
+  await askRenew(user);
+  expect(paragraphs()).toEqual([renewLeadEmpty, renewLeaked]);
+  expect(within(renewDialog()).queryByRole("group")).toBeNull();
+});
+
+test("記録が壊れているときは、一覧の代わりに読めないことを出す", async () => {
+  const { user, renewRemoteKey } = openKeyed(brokenView);
+  await askRenew(user);
+  expect(paragraphs()).toEqual([renewLeadBroken, renewUnreadable, oldRecords]);
+  expect(within(renewDialog()).queryByRole("listitem")).toBeNull();
+  await user.click(inRenew("再作成"));
+  expect(renewRemoteKey).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(renewShown()).toBeNull());
+});
+
+test("送る前は、読み直しに合わせて接続の状態と相手の増減を出す", async () => {
+  const { user, set, reload } = openKeyed(keyed(connectedPeer));
+  await askRenew(user);
+  set(keyed({ ...connectedPeer, connected: false }, lostPeer));
+  await reload();
+  await waitFor(() =>
+    expect(forgotten()).toEqual([
+      [connectedPeer.name, "切断中"],
+      [lostPeer.name, "切断中"],
+    ]),
+  );
+  set(keyed());
+  await reload();
+  await waitFor(() => expect(paragraphs()).toEqual([renewLeadEmpty, renewLeaked]));
+});
+
+test("送る前に作り直せなくなったら閉じて、戻っても開かない", async () => {
+  const { user, set, reload, renewRemoteKey } = openKeyed(keyed(connectedPeer));
+  await askRenew(user);
+  set({ ...sampleRemote, blocked: "別の tsumugi が使っています" });
+  await reload();
+  await waitFor(() => expect(renewShown()).toBeNull());
+  set(keyed(connectedPeer));
+  await reload();
+  expect(await region("この PC の鍵")).toBeTruthy();
+  expect(renewShown()).toBeNull();
+  expect(renewRemoteKey).not.toHaveBeenCalled();
+});
+
+test.each<[string, RemoteView, string[]]>([
+  ["相手がいる", keyed(connectedPeer), [renewLead, oldRecords]],
+  ["壊れている", brokenView, [renewLeadBroken, renewUnreadable, oldRecords]],
+])("%sとき、送ったあとは返事が来るまで閉じず、送った時点の文を出し続ける", async (_, initial, shown) => {
+  let finish = () => {};
+  const renewRemoteKey = () => new Promise<void>((resolve) => (finish = resolve));
+  const { user, set, reload } = openKeyed(initial, { renewRemoteKey });
+  await askRenew(user);
+  const sent = forgotten();
+  await user.click(inRenew("再作成"));
+  set(sampleRemote);
+  await reload();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "この PC の鍵", hidden: true })).toBeNull());
+  expect(paragraphs()).toEqual(shown);
+  expect(forgotten()).toEqual(sent);
+
+  await act(async () => finish());
+  await waitFor(() => expect(renewShown()).toBeNull());
+  // 開いたボタンは消えたので、フォーカスは下のダイアログの中に残る
+  const below = screen.getByRole("dialog", { name: "リモート接続" });
+  await waitFor(() => expect(below.contains(document.activeElement)).toBe(true));
+});
+
+test("作り直せなければ理由を中に出し、今の状態に合わせて、もう一度押せる", async () => {
+  const reason = "鍵を消せませんでした。もう一度試してください";
+  let fail: (e: unknown) => void = () => {};
+  const renewRemoteKey = vi
+    .fn<Api["renewRemoteKey"]>()
+    .mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)))
+    .mockResolvedValue(undefined);
+  const remoteStatus = vi.fn(async () => keyed(connectedPeer));
+  const { user } = open({ remoteStatus, renewRemoteKey });
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  remoteStatus.mockResolvedValue(brokenView);
+  const reads = remoteStatus.mock.calls.length;
+  await act(async () => fail(new ApiError("conflict", reason)));
+  expect((await within(renewDialog()).findByRole("alert")).textContent).toBe(reason);
+  expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
+  await waitFor(() => expect(paragraphs()).toContain(renewLeadBroken));
+  await user.click(inRenew("再作成"));
+  expect(renewRemoteKey).toHaveBeenCalledTimes(2);
+});
+
+test("送っている間は、開き直しても二重に送らず、送った時点の相手を出す", async () => {
+  const renewRemoteKey = vi.fn<Api["renewRemoteKey"]>(() => new Promise<void>(() => {}));
+  const { user, set, reload } = openKeyed(keyed(connectedPeer), { renewRemoteKey });
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  await waitFor(() => expect(inRenew("再作成").disabled).toBe(true));
+  await user.click(inRenew("再作成"));
+  await user.click(inRenew("キャンセル"));
+  set(keyed());
+  await reload();
+  await askRenew(user);
+  expect(inRenew("再作成").disabled).toBe(true);
+  expect(forgotten()).toEqual([[connectedPeer.name, "接続中"]]);
+  expect(renewRemoteKey).toHaveBeenCalledTimes(1);
+});
+
+const renewFailure = "鍵を再作成できませんでした。もう一度試してください";
+
+test("失敗のあと別の tsumugi が使っていたら、理由だけを出して閉じず、作り直せるまで押せない", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const renewRemoteKey = () => new Promise<void>((_, reject) => (fail = reject));
+  const { user, set, reload } = openKeyed(keyed(connectedPeer), { renewRemoteKey });
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  set({ ...sampleRemote, blocked: "別の tsumugi が使っています", canRenewKey: false });
+  await act(async () => fail(new ApiError("conflict", renewFailure)));
+  await waitFor(() => expect(paragraphs()).toEqual([renewFailure]));
+  expect(screen.queryByRole("region", { name: "この PC の鍵", hidden: true })).toBeNull();
+  expect(forgotten()).toEqual([]);
+  expect(inRenew("再作成").disabled).toBe(true);
+
+  set(keyed(connectedPeer));
+  await reload();
+  await waitFor(() => expect(inRenew("再作成").disabled).toBe(false));
+  expect(paragraphs()).toEqual([renewLead, oldRecords, renewFailure]);
+});
+
+// 確かめを開いて送る。失敗は fail で起こす
+async function sendRenew() {
+  let fail: (e: unknown) => void = () => {};
+  const renewRemoteKey = () => new Promise<void>((_, reject) => (fail = reject));
+  const user = userEvent.setup();
+  renderWithApi(
+    <>
+      <RemoteDialog onOpenChange={() => {}} />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi({ remoteStatus: async () => keyed(connectedPeer), renewRemoteKey }) },
+  );
+  await askRenew(user);
+  await user.click(inRenew("再作成"));
+  return { user, fail: () => act(async () => fail(new ApiError("conflict", renewFailure))) };
+}
+
+test("確かめを開いたままの失敗は中に出すだけで、通知しない", async () => {
+  const { fail } = await sendRenew();
+  await fail();
+  expect((await within(renewDialog()).findByRole("alert")).textContent).toBe(renewFailure);
+  expect(notice()).toBe("");
+});
+
+test.each<[string, boolean]>([
+  ["閉じたあと", false],
+  ["閉じて開き直したあと", true],
+])("%sの失敗は通知で知らせる", async (_, reopen) => {
+  const { user, fail } = await sendRenew();
+  await user.click(inRenew("キャンセル"));
+  await waitFor(() => expect(renewShown()).toBeNull());
+  if (reopen) await askRenew(user);
+  await fail();
+  await waitFor(() => expect(notice()).toBe(renewFailure));
 });

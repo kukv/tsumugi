@@ -2,6 +2,7 @@ import type {
   AgentView,
   BlockerView,
   ChangesView,
+  ChoiceView,
   CommandView,
   ItemView,
   ModelView,
@@ -19,6 +20,9 @@ import type {
 
 // テストと Story で使うサンプルデータ。ID は互いに参照が合うようにそろえる。
 
+// 何も選んでいない
+export const defaultChoice: ChoiceView = { ai: "claude", model: "", effort: "" };
+
 export const sampleAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000201",
   role: "agent",
@@ -30,6 +34,7 @@ export const sampleAgent: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
   status: "waiting",
   closed: false,
+  choice: defaultChoice,
 };
 
 // エージェントの行。リードの worktree の行は sampleLeadOutcome
@@ -48,8 +53,7 @@ export const sampleTask: TaskView = {
   name: "fix-warden-login",
   title: "fix-warden-login",
   workspace: "home-lab",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [sampleAgent],
   outcomes: [sampleOutcome],
 };
@@ -60,8 +64,7 @@ export const sampleLeadTask: TaskView = {
   name: "unify-login",
   title: "unify-login",
   workspace: "home-lab",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000204",
@@ -74,6 +77,7 @@ export const sampleLeadTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
       status: "working",
       closed: false,
+      choice: defaultChoice,
     },
   ],
   outcomes: [],
@@ -85,8 +89,7 @@ const renovateTask: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000202",
@@ -99,6 +102,7 @@ const renovateTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/aurora",
       status: "working",
       closed: false,
+      choice: defaultChoice,
     },
   ],
   outcomes: [
@@ -117,8 +121,7 @@ const loginTask: TaskView = {
   name: "feat/login",
   title: "feat/login",
   workspace: "task-mgmt",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000203",
@@ -131,6 +134,7 @@ const loginTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/harbor",
       status: "stopped",
       closed: false,
+      choice: defaultChoice,
     },
   ],
   outcomes: [
@@ -156,6 +160,7 @@ export const sampleLead: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
   status: "working",
   closed: false,
+  choice: defaultChoice,
 };
 
 export const sampleTeamAgent: AgentView = {
@@ -169,6 +174,7 @@ export const sampleTeamAgent: AgentView = {
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/aurora",
   status: "waiting",
   closed: false,
+  choice: defaultChoice,
 };
 
 export const sampleTeamOutcome = outcomeOf(sampleTeamAgent);
@@ -187,8 +193,7 @@ export const sampleTeamTask: TaskView = {
   name: "unify-callback",
   title: "コールバックを揃える",
   workspace: "home-lab",
-  model: "",
-  effort: "",
+  spawnChoice: defaultChoice,
   agents: [
     sampleLead,
     sampleTeamAgent,
@@ -203,6 +208,7 @@ export const sampleTeamTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/warden-tf",
       status: "idle",
       closed: false,
+      choice: defaultChoice,
     },
   ],
   outcomes: [
@@ -792,6 +798,7 @@ export const sampleRemote: RemoteView = {
   waitingNumber: null,
   blocked: null,
   listenError: null,
+  canRenewKey: false,
 };
 
 // 接続コードを作成し、相手が 1 台つながっている状態。コードとアドレスは形だけをそろえた架空のもの
@@ -806,6 +813,7 @@ export const sampleActiveRemote: RemoteView = {
       id: "peer-1",
       name: "windows-pc",
       number: "a1b2 c3d4 e5f6 a7b8 c9d0",
+      address: null,
       connected: true,
       problem: null,
       canListTasks: true,
@@ -816,6 +824,7 @@ export const sampleActiveRemote: RemoteView = {
   waitingNumber: null,
   blocked: null,
   listenError: null,
+  canRenewKey: true,
 };
 
 export const sampleSettings: SettingsView = {

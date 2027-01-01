@@ -47,6 +47,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     models: async () => sampleModels,
     appliedModel: async () => ({ model: "", effort: "" }),
     setModel: async () => {},
+    setSpawnModel: async () => {},
     addAttachment: async (_agentId, name, data) => ({
       id: `file-${name}`,
       name,
@@ -88,6 +89,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     approveRemote: async () => {},
     rejectRemote: async () => {},
     revokeRemote: async () => {},
+    changeRemoteAddress: async () => {},
+    renewRemoteKey: async () => {},
     remoteTasks: async () => [],
     remoteTimeline: async () => ({ omitted: 0, items: [] }),
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い

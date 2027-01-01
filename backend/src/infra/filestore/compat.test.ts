@@ -75,8 +75,8 @@ async function resave(files: Files): Promise<Files> {
   }
   for (const id of idsIn("events")) await to.timeline().appendAll(id, await from.timeline().list(id));
   for (const id of idsIn("contexts")) await to.contexts().save(id, unwrap(await from.contexts().last(id)));
-  await to.commands().saveLast(await from.commands().last());
-  await to.models().saveLast(await from.models().last());
+  await to.commands().saveLast("claude", await from.commands().last("claude"));
+  await to.models().saveLast("claude", await from.models().last("claude"));
   // save は先頭に足すので、古いものから保存する
   for (const r of [...(await from.applied().list())].reverse()) await to.applied().save(r);
 
@@ -149,10 +149,10 @@ describe("壊れたファイルは NotFoundError でない Error にする", () 
   };
   const context = `contexts/${id}.json`;
   const cases: [string, string, string, (s: filestore.Store) => Promise<unknown>][] = [
-    ["型の違う項目", "commands.json", `[{"name":5}]`, (s) => s.commands().last()],
-    ["途中で切れた JSON", "commands.json", cutShort("commands.json"), (s) => s.commands().last()],
-    ["型の違う項目", "models.json", `[{"id":"opus","efforts":"high"}]`, (s) => s.models().last()],
-    ["途中で切れた JSON", "models.json", cutShort("models.json"), (s) => s.models().last()],
+    ["型の違う項目", "commands.json", `[{"name":5}]`, (s) => s.commands().last("claude")],
+    ["途中で切れた JSON", "commands.json", cutShort("commands.json"), (s) => s.commands().last("claude")],
+    ["型の違う項目", "models.json", `[{"id":"opus","efforts":"high"}]`, (s) => s.models().last("claude")],
+    ["途中で切れた JSON", "models.json", cutShort("models.json"), (s) => s.models().last("claude")],
     ["型の違う項目", "applied.json", `[{"agent":"${id}","name":5}]`, (s) => s.applied().list()],
     ["途中で切れた JSON", "applied.json", cutShort("applied.json"), (s) => s.applied().list()],
     ["型の違う項目", context, `{"percent":"42"}`, (s) => s.contexts().last(agent.parseID(id))],

@@ -179,7 +179,7 @@ export class Runner {
     signal?: AbortSignal,
   ): Promise<Started> {
     const { id, mu } = this.journal;
-    await this.switchChoice(t.choice);
+    await this.switchChoice(a.choice);
     const running = await mu.run(async () => {
       if (this.proc !== undefined) return this.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
@@ -212,18 +212,18 @@ export class Runner {
       // 保存しない値なので、変わるたびにそのまま知らせる。プロセスが終わって空になることは、状態の変化で伝わる
       p.onActivities(() => this.deps.publisher.publish({ type: "AgentActivitiesChanged", agent: id }));
       this.done = done.promise;
-      this.choice = t.choice;
+      this.choice = a.choice;
       this.started = false;
       this.unread = [];
       // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない
       void this.pump(p, done.resolve).catch((err: unknown) =>
         console.error("エージェントの記録を読めません", { agent: id.toString(), err: errorText(err) }),
       );
-      void this.watchCommands(p).catch((err: unknown) =>
+      void this.watchCommands(a.choice.ai, p).catch((err: unknown) =>
         console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
       );
       void this.models
-        .watch(p)
+        .watch(a.choice.ai, p)
         .catch((err: unknown) =>
           console.error("モデルの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
         );
@@ -247,7 +247,7 @@ export class Runner {
     return { ...opts, resume: resumeAt === undefined ? undefined : resume, resumeAt: resumeAt ?? "" };
   }
 
-  // switchChoice は手の空いているプロセスに、タスクで選んだモデルとエフォートを効かせる。op を持って呼ぶ。
+  // switchChoice は手の空いているプロセスに、そのメンバーの選んだモデルとエフォートを効かせる。op を持って呼ぶ。
   // 返事の途中(作業中と返事待ち)では変えず、手が空いてから渡すメッセージで効かせる。
   // 既定に戻すときは、動いているプロセスに戻す手段が無いので止める(呼び出し元が、続きから起動し直す)。
   private async switchChoice(want: model.Choice): Promise<void> {
@@ -279,7 +279,7 @@ export class Runner {
 
   // watchCommands はプロセスが知らせるコマンドの一覧を受け取り、手元に持って最後の一覧として保存する。
   // 一覧が取れないままプロセスが終わったら、何もせずに終わる。保存に失敗してもログに残すだけにする。
-  private async watchCommands(p: Process): Promise<void> {
+  private async watchCommands(ai: model.AI, p: Process): Promise<void> {
     const cmds = await p.commands();
     if (cmds === undefined) return;
     const stale = await this.journal.mu.run(async () => {
@@ -290,7 +290,7 @@ export class Runner {
     });
     if (stale) return;
     try {
-      await this.deps.commands.saveLast(cmds);
+      await this.deps.commands.saveLast(ai, cmds);
     } catch (err) {
       console.error("コマンドの一覧を保存できません", { agent: this.journal.id.toString(), err: errorText(err) });
     }

@@ -4,9 +4,17 @@ import { realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
-import { type GuardScope, reasonSecret } from "../../domain/guard/guard";
+import { type GuardScope, reasonSecret, type Secrets } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
-import { canonicalPath, checkTool, detached, reasonUnreadable, resolveRealPath } from "./guard";
+import {
+  canonicalPath,
+  checkTool,
+  detached,
+  type GuardVerdict,
+  reasonFailed,
+  reasonUnreadable,
+  resolveRealPath,
+} from "./guard";
 import {
   cannotSymlink,
   cleanup,
@@ -403,7 +411,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
     const s: GuardScope = {
       kind: "lead",
       taskDir: fspath.newAbs(taskDir),
-      secret: noSecret,
+      secrets: [noSecret],
       current: async () => {
         throw new Error("boom");
       },
@@ -573,12 +581,25 @@ function secretSetup() {
 type Setup = ReturnType<typeof secretSetup>;
 type Call = readonly [tool: string, input: unknown];
 
-const secretRoles: [string, (e: Setup) => GuardScope][] = [
-  ["エージェント", (e) => scope(e.wt, "", fspath.newAbs(e.remote))],
-  ["リード", (e) => ({ ...leadScope(e.root, { own: [e.wt], agents: [] }), secret: fspath.newAbs(e.remote) })],
+const secretRoles: [string, (e: Setup, secrets: Secrets) => GuardScope][] = [
+  ["エージェント", (e, secrets) => ({ ...scope(e.wt), secrets })],
+  ["リード", (e, secrets) => ({ ...leadScope(e.root, { own: [e.wt], agents: [] }), secrets })],
 ];
 
-describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
+// 2 つ目の守るフォルダ。親ごと作らない。
+function otherSecret(e: Setup) {
+  const support = path.join(e.root, "データ", "dev.kukv.tsumugi.dev");
+  const remote = path.join(support, "remote");
+  return { support, remote, key: path.join(remote, "key") };
+}
+
+// 守るフォルダ(e.remote)が secrets の 1 番目でも 2 番目でも、同じに判定する。
+const secretCases = secretRoles.flatMap(([role, make]): [string, string, (e: Setup) => GuardScope][] => [
+  [role, "1 番目", (e) => make(e, [fspath.newAbs(e.remote), fspath.newAbs(otherSecret(e).remote)])],
+  [role, "2 番目", (e) => make(e, [fspath.newAbs(otherSecret(e).remote), fspath.newAbs(e.remote)])],
+]);
+
+describe.each(secretCases)("守るフォルダ: %s(%s)", (_role, _position, make) => {
   async function expectDenied(e: Setup, calls: readonly Call[], cwd = e.wt): Promise<void> {
     for (const [tool, input] of calls) {
       expect({ tool, input, v: await checkTool(make(e), tool, input, cwd) }).toEqual({
@@ -832,6 +853,79 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
   });
 });
 
+describe.each(secretRoles)("守るフォルダが 2 つ: %s", (_role, make) => {
+  const both = (e: Setup): GuardScope => make(e, [fspath.newAbs(e.remote), fspath.newAbs(otherSecret(e).remote)]);
+  const calls = (s: { readonly support: string; readonly remote: string; readonly key: string }): Call[] => [
+    ["Read", { file_path: s.key }],
+    ["Write", { file_path: path.join(s.remote, "new"), content: "x" }],
+    ["Grep", { pattern: "x", path: s.support }],
+    ["Bash", { command: `cat '${s.key}'` }],
+  ];
+  async function expectVerdict(e: Setup, list: readonly Call[], v: GuardVerdict): Promise<void> {
+    for (const [tool, input] of list) {
+      expect({ tool, input, v: await checkTool(both(e), tool, input, e.wt) }).toEqual({ tool, input, v });
+    }
+  }
+  const denied: GuardVerdict = { deny: true, reason: reasonSecret };
+
+  test("どちらも拒否", async () => {
+    const e = secretSetup();
+    const other = otherSecret(e);
+    mkdirSync(other.remote, { recursive: true });
+    writeFileSync(other.key, "fake");
+    await expectVerdict(e, [...calls(e), ...calls(other)], denied);
+  });
+
+  test("2 つ目が親ごと無くても拒否し、フォルダを作らない", async () => {
+    const e = secretSetup();
+    const other = otherSecret(e);
+    await expectVerdict(e, calls(other), denied);
+    await expectVerdict(e, [["Read", { file_path: path.join(e.wt, "a.txt") }]], { deny: false });
+    expect(existsSync(other.support)).toBe(false);
+  });
+
+  test.skipIf(cannotSymlink)("2 つ目がリンクなら、指す先も拒否", async () => {
+    const e = secretSetup();
+    const other = otherSecret(e);
+    const real = path.join(e.root, "moved");
+    mkdirSync(real);
+    mkdirSync(other.support);
+    symlink(real, other.remote, "dir");
+    await expectVerdict(e, [["Read", { file_path: path.join(real, "key") }]], denied);
+  });
+
+  test.skipIf(cannotSymlink)("2 つ目が解けないリンクの輪なら、どの道具も拒否", async () => {
+    const e = secretSetup();
+    const other = otherSecret(e);
+    mkdirSync(other.support);
+    const back = path.join(other.support, "back");
+    symlink(back, other.remote);
+    symlink(other.remote, back);
+    await expectVerdict(e, [["Read", { file_path: path.join(e.wt, "a.txt") }]], {
+      deny: true,
+      reason: reasonFailed,
+    });
+  });
+
+  test("もう片方のデータのうち、鍵でないものは通る", async () => {
+    const e = secretSetup();
+    const { support } = otherSecret(e);
+    const attachments = path.join(support, "attachments");
+    mkdirSync(attachments, { recursive: true });
+    const files = [
+      path.join(support, "state.json"),
+      path.join(support, "remote.json"),
+      path.join(attachments, "x.png"),
+    ];
+    for (const f of files) writeFileSync(f, "fake");
+    await expectVerdict(
+      e,
+      [...files.map((f): Call => ["Read", { file_path: f }]), ["Grep", { pattern: "x", path: attachments }]],
+      { deny: false },
+    );
+  });
+});
+
 describe("守るフォルダ: ほかの道具と cwd", () => {
   test("matcher に無かった道具は、承認の状態とタスクの worktree を引かない", async () => {
     const e = secretSetup();
@@ -840,7 +934,7 @@ describe("守るフォルダ: ほかの道具と cwd", () => {
     };
     const roles: GuardScope[] = [
       { ...scope(e.wt, "", fspath.newAbs(e.remote)), approved: boom },
-      { ...leadScope(e.root), secret: fspath.newAbs(e.remote), current: boom },
+      { ...leadScope(e.root), secrets: [fspath.newAbs(e.remote)], current: boom },
     ];
     for (const s of roles) {
       for (const tool of ["Read", "Grep", "mcp__tsumugi__ws_ls"]) {

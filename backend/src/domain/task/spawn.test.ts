@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
 import { ConflictError } from "../errors";
+import * as model from "../model/model";
 import {
   addPlanned,
   mustBranch,
@@ -181,5 +182,24 @@ describe("アーカイブしたタスク", () => {
     );
     expect(tk.archive().restore()).toEqual(tk);
     expect(task.requireSpawnable(tk.archive().restore(), br)).toEqual(br);
+  });
+});
+
+describe("選択", () => {
+  const choice = (id: string) => new model.Choice({ ai: "claude", model: model.newID(id), effort: "high" });
+
+  test("増やしたエージェントは、そのときのこれから作るエージェント用の選択を持つ", () => {
+    const a = newAgent("a1");
+    const tk = task.addAgent(leadTask().chooseSpawn(choice("opus")), a);
+    expect(tk.agent(a.id).choice).toEqual(choice("opus"));
+    expect(tk.chooseSpawn(choice("haiku")).agent(a.id).choice).toEqual(choice("opus"));
+  });
+
+  test("1 体の選択を変えても、ほかのメンバーとこれから作るエージェントは変わらない", () => {
+    const [a, b] = [newAgent("a1"), newAgent("a2")];
+    const tk = task.addAgent(task.addAgent(leadTask(), a), b);
+    const got = tk.choose(a.id, choice("opus"));
+    expect(got.agent(a.id).choice).toEqual(choice("opus"));
+    expect(got.choose(a.id, model.defaultChoice)).toEqual(tk);
   });
 });

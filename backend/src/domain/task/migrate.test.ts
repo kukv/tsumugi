@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../agent/agent";
 import { ConflictError } from "../errors";
+import * as model from "../model/model";
 import { agentAt, checkoutNames, migrated, mustBranch, mustCheckout, leadOf, soloTask } from "./helpers.test";
 import * as task from "./task";
 
@@ -49,4 +50,9 @@ describe("TestMigrateKeepsTitle", () => {
     const solo = soloTask("github.com/kukv/stratus").rename(title);
     expect(migrated(solo).displayName()).toBe("ログインの修正");
   });
+});
+
+test("リードは、タスクのこれから作るエージェント用の選択を使う", () => {
+  const choice = new model.Choice({ ai: "claude", model: model.newID("opus"), effort: "high" });
+  expect(leadOf(migrated(soloTask("github.com/kukv/stratus").chooseSpawn(choice))).choice).toEqual(choice);
 });

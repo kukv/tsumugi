@@ -22,6 +22,7 @@ import type {
   AttachmentView,
   BlockerView,
   ChangesView,
+  ChoiceView,
   CommandView,
   ContextUsageView,
   ItemView,
@@ -60,6 +61,10 @@ export function treeView(
   }));
 }
 
+function choiceView(c: model.Choice): ChoiceView {
+  return { ai: c.ai, model: c.model?.toString() ?? "", effort: c.effort };
+}
+
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a): AgentView => {
     // リードはリポとブランチを持たないので、空にする
@@ -75,6 +80,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       worktree: a.worktree.toString(),
       status: status(a.id),
       closed: isAgent && a.closed,
+      choice: choiceView(a.choice),
     };
   });
   return {
@@ -82,8 +88,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    model: t.choice.model?.toString() ?? "",
-    effort: t.choice.effort,
+    spawnChoice: choiceView(t.spawnChoice),
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({
       agentId: w.owner.id.toString(),
@@ -304,15 +309,17 @@ export function contextUsageView(c: usage.Context | undefined): ContextUsageView
   return { known: true, percent: c.percent, tokens: c.tokens, maxTokens: c.maxTokens, high: c.isHigh() };
 }
 
-// remoteView はリモート接続の状態を画面向けにする。コードが無ければ "" に、要求、確認番号、理由が無ければ null にする。
+// remoteView はリモート接続の状態を画面向けにする。コードが無ければ "" に、
+// アドレス、要求、確認番号、理由が無ければ null にする。
 export function remoteView(s: RemoteStatus): RemoteView {
   return {
     code: s.code ?? "",
     addresses: s.addresses.map(({ name, address }) => ({ name, address })),
-    peers: s.peers.map(({ fingerprint, name, number, connected, problem, canListTasks, canReadTimeline }) => ({
+    peers: s.peers.map(({ fingerprint, name, number, address, connected, problem, canListTasks, canReadTimeline }) => ({
       id: fingerprint,
       name,
       number,
+      address: address ?? null,
       connected,
       problem: problem ?? null,
       canListTasks,
@@ -322,6 +329,7 @@ export function remoteView(s: RemoteStatus): RemoteView {
     waitingNumber: s.waitingNumber ?? null,
     blocked: s.blocked ?? null,
     listenError: s.listenError ?? null,
+    canRenewKey: s.canRenewKey,
   };
 }
 

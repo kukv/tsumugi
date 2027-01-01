@@ -6,7 +6,8 @@ export type AgentView = rpc.AgentView;
 export type AttachmentView = rpc.AttachmentView;
 export type AttachmentDataView = rpc.AttachmentDataView;
 export type ModelView = rpc.ModelView;
-export type ModelChoiceInput = rpc.ModelChoiceInput;
+export type AI = rpc.AI;
+export type ChoiceView = rpc.ChoiceView;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
@@ -98,12 +99,14 @@ export interface Api {
   // エージェントで使えるスラッシュコマンドとスキル
   commands(agentId: string): Promise<CommandView[]>;
   rewrite(agentId: string, messageId: string, text: string): Promise<void>;
-  // 選べるモデル。先頭は「既定」(id が "")
-  models(): Promise<ModelView[]>;
+  // ai で選べるモデル。先頭は「既定」(id が "")
+  models(ai: AI): Promise<ModelView[]>;
   // エージェントがいまの選択で実際に使うモデルとエフォート。分からなければ ""
   appliedModel(agentId: string): Promise<AppliedModelView>;
-  // タスクのモデルとエフォートを変える("" は既定)。それぞれの会話が次にメッセージを受け取ったときから効く
-  setModel(taskId: string, choice: ModelChoiceInput): Promise<void>;
+  // エージェント(かリード)だけのモデルとエフォートを変える("" は既定)。次にメッセージを受け取ったときから効く
+  setModel(agentId: string, choice: ChoiceView): Promise<void>;
+  // これから作るエージェント用のモデルとエフォートを変える。今いるエージェントには効かない
+  setSpawnModel(taskId: string, choice: ChoiceView): Promise<void>;
   // 送る前の添付のコピーを置く。data は base64
   addAttachment(agentId: string, name: string, data: string): Promise<AttachmentView>;
   // 送る前に外した添付のコピーを消す
@@ -166,6 +169,10 @@ export interface Api {
   rejectRemote(id: string): Promise<void>;
   // 覚えた相手を取り消す。id は一覧の相手の id
   revokeRemote(id: string): Promise<void>;
+  // この PC がコードを入れた相手のアドレスだけを直す。id は RemoteView.peers の id
+  changeRemoteAddress(id: string, address: string): Promise<void>;
+  // この PC の鍵と覚えた相手を消す。新しい鍵は、次に接続コードを作るか入れるときにできる
+  renewRemoteKey(): Promise<void>;
   // つながっている相手のタスクの一覧。peerId は RemoteView.peers の id で、返る id は相手の PC のもの
   remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
   // つながっている相手の会話。agentId は remoteTasks が返した相手の PC のエージェントの ID

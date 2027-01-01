@@ -151,8 +151,8 @@ export async function compose(
   await sys.importEnv();
 
   const support = sys.appSupportDir();
-  // dir はエージェントから守る場所。鍵を置けないときも、守りは掛ける
-  const { dir: remoteDir, unavailable } = sys.remoteDir();
+  // dir と others はエージェントから守る場所。鍵を置けないときも、守りは掛ける。開くのは自分の dir だけ
+  const { dir: remoteDir, others, unavailable } = sys.remoteDir();
   // 置き場所の候補に使う。ghq が無ければ undefined のままにする
   const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
@@ -212,7 +212,7 @@ export async function compose(
         a,
         {
           pluginDir,
-          remoteDir,
+          secrets: [remoteDir, ...others],
           handlers: () => {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
             return orchestration;
@@ -476,8 +476,8 @@ async function refreshCatalog(
   // 取れなかった理由はアダプターがログに残す
   if (got === undefined) return;
   try {
-    await commands.saveLast(got.commands);
-    await models.saveLast(got.models);
+    await commands.saveLast("claude", got.commands);
+    await models.saveLast("claude", got.models);
   } catch (e) {
     console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
   }

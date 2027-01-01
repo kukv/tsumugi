@@ -4,6 +4,7 @@
 
 import type {
   ActivityView,
+  AI,
   AgentStatus,
   AnswerInput,
   AppliedModelView,
@@ -11,13 +12,13 @@ import type {
   AttachmentView,
   BlockerView,
   ChangesView,
+  ChoiceView,
   CommandView,
   ContextUsageView,
   CreateTaskInput,
   ItemView,
   LocationView,
   LocationsInput,
-  ModelChoiceInput,
   ModelView,
   PlanUsageView,
   PolicySavedView,
@@ -64,9 +65,10 @@ export type TsumugiRPC = {
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
       rewrite: Request<{ agentId: string; messageId: string; text: string }, void>;
-      models: Request<undefined, ModelView[]>;
+      models: Request<{ ai: AI }, ModelView[]>;
       appliedModel: Request<{ agentId: string }, AppliedModelView>;
-      setModel: Request<{ taskId: string; choice: ModelChoiceInput }, void>;
+      setModel: Request<{ agentId: string; choice: ChoiceView }, void>;
+      setSpawnModel: Request<{ taskId: string; choice: ChoiceView }, void>;
       addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
       removeAttachment: Request<{ agentId: string; attachmentId: string }, void>;
       attachmentData: Request<{ agentId: string; attachmentId: string }, AttachmentDataView>;
@@ -102,6 +104,8 @@ export type TsumugiRPC = {
       approveRemote: Request<{ id: string }, void>;
       rejectRemote: Request<{ id: string }, void>;
       revokeRemote: Request<{ id: string }, void>;
+      changeRemoteAddress: Request<{ id: string; address: string }, void>;
+      renewRemoteKey: Request<undefined, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       remoteTimeline: Request<{ peerId: string; agentId: string }, RemoteTimelineView>;
       checkLocation: Request<{ path: string }, LocationView>;

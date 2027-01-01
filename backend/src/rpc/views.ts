@@ -3,6 +3,7 @@
 
 // 区分の型。値は domain の同じ区分と揃える。
 // domain に増えた値がここに無ければ、main/views.ts の詰め替えで型検査が見つける。ここにだけ残った値は見つからないので、domain から消したらここも消す
+export type AI = "claude" | "openai";
 export type AgentRole = "agent" | "lead";
 export type AgentStatus = "stopped" | "starting" | "idle" | "working" | "waiting";
 export type ItemKind =
@@ -27,6 +28,7 @@ export type PullRequestCI = "none" | "pending" | "success" | "failure";
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
 // closed は作業が終わって閉じたか。閉じたエージェントには、開き直すまで送れない(リードはいつも false)。
 // リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
+// choice はこの会話だけに効く選択。
 export type AgentView = {
   id: string;
   role: AgentRole;
@@ -38,11 +40,12 @@ export type AgentView = {
   worktree: string;
   status: AgentStatus;
   closed: boolean;
+  choice: ChoiceView;
 };
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
-// model と effort は選んだモデルの ID とエフォート(既定なら空)。
+// spawnChoice はこれから作るエージェントが使う選択。今いるメンバーの選択は AgentView.choice。
 // agents はリード(いれば先頭)とエージェント。
 // outcomes は成果の欄に出す行を、出す順に並べたもの(ブランチを切った worktree だけ)。
 export type TaskView = {
@@ -50,8 +53,7 @@ export type TaskView = {
   name: string;
   title: string;
   workspace: string;
-  model: string;
-  effort: string;
+  spawnChoice: ChoiceView;
   agents: AgentView[];
   outcomes: OutcomeView[];
 };
@@ -182,8 +184,9 @@ export type AppliedModelView = {
   effort: string;
 };
 
-// ModelChoiceInput はタスクのモデルとエフォートの選択。空は既定。
-export type ModelChoiceInput = {
+// ChoiceView は選んだ AI、モデルの ID、エフォート。model と effort の空は既定。
+export type ChoiceView = {
+  ai: AI;
   model: string;
   effort: string;
 };
@@ -362,6 +365,8 @@ export type RemoteAgentView = {
 // request はこの PC の許可を待つ相手で、無ければ null。waitingNumber は相手の PC の許可を待つ間のこの PC の確認番号で、
 // 待っていなければ null。number は確認番号で、許可する前に両方の画面で見比べる。
 // canListTasks は相手のタスクの一覧を、canReadTimeline は相手の会話を頼めるか。
+// address はつなぎに行くアドレスで、この PC がコードを入れた相手だけにある(ほかは null)。
+// canRenewKey はこの PC の鍵を作り直せるか。
 export type RemoteView = {
   code: string;
   addresses: { name: string; address: string }[];
@@ -369,6 +374,7 @@ export type RemoteView = {
     id: string;
     name: string;
     number: string;
+    address: string | null;
     connected: boolean;
     problem: string | null;
     canListTasks: boolean;
@@ -378,4 +384,5 @@ export type RemoteView = {
   waitingNumber: string | null;
   blocked: string | null;
   listenError: string | null;
+  canRenewKey: boolean;
 };

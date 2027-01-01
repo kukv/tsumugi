@@ -5,11 +5,12 @@ import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
 
-const choice = (id: string, effort: model.Effort) => new model.Choice({ model: model.parseID(id), effort });
+const choice = (id: string, effort: model.Effort) =>
+  new model.Choice({ ai: "claude", model: model.parseID(id), effort });
 
 async function choose(e: Env, c: model.Choice): Promise<void> {
   const t = await e.store.findByAgent(e.id);
-  await e.store.update(t.id, (cur) => cur.choose(c));
+  await e.store.update(t.id, (cur) => cur.choose(e.id, c));
 }
 
 // 1 ターンを終えて、手の空いたエージェントにする。
@@ -23,11 +24,20 @@ async function idleEnv(c: model.Choice = model.defaultChoice): Promise<Env> {
 }
 
 describe("モデルとエフォートの切り替え", () => {
-  test("起動のときの指定に、タスクで選んだものが入る", async () => {
+  test("起動のときの指定に、そのエージェントで選んだものが入る", async () => {
     const e = await idleEnv(choice("opus", "high"));
     expect(e.cli.starts()[0]?.choice).toEqual(choice("opus", "high"));
     await send(e, "2 通目");
     expect(e.cli.last().choices()).toEqual([]);
+  });
+
+  test("これから作るエージェント用の選択は効かない", async () => {
+    const e = await idleEnv(choice("opus", "high"));
+    const t = await e.store.findByAgent(e.id);
+    await e.store.update(t.id, (cur) => cur.chooseSpawn(choice("haiku", "")));
+    await send(e, "2 通目");
+    expect(e.cli.last().choices()).toEqual([]);
+    expect(e.cli.starts().length).toBe(1);
   });
 
   test("手が空いていれば、次に渡す文の前に 1 回だけ切り替える", async () => {
@@ -122,8 +132,8 @@ test("プロセスが知らせた一覧を保存し、既定を先頭に置い�
   await send(e, "hello");
   const opus = new model.Model({ id: model.newID("opus"), name: "Opus", efforts: ["high"] });
   e.cli.last().emitModels([opus]);
-  await waitFor(e, "models saved", async () => (await e.mods.last()).length === 1);
-  expect((await e.m.models()).map((m) => m.name)).toEqual(["既定", "Opus"]);
+  await waitFor(e, "models saved", async () => (await e.mods.last("claude")).length === 1);
+  expect((await e.m.models("claude")).map((m) => m.name)).toEqual(["既定", "Opus"]);
 });
 
 test("添付は記録に残し、そのまま渡せる画像だけを文と一緒に送る", async () => {

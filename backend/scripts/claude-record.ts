@@ -185,7 +185,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
   const opts: StartOptions = {
     cwd: fspath.newAbs(work),
     systemPrompt: "あなたは tsumugi の録画用のエージェント。頼まれたことだけを短く行う。",
-    choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
+    choice: new model.Choice({ ai: "claude", model: model.newID("haiku"), effort: "" }),
     resume: undefined,
     resumeAt: "",
     configRoot: undefined,
@@ -201,7 +201,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
       worktree: fspath.newAbs(work),
       taskDir: fspath.zeroAbs,
       approved: async () => true,
-      secret: fspath.newAbs(path.join(tmpdir(), "remote")),
+      secrets: [fspath.newAbs(path.join(tmpdir(), "remote"))],
     },
     sandbox: undefined,
     tools: [],

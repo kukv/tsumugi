@@ -17,6 +17,14 @@ import * as schema from "./schema";
 import type { Store } from "./store";
 import { corrupt } from "./workspace";
 
+// メンバーの選択。ai はいつも書く。
+const choiceRow = schema.row({
+  ai: schema.text,
+  model: schema.optionalText, // 無ければ既定
+  effort: schema.optionalText, // 無ければ既定
+});
+type ChoiceRow = z.infer<typeof choiceRow>;
+
 // role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
 const agentRow = schema.row({
   id: schema.text,
@@ -31,6 +39,7 @@ const agentRow = schema.row({
   sessionId: schema.optionalText,
   specPending: schema.onlyTrue, // 無い行(前の版)は承認済み
   closed: schema.onlyTrue, // 無い行(前の版)は閉じていない
+  choice: choiceRow.optional(), // タスクの選択と同じなら書かない。無い行(前の版)はタスクの選択と同じ
 });
 type AgentRow = z.infer<typeof agentRow>;
 
@@ -65,9 +74,11 @@ export const taskRow = z.preprocess(
     // lead と checkouts はリードのいるタスクだけが持つ(ソロは前段の形のまま)。null と無い項目は「いない」
     lead: agentRow.optional(),
     checkouts: schema.optionalList(checkoutRow),
+    // model と effort と ai は、これから作るエージェント用の選択
     model: schema.optionalText, // 無ければ既定
     effort: schema.optionalText, // 無ければ既定
     archived: schema.onlyTrue,
+    ai: schema.optionalText, // 無ければ claude
   }),
 );
 type TaskRow = z.infer<typeof taskRow>;
@@ -82,16 +93,23 @@ function newTaskRow(t: task.Task): TaskRow {
     title: t.title?.toString(),
     dir: t.dir.toString(),
     mode: t.mode,
-    agents: t.agents.map(newAgentRow),
-    lead: o !== undefined ? newLeadRow(o) : undefined,
+    agents: t.agents.map((a) => newAgentRow(a, t.spawnChoice)),
+    lead: o !== undefined ? newLeadRow(o, t.spawnChoice) : undefined,
     checkouts: schema.unlessEmpty(t.checkouts.map(newCheckoutRow)),
-    model: t.choice.model?.toString(),
-    effort: t.choice.effort || undefined,
+    model: t.spawnChoice.model?.toString(),
+    effort: t.spawnChoice.effort || undefined,
     archived: t.archived || undefined,
+    ai: t.spawnChoice.ai === "claude" ? undefined : t.spawnChoice.ai,
   };
 }
 
-function newAgentRow(a: agent.Agent): AgentRow {
+// newChoiceRow はメンバーの選択を書く形にする。タスクの選択 spawn と同じなら書かない。
+function newChoiceRow(c: model.Choice, spawn: model.Choice): ChoiceRow | undefined {
+  if (c.equals(spawn)) return undefined;
+  return { ai: c.ai, model: c.model?.toString(), effort: c.effort || undefined };
+}
+
+function newAgentRow(a: agent.Agent, spawn: model.Choice): AgentRow {
   return {
     id: a.id.toString(),
     role: a.role,
@@ -105,11 +123,12 @@ function newAgentRow(a: agent.Agent): AgentRow {
     sessionId: a.session()?.toString(),
     specPending: a.approval !== "approved" || undefined,
     closed: a.closed || undefined,
+    choice: newChoiceRow(a.choice, spawn),
   };
 }
 
 // リードはリポとブランチを持たないので、空で書く。
-function newLeadRow(l: agent.Lead): AgentRow {
+function newLeadRow(l: agent.Lead, spawn: model.Choice): AgentRow {
   return {
     id: l.id.toString(),
     role: l.role,
@@ -123,6 +142,7 @@ function newLeadRow(l: agent.Lead): AgentRow {
     sessionId: l.session()?.toString(),
     specPending: undefined,
     closed: undefined,
+    choice: newChoiceRow(l.choice, spawn),
   };
 }
 
@@ -145,10 +165,10 @@ function taskToDomain(r: TaskRow): task.Task {
   const title = task.parseTitle(r.title ?? "");
   const dir = fspath.newAbs(r.dir);
   const mode = task.parseMode(r.mode);
-  const agents = r.agents.map(agentToDomain);
-  const lead = r.lead === undefined ? undefined : leadToDomain(r.lead);
+  const spawnChoice = choiceToDomain({ ai: r.ai ?? "claude", model: r.model, effort: r.effort });
+  const agents = r.agents.map((a) => agentToDomain(a, spawnChoice));
+  const lead = r.lead === undefined ? undefined : leadToDomain(r.lead, spawnChoice);
   const checkouts = (r.checkouts ?? []).map(checkoutToDomain);
-  const choice = new model.Choice({ model: model.parseID(r.model ?? ""), effort: model.parseEffort(r.effort ?? "") });
   return new task.Task({
     id,
     workspace: ws,
@@ -160,8 +180,16 @@ function taskToDomain(r: TaskRow): task.Task {
     agents,
     lead,
     checkouts,
-    choice,
+    spawnChoice,
     archived: r.archived ?? false,
+  });
+}
+
+function choiceToDomain(r: ChoiceRow): model.Choice {
+  return new model.Choice({
+    ai: model.parseAI(r.ai),
+    model: model.parseID(r.model ?? ""),
+    effort: model.parseEffort(r.effort ?? ""),
   });
 }
 
@@ -177,7 +205,7 @@ function taskBranch(r: TaskRow): branch.Name | undefined {
   return undefined;
 }
 
-function agentToDomain(r: AgentRow): agent.Agent {
+function agentToDomain(r: AgentRow, spawn: model.Choice): agent.Agent {
   const id = agent.parseID(r.id);
   requireRole(r, "agent");
   const worktree = fspath.newAbs(r.worktree);
@@ -194,13 +222,17 @@ function agentToDomain(r: AgentRow): agent.Agent {
     title: r.title === undefined ? undefined : agent.newTitle(r.title),
     session: sessionOf(r),
     closed: r.closed ?? false,
+    choice: r.choice === undefined ? spawn : choiceToDomain(r.choice),
   });
 }
 
-function leadToDomain(r: AgentRow): agent.Lead {
+function leadToDomain(r: AgentRow, spawn: model.Choice): agent.Lead {
   const id = agent.parseID(r.id);
   requireRole(r, "lead");
-  return agent.newLead(id, fspath.newAbs(r.worktree)).withSession(sessionOf(r));
+  return agent
+    .newLead(id, fspath.newAbs(r.worktree))
+    .withSession(sessionOf(r))
+    .withChoice(r.choice === undefined ? spawn : choiceToDomain(r.choice));
 }
 
 // requireRole は、agents にリードの行が、lead にエージェントの行が入っていれば、壊れているとして投げる。
