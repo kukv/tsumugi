@@ -69,7 +69,7 @@ import {
   contextUsageView,
   itemViews,
   modelViews,
-  planUsageView,
+  planUsageViews,
   pullRequestView,
   remoteTimelineView,
   remoteView,
@@ -250,9 +250,9 @@ export class Service {
     return commandViews(await this.d.sessions.commands(id));
   }
 
-  // planUsage はプランの使用率を返す。取り直せなければ最後に取れた値、一度も取れていなければ known が false。
-  async planUsage(): Promise<PlanUsageView> {
-    return planUsageView(await this.d.sessions.planUsage());
+  // planUsage は AI ごとのプランの使用率を返す。取り直せなければ最後に取れた値。一度も取れていない AI は入れない。
+  async planUsage(): Promise<PlanUsageView[]> {
+    return planUsageViews(await this.d.sessions.planUsage());
   }
 
   // activities はエージェント(かリード)がいま動かしているサブエージェントとプロセスを返す。止まっていれば空。
@@ -537,7 +537,8 @@ export class Service {
     }
     // 確かめた URL と開く URL を同じにするため、読んだ結果を渡す
     if (!this.d.openExternal(parsed.href)) {
-      throw new Error(`URL ${quote(url)} を開けませんでした`);
+      // この文はログに出る。URL は相手の PC から届いた会話のものかもしれないので入れない
+      throw new Error("URL を開けませんでした");
     }
   }
 

@@ -194,7 +194,7 @@ export interface Api {
   // OS のダイアログで選ばせたフォルダに SVG を保存し、付けた名前を返す。取り消したら ""
   saveSvg(text: string): Promise<string>;
   // プランの使用率。一度も取れていなければ known が false
-  planUsage(): Promise<PlanUsageView>;
+  planUsage(): Promise<PlanUsageView[]>;
   // エージェントがいま動かしているサブエージェントとプロセス。止まっていれば空
   activities(agentId: string): Promise<ActivityView[]>;
   // エージェントのコンテキストの使用率。一度も取れていなければ known が false

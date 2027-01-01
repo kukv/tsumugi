@@ -2,8 +2,7 @@
 // main.tsx が messages を Electroview.defineRPC の受け手に渡し、subscribe をイベントと窓の購読に渡す
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
 
-// remoteTimelineChanged は、相手の会話の画面を入れるまで受けない
-export type Messages = Omit<TsumugiRPC["webview"]["messages"], "remoteTimelineChanged">;
+export type Messages = TsumugiRPC["webview"]["messages"];
 
 // name のメッセージを受け始め、やめる関数を返す
 export type SubscribeMessages = <K extends keyof Messages>(
@@ -29,7 +28,7 @@ export function createMessageHub(): {
       }
     };
   return {
-    // 型で 8 種類すべてを書かせる。足し忘れると tsc が落ちる
+    // 型で 9 種類すべてを書かせる。足し忘れると tsc が落ちる
     messages: {
       agentEvent: emit("agentEvent"),
       agentStatus: emit("agentStatus"),
@@ -39,6 +38,7 @@ export function createMessageHub(): {
       windowFrame: emit("windowFrame"),
       remoteChanged: emit("remoteChanged"),
       remoteTasksChanged: emit("remoteTasksChanged"),
+      remoteTimelineChanged: emit("remoteTimelineChanged"),
     },
     subscribe: (name, listener) => {
       const set = listeners.get(name) ?? new Set();

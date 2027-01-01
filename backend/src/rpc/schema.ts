@@ -116,7 +116,7 @@ export type TsumugiRPC = {
       openUrl: Request<{ url: string }, void>;
       copyText: Request<{ text: string }, void>;
       saveSvg: Request<{ text: string }, string>;
-      planUsage: Request<undefined, PlanUsageView>;
+      planUsage: Request<undefined, PlanUsageView[]>;
       activities: Request<{ agentId: string }, ActivityView[]>;
       contextUsage: Request<{ agentId: string }, ContextUsageView>;
     };

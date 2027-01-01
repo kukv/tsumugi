@@ -9,6 +9,7 @@ import type {
   OutcomeView,
   PolicyView,
   PullRequestView,
+  RemoteTaskView,
   RemoteView,
   RepoOptionView,
   SettingsView,
@@ -931,3 +932,90 @@ export const samplePolicy: PolicyView = {
 `,
   exists: true,
 };
+
+// つないだ相手のタスク。相手が決める ID なので、手元と同じ値もありうる
+export const sampleRemoteTask: RemoteTaskView = {
+  id: "remote-task-1",
+  title: "在庫の集計",
+  agents: [
+    { id: "remote-lead", role: "lead", status: "waiting", closed: false, name: "lead", title: "lead" },
+    { id: "remote-agent", role: "agent", status: "idle", closed: false, name: "shop-api", title: "API" },
+  ],
+};
+
+// つないだ相手の会話(リード)の全部の種類の項目。ID の類は届かないので "" で、許可確認の input は要約の文
+export const sampleRemoteTimeline: ItemView[] = [
+  item({ at: "2026-12-21T10:00:00Z", role: "user", text: "在庫の集計を直して **太字にしない**", outgoing: true }),
+  item({
+    at: "2026-12-21T10:00:10Z",
+    role: "assistant",
+    text: "**API** のエージェントに頼みます。",
+    to: "shop-api",
+  }),
+  item({ at: "2026-12-21T10:00:20Z", role: "user", from: "shop-api", text: "終わりました。", outgoing: true }),
+  item({ at: "2026-12-21T10:00:30Z", role: "user", from: "@tsumugi", text: "`ws_msg` でリードに報告できます。" }),
+  item({ at: "2026-12-21T10:00:40Z", role: "user", from: "@tsumugi:user", text: "ブランチを引き継ぎました。" }),
+  item({
+    at: "2026-12-21T10:00:50Z",
+    role: "user",
+    text: "この画面です",
+    outgoing: true,
+    attachments: [
+      { id: "", name: "画面.png", size: 0, image: false },
+      { id: "", name: "server.log", size: 0, image: false },
+    ],
+  }),
+  item({
+    kind: "work",
+    at: "2026-12-21T10:01:00Z",
+    tools: [
+      {
+        id: "0",
+        name: "Bash",
+        label: "Bash",
+        input: "go test ./...",
+        output: "ok",
+        isError: false,
+        done: true,
+        peer: "",
+        text: "",
+      },
+      {
+        id: "1",
+        name: "mcp__tsumugi__ws_msg",
+        label: "エージェントに送る",
+        input: "",
+        output: "",
+        isError: false,
+        done: true,
+        peer: "shop-api",
+        text: "テストも足してください。",
+      },
+    ],
+  }),
+  item({
+    kind: "permission",
+    at: "2026-12-21T10:01:10Z",
+    toolName: "Bash",
+    input: "git push origin main",
+    permission: "allow",
+  }),
+  item({
+    kind: "permission",
+    at: "2026-12-21T10:01:20Z",
+    toolName: "SandboxNetworkAccess",
+    input: "example.com",
+    permission: "pending",
+  }),
+  item({
+    kind: "question",
+    at: "2026-12-21T10:01:30Z",
+    permission: "allow",
+    questions: [{ text: "どちらで作りますか？", header: "形", multiSelect: false, options: [], answer: "CSV" }],
+  }),
+  item({ ...sampleQuestion, at: "2026-12-21T10:01:40Z" }),
+  item({ kind: "error", at: "2026-12-21T10:01:50Z", text: "接続が中断しました" }),
+  item({ kind: "compacted", at: "2026-12-21T10:02:00Z" }),
+  item({ kind: "cleared", at: "2026-12-21T10:02:10Z" }),
+  item({ kind: "unsupported", at: "2026-12-21T10:02:20Z" }),
+];

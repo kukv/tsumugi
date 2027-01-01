@@ -205,7 +205,7 @@ describe("AI のオフ", () => {
     const e = newEnv("s1");
     const probe = spyOn(e.cli, "planUsage");
     e.setAI(claudeOff);
-    expect(await e.m.planUsage()).toBeUndefined();
+    expect(await e.m.planUsage()).toEqual(new Map());
     expect(probe).not.toHaveBeenCalled();
   });
 });

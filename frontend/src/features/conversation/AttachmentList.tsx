@@ -14,7 +14,8 @@ type Item = {
 };
 
 type Props = {
-  agentId: string;
+  // 省くと、画像でも中身を取りに行かず名前だけを出す
+  agentId?: string;
   items: Item[];
   // 渡すと、外すボタンを出す
   onRemove?: (key: string) => void;
@@ -49,7 +50,7 @@ export function AttachmentList({ agentId, items, onRemove, locked = false }: Pro
   );
 }
 
-function Preview({ agentId, view }: { agentId: string; view: AttachmentView | null }) {
+function Preview({ agentId, view }: { agentId?: string; view: AttachmentView | null }) {
   if (view === null) {
     return (
       <span className="flex size-[26px] shrink-0 items-center justify-center">
@@ -57,7 +58,7 @@ function Preview({ agentId, view }: { agentId: string; view: AttachmentView | nu
       </span>
     );
   }
-  return view.image ? <Thumbnail agentId={agentId} view={view} /> : <NoPreview />;
+  return view.image && agentId !== undefined ? <Thumbnail agentId={agentId} view={view} /> : <NoPreview />;
 }
 
 function NoPreview() {

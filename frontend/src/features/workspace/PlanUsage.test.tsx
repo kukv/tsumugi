@@ -10,10 +10,11 @@ import { PlanUsage } from "./PlanUsage";
 const at = (month: number, day: number, hour: number, minute = 0) =>
   new Date(2026, month - 1, day, hour, minute).toISOString();
 
+const fiveHour = { name: "5h", percent: 42, resetsAt: at(12, 26, 18) };
+const weekly = { name: "週", percent: 63, resetsAt: at(12, 29, 9) };
 const usage: PlanUsageView = {
-  known: true,
-  fiveHour: { known: true, percent: 42, resetsAt: at(12, 26, 18) },
-  weekly: { known: true, percent: 63, resetsAt: at(12, 29, 9) },
+  ai: "claude",
+  windows: [fiveHour, weekly],
   takenAt: at(12, 26, 14, 58),
 };
 
@@ -24,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-function renderUsage(planUsage: () => Promise<PlanUsageView>) {
+function renderUsage(planUsage: () => Promise<PlanUsageView[]>) {
   const request = vi.fn(planUsage);
   const result = renderWithApi(<PlanUsage />, { api: fakeApi({ planUsage: request }) });
   return { ...result, request };
@@ -32,9 +33,9 @@ function renderUsage(planUsage: () => Promise<PlanUsageView>) {
 
 const rows = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
-test("5 時間と週の枠に、見出しと横棒と割合とリセットの時刻を出す", async () => {
-  renderUsage(async () => usage);
-  await screen.findByRole("list", { name: "プランの使用率" });
+test("届いた枠ごとに、見出しと横棒と割合とリセットの時刻を出す", async () => {
+  renderUsage(async () => [usage]);
+  await screen.findByRole("list", { name: "Claude のプランの使用率" });
   expect(screen.getByRole("heading", { name: "Claude" })).toBeTruthy();
   expect(rows()).toEqual(["5h42%18:00 リセット", "週63%12/29 09:00 リセット"]);
   expect(screen.getAllByRole("meter").map((m) => m.getAttribute("aria-valuenow"))).toEqual(["42", "63"]);
@@ -42,31 +43,32 @@ test("5 時間と週の枠に、見出しと横棒と割合とリセットの時
   expect(screen.getByRole("list").getAttribute("title")).toBeNull();
 });
 
-test("取れていない枠は出さない", async () => {
-  renderUsage(async () => ({ ...usage, weekly: { known: false, percent: 0, resetsAt: "" } }));
-  await screen.findByRole("list");
-  expect(rows()).toEqual(["5h42%18:00 リセット"]);
-  expect(screen.getByRole("heading", { name: "Claude" })).toBeTruthy();
+test("AI ごとに見出しと枠を分けて出す", async () => {
+  const openai: PlanUsageView = { ...usage, ai: "openai", windows: [{ name: "30日", percent: 7, resetsAt: "" }] };
+  renderUsage(async () => [usage, openai]);
+  const list = await screen.findByRole("list", { name: "OpenAI のプランの使用率" });
+  expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Claude", "OpenAI"]);
+  expect(list.textContent).toBe("30日7%");
 });
 
 test("リセットの時刻が分からなければ、その文だけを出さない", async () => {
-  renderUsage(async () => ({ ...usage, fiveHour: { known: true, percent: 42, resetsAt: "" } }));
+  renderUsage(async () => [{ ...usage, windows: [{ ...fiveHour, resetsAt: "" }, weekly] }]);
   await screen.findByRole("list");
   expect(rows()).toEqual(["5h42%", "週63%12/29 09:00 リセット"]);
 });
 
 test("取った時刻が 5 分より古ければ、title に出す", async () => {
-  renderUsage(async () => ({ ...usage, takenAt: at(12, 26, 14, 54) }));
+  renderUsage(async () => [{ ...usage, takenAt: at(12, 26, 14, 54) }]);
   expect((await screen.findByRole("list")).getAttribute("title")).toBe("14:54 に取得");
 });
 
 test("前の日に取った値なら、title に日付と時刻を出す", async () => {
-  renderUsage(async () => ({ ...usage, takenAt: at(12, 25, 14, 54) }));
+  renderUsage(async () => [{ ...usage, takenAt: at(12, 25, 14, 54) }]);
   expect((await screen.findByRole("list")).getAttribute("title")).toBe("12/25 14:54 に取得");
 });
 
 test("一度も取れていなければ、何も描かない", async () => {
-  const { container, request, queryClient } = renderUsage(async () => ({ ...usage, known: false }));
+  const { container, request, queryClient } = renderUsage(async () => []);
   await waitFor(() => expect(request).toHaveBeenCalled());
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(container.innerHTML).toBe("");

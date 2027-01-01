@@ -33,9 +33,10 @@ export const appToUserSender = "@tsumugi:user";
 
 // 送り手・宛先の名前(ItemView.from / to と ToolView.peer)の表示。agents(同じタスクのエージェント)にいれば表示名、いなければ名前のまま。
 // エージェントの名前は lead と orchestrator にならない(バックエンドが <owner>-<name> にする)
-export function displayName(name: string, agents: AgentView[]): string {
+// 相手の PC のエージェント(RemoteAgentView)にも使う。表示名を渡さない版の相手は title が空なので、名前のままにする
+export function displayName(name: string, agents: Pick<AgentView, "name" | "title">[]): string {
   if (isLeadName(name)) return leadLabel;
-  return agents.find((a) => a.name === name)?.title ?? name;
+  return agents.find((a) => a.name === name)?.title || name;
 }
 
 // エージェント(リードを含む)の表示の名前

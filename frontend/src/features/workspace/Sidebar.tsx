@@ -7,6 +7,7 @@ import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
 import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
+import type { RemoteTarget } from "../remote/OpenedRemote";
 import { RemoteTasks } from "../remote/RemoteTasks";
 import { useRemoteStatus } from "../remote/useRemote";
 import { type AgentActions, AgentMenu } from "../task/AgentMenu";
@@ -14,6 +15,7 @@ import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
 import { PlanUsage } from "./PlanUsage";
+import { focusRing, Row } from "./SidebarRow";
 import { taskActivity } from "./taskStatus";
 import { waitingCount } from "./workspaceOrder";
 
@@ -30,6 +32,9 @@ type Props = {
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
+  // 開いている相手の会話。開いている間、selectedTaskId と selectedAgentId は null で渡す
+  selectedRemote: RemoteTarget | null;
+  onSelectRemote: (target: RemoteTarget) => void;
   // リモート接続を開く。設定がオフなら渡さず、行も出さない
   onRemote?: () => void;
   // アーカイブ済みのタスクを一覧に戻す
@@ -37,11 +42,19 @@ type Props = {
 } & TaskActions &
   AgentActions;
 
-const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
-
 // 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、リモート接続(設定がオンのときだけ)、設定と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
-export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRestore, ...rest }: Props) {
+export function Sidebar({
+  workspace,
+  ready,
+  switcher,
+  onSettings,
+  onRemote,
+  onRestore,
+  selectedRemote,
+  onSelectRemote,
+  ...rest
+}: Props) {
   const { version } = useApp();
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
@@ -53,7 +66,7 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRe
           <TaskRows key={task.id} task={task} {...rest} />
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
-        {onRemote && <RemoteTasks />}
+        {onRemote && <RemoteTasks selected={selectedRemote} onOpen={onSelectRemote} />}
       </ul>
       {workspace && workspace.archivedTasks.length > 0 && (
         <ArchivedTasks
@@ -165,7 +178,10 @@ function ArchivedTasks({
   );
 }
 
-type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRemote" | "onRestore"> & {
+type TaskRowsProps = Omit<
+  Props,
+  "workspace" | "ready" | "switcher" | "onSettings" | "onRemote" | "onRestore" | "selectedRemote" | "onSelectRemote"
+> & {
   task: TaskView;
 };
 
@@ -257,68 +273,6 @@ const MenuButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButton
     );
   },
 );
-
-function Row({
-  glyph,
-  label,
-  sub,
-  tooltip,
-  note,
-  selected,
-  indent = false,
-  onClick,
-  menu,
-}: {
-  glyph: ReactNode;
-  label: string;
-  // label の右に薄く添える名前(worktree の名前)
-  sub?: string;
-  tooltip?: string;
-  note: ReactNode;
-  selected: boolean;
-  indent?: boolean;
-  onClick: () => void;
-  // 右端の文言に重ねて出すメニュー。行に触れるか、行の中にフォーカスがあるか、開いているあいだ見せる
-  menu?: ReactNode;
-}) {
-  return (
-    <div className="group relative">
-      <button
-        type="button"
-        title={tooltip}
-        aria-current={selected ? "true" : undefined}
-        onClick={onClick}
-        className={cx(
-          "flex h-8 w-full items-center gap-2 rounded-control pr-2.5 text-left",
-          indent ? "pl-7" : "pl-2",
-          // 選んだ行と触れている行の明るい地では、副文字の比が 4.5:1 を割るか余裕が無いので、文字の色まで上げる
-          selected
-            ? "bg-selected font-medium [--color-ink-sub:var(--color-ink)]"
-            : "text-ink/85 group-hover:bg-hover group-hover:[--color-ink-sub:var(--color-ink)]",
-          focusRing,
-        )}
-      >
-        {glyph}
-        {/* 読み上げの名前が「名前 文言」になるよう間を空ける(flex なので見た目は変わらない) */}
-        <span className="min-w-0 flex-1 truncate">{label}</span>{" "}
-        {sub && (
-          <>
-            <span className="max-w-24 shrink-0 truncate text-2xs text-ink-sub">{sub}</span>{" "}
-          </>
-        )}
-        <span
-          className={cx(
-            "shrink-0 text-2xs",
-            !!menu && "group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0",
-          )}
-        >
-          {note}
-        </span>
-      </button>
-      {menu}
-    </div>
-  );
-}
 
 // 見る必要がある状態だけ文言を出す。ほかは印で示し、読み上げにだけ入れる。count は対応待ちの件数
 function StatusNote({ status, count }: { status: AgentStatus | "done"; count?: number }) {

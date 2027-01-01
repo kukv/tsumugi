@@ -88,6 +88,8 @@ export interface Adapter {
 
 // Process は起動済みの CLI のプロセス。
 export interface Process {
+  // このプロセスを動かす AI。
+  readonly ai: model.AI;
   // events はプロセスが終わると閉じる。読み手は 1 人だけで、1 回だけ読む(同じ流れを返すので、2 人で読むと記録を取り合う)。
   events(): AsyncIterable<timeline.Event>;
   // activities はいま動いているサブエージェントとプロセスを返す。終わったプロセスの値は当てにならない。
@@ -100,7 +102,7 @@ export interface Process {
   models(): Promise<model.Model[] | undefined>;
   // applied は実際に使われるモデルとエフォートを問い合わせる。取れなかったときは undefined。投げない。
   applied(): Promise<model.Applied | undefined>;
-  // planUsage はプランの使用率(5 時間と週の枠)を問い合わせる。上限が使えない契約(API キーなど)か、
+  // planUsage はプランの使用率を問い合わせる。上限が使えない契約(API キーなど)か、
   // 取れなかった(CLI が断った・プロセスが終わった)ときは undefined。投げない。
   planUsage(): Promise<usage.Plan | undefined>;
   // contextUsage はこのセッションのコンテキストの使用率を問い合わせる。取れなかったときは undefined。投げない。

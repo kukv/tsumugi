@@ -106,10 +106,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     copyText: async () => {},
     saveSvg: async () => "diagram.svg",
     // 使用率は既定では取れていない
-    planUsage: async () => {
-      const none = { known: false, percent: 0, resetsAt: "" };
-      return { known: false, fiveHour: none, weekly: none, takenAt: "" };
-    },
+    planUsage: async () => [],
     activities: async () => [],
     contextUsage: async () => ({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false }),
   };
