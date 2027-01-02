@@ -12,3 +12,6 @@ if (!("ResizeObserver" in globalThis)) {
     disconnect() {}
   };
 }
+
+// jsdom の窓の幅は 1024px で、右のパネルがたたまれる。全部の列が並ぶ幅にする
+if (typeof window !== "undefined") window.innerWidth = 1280;

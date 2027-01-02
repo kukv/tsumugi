@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, TaskView } from "../api/client";
 import type { RemoteTarget } from "../features/remote/OpenedRemote";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
@@ -21,6 +21,10 @@ export function useViewing() {
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
   // 開いている相手の会話。保存せず、手元の「最後に見ていたもの」にも書かない。無ければ手元の会話
   const [remoteTarget, setRemoteTarget] = useState<RemoteTarget | null>(null);
+  // 増えるたびに、一覧が今の会話の行まで親を開いて送る
+  const [revealSeq, setRevealSeq] = useState(0);
+  const reveal = useCallback(() => setRevealSeq((n) => n + 1), []);
+  const revealed = useRef<OpenTarget | null>(null);
   useAgentEvents((target) => {
     setOpenTarget(target);
     // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
@@ -44,8 +48,13 @@ export function useViewing() {
   useEffect(() => {
     const t = workspaces.flatMap((w) => w.tasks).find((x) => x.id === openTarget?.taskId);
     const a = t?.agents.find((x) => x.id === openTarget?.agentId);
-    if (t && a) seeTask(t, a);
-  }, [openTarget, workspaces, seeTask]);
+    if (!t || !a) return;
+    seeTask(t, a);
+    // ツリーを取り直すたびには開き直さない
+    if (revealed.current === openTarget) return;
+    revealed.current = openTarget;
+    reveal();
+  }, [openTarget, workspaces, seeTask, reveal]);
   const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
 
   // 出している会話をバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
@@ -106,6 +115,8 @@ export function useViewing() {
     task,
     agent,
     doneTaskIds,
+    revealSeq,
+    reveal,
     // 出している会話で、通知から送る確認
     focusRequestId: openTarget && openTarget.agentId === agent?.id ? openTarget.requestId : null,
     clearOpenTarget,

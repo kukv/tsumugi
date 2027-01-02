@@ -632,7 +632,7 @@ describe("ほかのものが開いているとき", () => {
     [
       "シート",
       async ({ user }) => {
-        await user.click(screen.getByRole("button", { name: "ワークスペース home-lab" }));
+        await user.click(screen.getByRole("button", { name: "home-lab のメニュー" }));
         await user.click(screen.getByRole("button", { name: "home-lab を削除" }));
         const sheet = await screen.findByRole("dialog", { name: "home-lab を削除しますか?" });
         const removeDir = await within(sheet).findByRole<HTMLInputElement>("checkbox", { name: /も削除/ });

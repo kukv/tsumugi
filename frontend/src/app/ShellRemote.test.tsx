@@ -120,7 +120,7 @@ test("開いている間は、右の欄とそのボタン、タスクのメニ�
   expect(screen.queryByRole("complementary", { name: "タスクの様子" })).toBeNull();
   expect(screen.queryByRole("button", { name: "右のパネル" })).toBeNull();
   expect(screen.queryByRole("button", { name: "タスクのメニュー" })).toBeNull();
-  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(within(screen.getByRole("main")).getAllByRole("textbox")).toHaveLength(1);
   expect(screen.queryByRole("textbox", { name: /^あなたとして/ })).toBeNull();
 });
 
@@ -146,8 +146,8 @@ test("選んだ印は、ID が同じでも、手元と相手のどちらかの 1
   expect(current()).toHaveLength(1);
   expect(current()[0]).toContain("相手の集計");
   expect(screen.getByRole("list", { name: "相手の PC: MAC-PC" }).querySelector('[aria-current="true"]')).toBeTruthy();
-  // 手元の同じ ID のタスクの下の行も、畳んだまま
-  expect(within(sidebar()).queryByRole("button", { name: "aurora 対応待ち" })).toBeNull();
+  // 手元の同じ ID のタスクは選んでいない扱いで、動いていないエージェントは並べない
+  expect(within(sidebar()).queryByRole("button", { name: "warden-tf 待機中" })).toBeNull();
 });
 
 type Context = Awaited<ReturnType<typeof start>>;
@@ -159,11 +159,13 @@ test.each<[string, (c: Context) => Promise<void>, string]>([
   [
     "ワークスペースのメニュー",
     async ({ user }) => {
+      await user.click(screen.getByRole("button", { name: "サイドバー" }));
       await user.click(screen.getByRole("button", { name: "ワークスペース home-lab" }));
       await user.click(screen.getByRole("button", { name: /^task-mgmt/ }));
     },
     "feat/login",
   ],
+  ["一覧のワークスペースの名前", async ({ user }) => user.click(await row("task-mgmt")), "feat/login"],
   [
     "対応待ちのメニュー",
     async ({ user }) => {
@@ -231,7 +233,6 @@ test("ワークスペースを作ると、手元の表示に戻る", async () =>
   });
   await openRemote();
 
-  await user.click(screen.getByRole("button", { name: "ワークスペース home-lab" }));
   await user.click(screen.getByRole("button", { name: "新しいワークスペース" }));
   const dialog = await screen.findByRole("dialog", { name: "新しいワークスペース" });
   await user.type(within(dialog).getByRole("textbox", { name: "名前" }), "created");
