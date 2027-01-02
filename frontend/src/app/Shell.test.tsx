@@ -842,9 +842,6 @@ async function startWithEvents(overrides: Partial<Api> = {}) {
 }
 
 const soloOther = sampleTree[1].tasks[0];
-// 通知の確認(req_01)の枠
-const requestCard = async () =>
-  (await screen.findByText("Bash git push origin fix-warden-login")).closest<HTMLElement>('[tabindex="-1"]');
 
 test("出している会話が変わるたびに、見ている会話を伝える。ツリーの取り直しでは伝え直さない", async () => {
   const setViewing = vi.fn<Api["setViewing"]>(async () => {});
@@ -880,12 +877,18 @@ test("通知から開くと、別のワークスペースの会話に変わり�
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { open, scrollIntoView } = await startWithEvents();
 
+  // 入力欄がフォーカスを取る(80ms 後)前に確認が出るよう、ここからは時計を自分で進めるときだけ進める。
+  // findBy と waitFor は止まるので使わない
+  vi.setTimerTickMode("manual");
   open(soloOther, soloOther.agents[0]);
+  await advance(10);
 
-  expect(await heading("feat/login")).toBeTruthy();
-  expect(await switcher("task-mgmt")).toBeTruthy();
-  const card = await requestCard();
-  await waitFor(() => expect(document.activeElement).toBe(card));
+  expect(screen.getByRole("heading", { level: 1, name: "feat/login" })).toBeTruthy();
+  expect(button("ワークスペース task-mgmt")).toBeTruthy();
+  // 通知の確認(req_01)の枠
+  const card = screen.getByText("Bash git push origin fix-warden-login").closest<HTMLElement>('[tabindex="-1"]');
+  expect(card).toBeTruthy();
+  expect(document.activeElement).toBe(card);
   expect(scrollIntoView).toHaveBeenCalledTimes(1);
   // 会話を開いたときに入力欄がフォーカスを取る時間が過ぎても奪われない
   await advance(120);
