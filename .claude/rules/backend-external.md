@@ -32,7 +32,7 @@ paths:
 - `run` は 0 以外の終了で投げず、`code` を返す。
 - 上限は `withTimeout(signal, ms)` で付ける。`run` を呼ぶ側の共通の助けは `proc` に置き、パッケージごとに写さない。
 - 取り消されたら子を止め(`SIGKILL`、Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。
-- claude と codex、`ws_launch` で起動するアプリ、`ws_exec` のコマンドは `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
+- claude と codex、`ws_launch` で起動するアプリ、`ws_exec` のコマンドは `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。claude と codex を強制で止めるときは、別のプロセスグループや Git Bash の中に移った子孫まで止める。止めるのは、親をたどって子孫と確かめられたものだけ。Job Object と `bun:ffi` は使わない。`killSync` は、止める処理が終わるまで待つ。
 - 孫が出力のパイプを持ったままなら、上限つきで待つのをやめ、読めた分を結果にする。
 - 実行ファイルを探すとき(`lookPath`)、作業ディレクトリと、PATH の空や相対の項目を見ない。Windows は `.exe` だけを起こし、`.cmd`/`.bat` は起こさない(claude も `claude.exe` だけ)。`cmd` が区切りを含めば、探さずにそのまま使う。
 - 標準出力と標準エラーは UTF-8 で読む。

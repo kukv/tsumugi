@@ -16,6 +16,7 @@ import { CodexAdapter } from "../src/infra/agent/codex/adapter";
 import { type LaunchGuard, newOpenGuard } from "../src/infra/agent/codex/guard";
 import { gitBash } from "../src/infra/agent/gitbash";
 import { run } from "../src/infra/proc/proc";
+import { beatCommand, plantBeat } from "./beat";
 import { type Call, check, fakeApi, type Json, listen, log, modelNames, results } from "./codex-common";
 
 const onWindows = process.platform === "win32";
@@ -268,6 +269,30 @@ async function probe(base: string, modelName: string, permissions: string, profi
   }
 }
 
+// probeKill は、ターンの途中で強制で止めても、動いていたコマンドが残らないことを確かめる。
+// コマンドは codex と別のプロセスグループ(macOS)か、Git Bash の中(Windows)で動くので、codex の起こし方が変わると残りうる。
+async function probeKill(base: string, modelName: string, permissions: string): Promise<void> {
+  // モデルへの返事を待たせて、ターンの途中のままにする
+  const beat: Call = { kind: "shell", value: beatCommand, extra: { yield_time_ms: 30_000 } };
+  const api = fakeApi(new Map([["beat", beat]]));
+  await listen(api.server, 0);
+  let p: Process | undefined;
+  try {
+    const opts = await workspace(base, (api.server.address() as AddressInfo).port, modelName, permissions);
+    const { started, isAlive } = plantBeat(opts.cwd.toString());
+    p = await new CodexAdapter(newOpenGuard({ dir: fspath.newAbs(path.join(base, "cx")) })).start(opts);
+    const turn = new Talk(p).turn("beat").catch(() => {}); // 止めるので、途中で終わる
+    if (!(await started())) throw new Error(`コマンドが始まりません ${[...api.missing].join(" / ")}`);
+    p.kill();
+    check(`${modelName}: ターンの途中で強制で止めても、コマンドが残らない`, !(await isAlive()));
+    await turn;
+  } finally {
+    p?.kill();
+    api.server.close();
+    api.server.closeAllConnections();
+  }
+}
+
 // macOS では、Codex のサンドボックスが書き込みを許す一時ディレクトリを避ける
 const parent = onWindows ? tmpdir() : path.join(homedir(), "Library", "Caches");
 const root = realpathSync.native(mkdtempSync(path.join(parent, "tcg-")));
@@ -286,13 +311,23 @@ try {
     } catch (e) {
       check(`${name}: 守りを掛けて会話を始められる`, false, String(e));
     }
+    try {
+      await probeKill(path.join(root, `k${i}`), name, userPermissions[i] ?? "");
+    } catch (e) {
+      check(`${name}: 強制で止める確かめを流せる`, false, String(e));
+    }
   }
 } catch (e) {
   check("確かめを始められる", false, String(e));
 } finally {
   removeProfile();
   // Windows では、止めた codex がファイルを放すまで少しかかる
-  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  // 止めたものがフォルダを掴んでいると消せない(EBUSY)。片づけなので、合否に含めない
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (e) {
+    console.log(`一時フォルダを消せない: ${String(e)}`);
+  }
 }
 const failed = results.filter((r) => !r.ok).length;
 if (failed > 0) console.error(`\n== 詳しい記録\n${log.join("\n").slice(-200_000)}`);

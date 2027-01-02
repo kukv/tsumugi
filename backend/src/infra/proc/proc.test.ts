@@ -2,16 +2,18 @@ import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type GroupProcess, lookPath, run, spawnGroup } from "./proc";
+import { type GroupProcess, killPosixTree, lookPath, readSync, run, spawnGroup } from "./proc";
 
 // 外のコマンドには、Mac でも Windows でも同じに動くこのテストの実行環境(bun)を使う。cmd.exe と sh を通さない。
 const node = process.execPath;
@@ -321,10 +323,17 @@ async function pids(file: string, want: number): Promise<number[]> {
 // 子は孫を 1 つ起動し(detached にしないので同じグループ・同じ木に入る)、自分と孫の pid を書く。
 // ignoreTerm なら孫は SIGTERM を無視する(SIGKILL でしか止まらない)。exitAfter ms たつと子だけ終わる(0 なら終わらない)。
 // parentIgnoreTerm なら子が SIGTERM を無視する。
+// detachGrandchild なら孫を別のプロセスグループの長にする。
 // exitAtFile があれば、子は exitAfter で終わる直前に、その時刻(Date.now())を書く。
 function parentScript(
   pidFile: string,
-  opts: { ignoreTerm?: boolean; parentIgnoreTerm?: boolean; exitAfter?: number; exitAtFile?: string } = {},
+  opts: {
+    ignoreTerm?: boolean;
+    parentIgnoreTerm?: boolean;
+    detachGrandchild?: boolean;
+    exitAfter?: number;
+    exitAtFile?: string;
+  } = {},
 ): string[] {
   const grandchild = [
     opts.ignoreTerm === true ? 'process.on("SIGTERM", () => {});' : "",
@@ -336,7 +345,7 @@ function parentScript(
       `const fs = require("node:fs");`,
       opts.parentIgnoreTerm === true ? 'process.on("SIGTERM", () => {});' : "",
       `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
-      `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "ignore", windowsHide: true });`,
+      `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "ignore", windowsHide: true, detached: ${opts.detachGrandchild === true} });`,
       opts.exitAfter
         ? `setTimeout(() => { ${opts.exitAtFile ? `fs.writeFileSync(${JSON.stringify(opts.exitAtFile)}, String(Date.now()));` : ""} process.exit(0); }, ${opts.exitAfter});`
         : "setTimeout(() => {}, 60000);",
@@ -594,4 +603,159 @@ describe("Review Focus 3", () => {
     },
     15000,
   );
+});
+
+// ps を流せない環境(サンドボックスの中など)では、子孫を調べられない
+const canList = (() => {
+  if (process.platform === "win32") return false;
+  try {
+    return readSync("/bin/ps", ["-axo", "pid="], 5000) !== "";
+  } catch {
+    return false;
+  }
+})();
+
+// Windows の Git Bash。無ければ undefined。
+const bash = [String.raw`C:\Program Files\Git\bin\bash.exe`].find((f) => process.platform === "win32" && existsSync(f));
+
+// killLeft は、テストのあとに残ったものを止める。
+function killLeft(all: readonly number[]): void {
+  for (const pid of all) if (pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+}
+
+const forces = [
+  ["kill", (p: GroupProcess) => void p.kill("SIGKILL")],
+  ["killSync", (p: GroupProcess) => p.killSync()],
+] as const;
+
+describe("強制で止める", () => {
+  // Codex は、コマンドを自分と別のプロセスグループで動かす
+  for (const [name, force] of forces) {
+    test.skipIf(!canList)(
+      `POSIX の ${name} は、別のグループの子孫も止め、別の CLI とその子孫、無関係なプロセスは止めない`,
+      async () => {
+        const dir = tempDir();
+        const all: number[] = [];
+        try {
+          const start = async (file: string) => {
+            const p = spawnGroup(
+              node,
+              parentScript(path.join(dir, file), { ignoreTerm: true, detachGrandchild: true }),
+              {
+                env: process.env,
+              },
+            );
+            const got = await pids(path.join(dir, file), 2);
+            all.push(...got);
+            return { p, got };
+          };
+          const target = await start("target");
+          const other = await start("other");
+          // spawnGroup を通さずに起こした、どの CLI の子孫でもないもの
+          const stranger = Bun.spawn([node, "-e", "setTimeout(() => {}, 60000)"]);
+          all.push(stranger.pid);
+
+          const done = exited(target.p);
+          force(target.p);
+          expect((await done).signal).toBe("SIGKILL");
+          expect(await waitFor(() => !target.got.some(alive), 5000)).toBe(true);
+          expect([...other.got, stranger.pid].map(alive)).toEqual([true, true, true]);
+        } finally {
+          killLeft(all);
+          rmSync(dir, { recursive: true, force: true });
+        }
+      },
+      20000,
+    );
+
+    // Git Bash の中で bash が起こしたコマンドは、Windows の親子が途中で切れて taskkill /T でたどれない
+    test.skipIf(bash === undefined)(
+      `Windows の ${name} は、Git Bash の中の子孫も止め、別の CLI とその子孫、無関係なプロセスは止めない`,
+      async () => {
+        const dir = tempDir();
+        const all: number[] = [];
+        try {
+          // 生死は、印のファイルが伸びるかで見る
+          const start = async (name: string) => {
+            const beat = path.join(dir, `${name}.beat`);
+            writeFileSync(
+              path.join(dir, `${name}.sh`),
+              'cat /proc/$$/winpid > "$1.pid"\nfor i in $(seq 240); do echo . >> "$1.beat"; sleep 0.25; done\n',
+            );
+            const p = spawnGroup(bash ?? "", ["-c", `bash '${name}.sh' '${name}'; echo end`], {
+              cwd: dir,
+              env: process.env,
+              gitBash: bash,
+            });
+            all.push(...(await pids(path.join(dir, `${name}.pid`), 1)));
+            const size = () => (existsSync(beat) ? statSync(beat).size : 0);
+            return { p, size };
+          };
+          const target = await start("target");
+          const other = await start("other");
+          const stranger = Bun.spawn([node, "-e", "setTimeout(() => {}, 60000)"]);
+          all.push(stranger.pid);
+
+          expect(await waitFor(() => target.size() > 0 && other.size() > 0, 5000)).toBe(true);
+          const done = exited(target.p);
+          force(target.p);
+          await done;
+          const before = [target.size(), other.size()] as const;
+          await Bun.sleep(2000);
+          expect(target.size()).toBe(before[0]);
+          expect(other.size()).toBeGreaterThan(before[1]);
+          expect(alive(stranger.pid)).toBe(true);
+          const otherDone = exited(other.p);
+          other.p.killSync();
+          await otherDone;
+        } finally {
+          killLeft(all);
+          // 止めたものがフォルダを掴んでいると消せない(EBUSY)。片づけなので、合否に含めない
+          try {
+            rmSync(dir, { recursive: true, force: true });
+          } catch {}
+        }
+      },
+      30000,
+    );
+  }
+
+  // 調べる前に SIGSTOP を送るので、調べるのに失敗しても、止まったままのものを残さない
+  for (const [why, list] of [
+    [
+      "投げても",
+      () => {
+        throw new Error("ps");
+      },
+    ],
+    ["時間切れでも", () => readSync(node, script("setTimeout(() => {}, 60000)"), 200)],
+    ["0 以外で終わっても", () => readSync(node, script("process.exit(1)"), 10000)],
+    ["読めないものを返しても", () => "?\n\n-1 -1 -1\n"],
+  ] as const) {
+    test.skipIf(process.platform === "win32")(
+      `POSIX では、子孫を調べるのが${why}、グループは SIGKILL で止まる`,
+      async () => {
+        const dir = tempDir();
+        const all: number[] = [];
+        try {
+          const p = spawnGroup(
+            node,
+            parentScript(path.join(dir, "pids"), { ignoreTerm: true, parentIgnoreTerm: true }),
+            {
+              env: process.env,
+            },
+          );
+          all.push(...(await pids(path.join(dir, "pids"), 2)));
+          const done = exited(p);
+          expect(killPosixTree(p.pid ?? 0, list)).toBe(true);
+          expect((await done).signal).toBe("SIGKILL");
+          expect(await waitFor(() => !all.some(alive), 5000)).toBe(true);
+        } finally {
+          killLeft(all);
+          rmSync(dir, { recursive: true, force: true });
+        }
+      },
+      20000,
+    );
+  }
 });

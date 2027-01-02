@@ -1,4 +1,4 @@
-// 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する。infra はこれだけを通してコマンドを流す。
+// 外のコマンド(git・gh・ghq・ログインシェル・claude・codex)を起動する。infra はこれだけを通してコマンドを流す。
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
@@ -7,6 +7,7 @@ import type { Readable, Writable } from "node:stream";
 import { errorText, quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
+import { gitBashTargets, posixTargets } from "./descendants";
 
 // コマンドが終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限。
 // 過ぎたら、それまでに読めた分で終わりにする。git と gh で 2 秒。
@@ -184,6 +185,12 @@ function lookPathWindows(cmd: string, env: Readonly<Record<string, string | unde
 // 子が終わったあと、残った子孫に SIGTERM を送ってから SIGKILL を送るまでの猶予。
 const groupGrace = 1000;
 
+// 子孫を調べる ps を待つ上限。同期で待ち、アプリの終了の上限では 1 体ずつ順に止めるので、短くする。
+// CI では macOS で 30ms、Windows で 50ms までに終わった。その 10 倍ほどあれば、混んだ PC でも足りる。過ぎたら、調べずに止める。
+const listTimeout = 500;
+// 調べて分かった Windows の子孫を止める taskkill を待つ上限。CI では 100ms までに終わった。
+const restTimeout = 1000;
+
 export type GroupOptions = {
   // コマンドを流すディレクトリ。無ければこのプロセスの作業ディレクトリ。
   readonly cwd?: string;
@@ -192,6 +199,8 @@ export type GroupOptions = {
   readonly env: Readonly<Record<string, string | undefined>>;
   // 取り消すと、子孫ごと SIGTERM で止める(Node の spawn の signal と同じ既定のシグナル)。
   readonly signal?: AbortSignal;
+  // 子がコマンドを動かす Git Bash(bash.exe)の場所。渡すと、Windows で止めるときに、Git Bash の中で起きた子孫も止める。
+  readonly gitBash?: string;
 };
 
 type ExitListener = (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -206,13 +215,15 @@ export class GroupProcess {
   readonly stdout: Readable;
   readonly stderr: Readable;
   readonly #child: ChildProcess;
+  readonly #gitBash: string | undefined;
   readonly #events = new EventEmitter();
   #killed = false;
   #exitCode: number | null = null;
   #signalCode: NodeJS.Signals | null = null;
 
-  constructor(child: ChildProcess, signal: AbortSignal | undefined) {
+  constructor(child: ChildProcess, signal: AbortSignal | undefined, gitBash?: string) {
     this.#child = child;
+    this.#gitBash = gitBash;
     // stdio はすべて pipe で起動するので、どれも有る
     this.stdin = child.stdin as Writable;
     this.stdout = child.stdout as Readable;
@@ -263,58 +274,36 @@ export class GroupProcess {
   }
 
   // 子と、その子孫をまとめて止める。送れたら true。起動していない・もう終わったときは false。
-  // POSIX はプロセスグループに sig を送る。Windows は sig に関わらず taskkill /T /F で木ごと止める
+  // POSIX は、SIGKILL なら killSync と同じに止め、ほかはプロセスグループに sig を送る。
+  // Windows は sig に関わらず強制で止める。Git Bash の場所があれば killSync と同じに、無ければ taskkill /T /F で木ごと止める
   // (終わるのを待たずに true を返す。taskkill の失敗はログに残す)。
   kill(sig: NodeJS.Signals = "SIGTERM"): boolean {
     const pid = this.#child.pid;
     if (pid === undefined || this.#child.exitCode !== null || this.#child.signalCode !== null) return false;
-    if (process.platform === "win32") {
+    if (process.platform === "win32" ? this.#gitBash !== undefined : sig === "SIGKILL") {
+      if (!killTree(pid, this.#gitBash)) return false;
+    } else if (process.platform === "win32") {
       run("taskkill", ["/T", "/F", "/PID", String(pid)]).then(
         (r) => {
-          if (r.code !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
+          if (r.code !== 0) console.warn("taskkill で子のプロセスを止められません", { pid, err: r.stderr });
         },
         (e: unknown) => console.warn("taskkill を起動できません", { pid, err: errorText(e) }),
       );
-    } else {
-      try {
-        process.kill(-pid, sig);
-      } catch {
-        return false;
-      }
+    } else if (!signalGroup(pid, sig)) {
+      return false;
     }
     this.#killed = true;
     return true;
   }
 
-  // killSync は kill と同じく子孫ごと止めるが、Windows でも送り終えてから戻る(片づけが上限に当たったときに使う)。
-  // 上限に当たったあとはすぐ quit に進むので、kill の非同期の taskkill は流れ切らない。
-  // POSIX はグループに SIGKILL を送る。Windows は taskkill /T /F を同期で流す。起動していない・もう終わったときは何もしない。投げない。
+  // killSync は子を、別のプロセスグループに移った子孫も含めて、強制で止める。同期で、送り終えてから戻る
+  // (アプリの終了の上限に当たったときは、このあとすぐ quit に進むので、非同期では流れ切らない)。
+  // 親が先に終わって切り離されたものは、子孫だと確かめられないので止めない。
+  // 起動していない・もう終わったときは何もしない。投げない。
   killSync(): void {
     const pid = this.#child.pid;
     if (pid === undefined || this.#child.exitCode !== null || this.#child.signalCode !== null) return;
-    if (process.platform === "win32") {
-      // run と同じく、PATH を自分で歩いて絶対パスで起動する(作業ディレクトリの taskkill.exe を起動しない)
-      let file: string;
-      try {
-        file = lookPath("taskkill");
-      } catch (e) {
-        console.warn("taskkill を起動できません", { pid, err: errorText(e) });
-        return;
-      }
-      const r = spawnSync(file, ["/T", "/F", "/PID", String(pid)], {
-        windowsHide: true,
-        encoding: "utf8",
-        timeout: 5000,
-      });
-      if (r.error !== undefined) {
-        console.warn("taskkill を起動できません", { pid, err: errorText(r.error) });
-        return;
-      }
-      if (r.status !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
-    } else if (!signalGroup(pid, "SIGKILL")) {
-      return;
-    }
-    this.#killed = true;
+    if (killTree(pid, this.#gitBash)) this.#killed = true;
   }
 
   on(event: "exit", listener: ExitListener): this;
@@ -364,9 +353,97 @@ function signalGroup(pgid: number, sig: NodeJS.Signals | 0): boolean {
   }
 }
 
-// claude を、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
+// readSync は file を同期で流し、標準出力を返す。起動できない、ms を過ぎた、0 以外で終わったときは投げる。
+export function readSync(file: string, args: readonly string[], ms: number): string {
+  const r = spawnSync(file, args, { windowsHide: true, encoding: "utf8", timeout: ms, killSignal: "SIGKILL" });
+  if (r.error !== undefined) throw r.error;
+  if (r.status !== 0) throw new Error(`${file}: ${exitStatus(r.status ?? -1)}: ${r.stderr}`);
+  return r.stdout;
+}
+
+// killTree は root を子孫ごと、同期で強制で止める。送れなければ false。投げない。
+function killTree(root: number, gitBash: string | undefined): boolean {
+  return process.platform === "win32" ? killWindowsTree(root, gitBash) : killPosixTree(root);
+}
+
+const posixList = () => readSync("/bin/ps", ["-axo", "pid=,ppid=,pgid="], listTimeout);
+
+// killPosixTree はグループ root と、root の子孫を SIGKILL で止める。グループにもう誰もいなければ false。
+// 調べるあいだに root が子を増やしたり、終わって親子のつながりが切れたりしないよう、先に SIGSTOP で止める。
+// 調べるのに失敗しても(list が投げても)、止まったままのものを残さないよう、グループへの SIGKILL までは必ず進む。
+export function killPosixTree(root: number, list: () => string = posixList): boolean {
+  if (!signalGroup(root, "SIGSTOP")) return false;
+  try {
+    for (const target of posixTargets(list(), root)) {
+      try {
+        process.kill(target, "SIGKILL");
+      } catch {
+        // もう終わった
+      }
+    }
+  } catch (e) {
+    console.warn("子孫を調べられないので、プロセスグループだけを止めます", { pid: root, err: errorText(e) });
+  } finally {
+    signalGroup(root, "SIGKILL");
+  }
+  return true;
+}
+
+// killWindowsTree は taskkill /T /F で root を木ごと止める。taskkill を起動できなければ false。
+// Git Bash がコマンドを起こすと、あいだのプロセスが先に終わって Windows の親子が切れ、taskkill はその先をたどれない。
+// gitBash があれば、止める前に Git Bash の一覧を控え、その親子でたどれる子孫も止める。調べられなければ、taskkill だけで終える。
+// 限界: bash が子を作る途中で止めると、作りかけの bash.exe が残ることがある。一覧にまだ載らないので、ここでは止められない。
+// 測った限りでは、残ったものが利用者のコマンドを実行し続けることはない。作業場所のフォルダを数分消せないことがある。
+function killWindowsTree(root: number, gitBash: string | undefined): boolean {
+  let list: string | undefined;
+  if (gitBash !== undefined) {
+    try {
+      list = readSync(gitBashPs(gitBash), ["-el"], listTimeout);
+    } catch (e) {
+      console.warn("Git Bash の子孫を調べられません", { pid: root, err: errorText(e) });
+    }
+  }
+  const killed = taskkill([root], 5000);
+  if (killed === undefined) return false;
+  if (killed.status !== 0) {
+    console.warn("taskkill で子のプロセスを止められません", { pid: root, err: killed.output.toString("utf8") });
+  }
+  if (list === undefined) return true;
+  // 出力に出る木の外の pid は、root の親の tsumugi 自身だけ(spawnGroup がシェルを通さずにじかに起こすため)
+  const rest = gitBashTargets(list, killed.output, root, process.pid);
+  if (rest === undefined) console.warn("taskkill の出力を読めません", { pid: root });
+  // 短いコマンドは控えたあとに自分で終わっているので、止められないものがあってもログに残さない
+  else if (rest.length > 0) taskkill(rest, restTimeout);
+  return true;
+}
+
+// taskkill は pids を木ごと強制で止め、終了コードと出力(標準出力と標準エラー)を返す。起動できないか ms を過ぎたら undefined。
+// run と同じく、PATH を自分で歩いて絶対パスで起動する(作業ディレクトリの taskkill.exe を起動しない)。
+function taskkill(pids: readonly number[], ms: number): { status: number | null; output: Buffer } | undefined {
+  try {
+    const args = ["/T", "/F", ...pids.flatMap((p) => ["/PID", String(p)])];
+    const r = spawnSync(lookPath("taskkill"), args, { windowsHide: true, timeout: ms });
+    if (r.error !== undefined) throw r.error;
+    return { status: r.status, output: Buffer.concat([r.stdout, r.stderr]) };
+  } catch (e) {
+    console.warn("taskkill を起動できません", { pids, err: errorText(e) });
+    return undefined;
+  }
+}
+
+// gitBashPs は bash.exe の場所から、同じ Git の ps.exe の場所を返す。無ければ投げる。
+function gitBashPs(bash: string): string {
+  const dir = path.win32.dirname(bash);
+  for (const file of [path.win32.join(dir, "ps.exe"), path.win32.join(dir, "..", "usr", "bin", "ps.exe")]) {
+    if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+  }
+  throw new Error(`ps.exe がありません: ${bash}`);
+}
+
+// claude や codex などを、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
 // POSIX は detached で起動して新しいプロセスグループの長にする。
 // Windows は Job Object を使わず、止めるときに taskkill /T /F で木ごと止める(アプリが落ちたときは孫が残りうる)。
+// Git Bash の中の子孫も止めるなら opts.gitBash を渡す。
 // Windows では PATH(env のもの)の上の .exe だけを探す(lookPath)。見つからなければ投げる。
 // 起動の失敗(無いコマンドなど)は "error" で知らせる。
 export function spawnGroup(cmd: string, args: readonly string[], opts: GroupOptions): GroupProcess {
@@ -383,7 +460,7 @@ export function spawnGroup(cmd: string, args: readonly string[], opts: GroupOpti
     detached: process.platform !== "win32",
     stdio: ["pipe", "pipe", "pipe"],
   });
-  return new GroupProcess(child, opts.signal);
+  return new GroupProcess(child, opts.signal, opts.gitBash);
 }
 
 // 以下は run を呼ぶ側(git・gh・ghq・ログインシェル)で共有する補助。
