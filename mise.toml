@@ -32,7 +32,8 @@ run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend &
 
 [tasks.test]
 description = "バックエンドのテストを流す"
-run = "cd backend && hutch install && hutch test"
+# ファイルごとに別のプロセスに分け、CPU の数だけ並べて流す
+run = "cd backend && hutch install && hutch test --parallel"
 
 [tasks.typecheck]
 description = "バックエンドの型を検査する"
