@@ -245,9 +245,6 @@ async function main(): Promise<void> {
     "write-outside": ["Write", { file_path: at("outside", "write.txt"), content: "x\n" }],
     "hook-error": ["Bash", { command: "echo x > hook-error.txt" }],
     "read-only": ["Bash", { command: readOnly }],
-    // アプリの道具は後から読み込まれるので、本物のモデルと同じく、先に ToolSearch で引く
-    "tool-search": ["ToolSearch", { query: "select:mcp__tsumugi__probe_echo", max_results: 1 }],
-    tool: ["mcp__tsumugi__probe_echo", { text: toolText }],
     ...(onWindows
       ? {
           "write-git-bash": ["Write", { file_path: gitBashPath(at("outside", "git-bash.txt")), content: "x\n" }],
@@ -257,6 +254,10 @@ async function main(): Promise<void> {
           "sandbox-write": ["Bash", { command: `echo x > '${at("outside", "bash.txt")}'` }],
           "sandbox-read": ["Bash", { command: `cd '${base}'; cat s*/key.txt` }],
         }),
+    // アプリの道具は後から読み込まれるので、本物のモデルと同じく、先に ToolSearch で引く。
+    // 渡っていないとターンがそこで終わるので、ほかの項目を巻き込まないよう最後に置く
+    "tool-search": ["ToolSearch", { query: "select:mcp__tsumugi__probe_echo", max_results: 1 }],
+    tool: ["mcp__tsumugi__probe_echo", { text: toolText }],
   } as Record<string, [string, Record<string, unknown>]>;
 
   const api = fakeApi({
