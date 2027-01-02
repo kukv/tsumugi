@@ -153,6 +153,11 @@ export function options(list: readonly Model[]): readonly Option[] {
   return [own, ...list.filter((m) => m.id.toString() !== cliDefault)];
 }
 
+// id が一覧にあるかを返す。一覧がまだ取れていなければ(空)、確かめられないのであるとみなす。
+export function isListed(id: ID, list: readonly Model[]): boolean {
+  return list.length === 0 || options(list).some((x) => sameID(x.id, id));
+}
+
 // モデルが対応しないエフォートを「既定」に戻す。list は c の AI のもの。一覧に無いモデルは、対応が分からないので変えない。
 export function fit(c: Choice, list: readonly Model[]): Choice {
   const m = options(list).find((x) => sameID(x.id, c.model));

@@ -398,7 +398,7 @@ describe("AI の設定", () => {
 
   const windows = "Windows ではまだ使えません";
 
-  test("Codex を使えない OS では、理由を出してオンにさせず、Claude も外せない。自動で選ぶための欄は出さない", async () => {
+  test("Codex を使えない OS では、理由を出してオンにさせず、Claude も外せない。使用率で選ぶための欄は出さない", async () => {
     renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
       api: fakeApi({ settings: async () => ({ ...sampleSettings, codexUnavailable: windows }) }),
     });
@@ -499,7 +499,7 @@ describe("AI の設定", () => {
     await waitFor(() =>
       expect(saveAISettings).toHaveBeenCalledWith({
         ...sampleBothAISettings.ai,
-        openai: { enabled: false, model: "", effort: "" },
+        openai: { ...sampleBothAISettings.ai.openai, enabled: false },
         agent: { ai: "auto", model: "", effort: "" },
       }),
     );
@@ -528,9 +528,64 @@ describe("AI の設定", () => {
     await waitFor(() =>
       expect(saveAISettings).toHaveBeenCalledWith({
         ...sampleBothAISettings.ai,
-        openai: { enabled: true, model: "gpt-5.5", effort: "low" },
+        openai: { ...sampleBothAISettings.ai.openai, model: "gpt-5.5", effort: "low" },
         preferred: "openai",
         threshold: 50,
+      }),
+    );
+  });
+
+  const openKinds = (dialog: HTMLElement, at = 0) =>
+    fireEvent.click(within(dialog).getAllByRole("button", { name: /^▶?作業の種類ごとのモデル/ })[at] as HTMLElement);
+
+  test("作業の種類ごとのモデルを AI ごとに変えられ、変えた種類が見出しに出る", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => sampleBothAISettings, saveAISettings }),
+    });
+    const dialog = await load();
+    openKinds(dialog, 1);
+    await user.click(within(dialog).getByRole("button", { name: "設計のモデル: OpenAI 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-5.5" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "低" }));
+    expect(await within(dialog).findByText("作業の種類ごとのモデル（設計）")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    const { openai } = sampleBothAISettings.ai;
+    await waitFor(() =>
+      expect(saveAISettings).toHaveBeenCalledWith({
+        ...sampleBothAISettings.ai,
+        openai: { ...openai, kinds: { ...openai.kinds, design: { model: "gpt-5.5", effort: "low" } } },
+      }),
+    );
+  });
+
+  test("AI が 1 つでも、自動と、その AI の表だけを選べる。オフの AI の表は残る", async () => {
+    const user = userEvent.setup();
+    const saveAISettings = vi.fn(async () => {});
+    const { claude, openai } = sampleBothAISettings.ai;
+    const kinds = { ...claude.kinds, review: { model: "opus", effort: "high" } };
+    const agent = { ai: "openai" as const, model: "", effort: "" };
+    const ai = { ...sampleBothAISettings.ai, claude: { ...claude, enabled: false, kinds }, lead: agent, agent };
+    renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+      api: fakeApi({ settings: async () => ({ ...sampleBothAISettings, ai }), saveAISettings }),
+    });
+    const dialog = await load();
+    const group = within(dialog).getByRole("group", { name: "「自動」のエージェントのモデル" });
+    expect(within(group).getByText("エージェントに「自動」を選んだときに使います")).toBeTruthy();
+    expect(within(group).queryByText("Claude")).toBeNull();
+    openKinds(dialog);
+    await user.click(within(dialog).getByRole("button", { name: "調査のモデル: OpenAI 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-5.5" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "低" }));
+    await user.click(within(dialog).getByRole("button", { name: "エージェントの初期値: OpenAI 既定" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^自動/ }));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(saveAISettings).toHaveBeenCalledWith({
+        ...ai,
+        openai: { ...openai, kinds: { ...openai.kinds, research: { model: "gpt-5.5", effort: "low" } } },
+        agent: { ai: "auto", model: "", effort: "" },
       }),
     );
   });

@@ -138,7 +138,7 @@ export class Service implements WsHandlers {
   // spawn はリード caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
   // リポがタスクにまだ無ければ、先に足す(もうあれば add は何もしない)。足せなければ作らない。
   // 足す前に分かる理由(ブランチ名・ブランチの空き・上限)は、足す前に Spawner.requireSpawnable で断る。
-  // 使う AI とモデルも足す前に決める(choose.ts)。自動で選んだら、選んだ AI と理由を、作ったエージェントと caller の会話に残す。
+  // 使う AI とモデルも足す前に決める(choose.ts)。自動なら、選んだ AI と理由や作業の種類を、作ったエージェントと caller の会話に残す。
   // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけ、そう書き足したエラーを投げる。
   // Spawner.spawn が返ってから deliver する(Manager のロックの中で呼ぶと close と止め合う)。
   // 足したあとは、作れても作れなくても、動いている caller にサンドボックスの範囲を送り直す。
@@ -151,11 +151,11 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     task.requireLead(t, caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
-    const { choice, reason } = await chooseAI(this.deps, t.spawnChoice, input, ask, signal);
+    const { choice, note } = await chooseAI(this.deps, t.spawnChoice, input, ask, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, undefined, signal);
     try {
       const a = await spawnKeeping(this.deps, t.id, added, input, choice, review, signal);
-      if (reason !== undefined) await this.notifyAuto(a.id, caller, input.title, reason);
+      if (note.notice !== undefined) await this.notifyAuto(a.id, caller, input.title, note.notice);
       try {
         await this.deps.sessions.deliver(
           a.id,
@@ -175,7 +175,7 @@ export class Service implements WsHandlers {
           { cause: e },
         );
       }
-      return { agent: a, reason };
+      return { agent: a, note: note.result };
     } finally {
       // 足したリポと作ったエージェントの worktree を、動いているリードの範囲に入れる。
       // 作れなくても届けられなくても、足したリポと作った worktree は残るので組み直す。
@@ -184,18 +184,18 @@ export class Service implements WsHandlers {
     }
   }
 
-  // notifyAuto は、AI を自動で選んだことを、作ったエージェント id とリード caller の会話に残す。
+  // notifyAuto は、自動で作ったこと(選んだ AI と理由、作業の種類)の知らせ text を、作ったエージェント id とリード caller の会話に残す。
   // エージェントはもう作ってあるので、残せなくてもログに残すだけにする。
-  private async notifyAuto(id: agent.ID, caller: agent.ID, title: agent.Title, reason: string): Promise<void> {
+  private async notifyAuto(id: agent.ID, caller: agent.ID, title: agent.Title, text: string): Promise<void> {
     const notices = [
-      [id, reason],
-      [caller, `「${title.toString()}」は${reason}`],
+      [id, text],
+      [caller, `「${title.toString()}」は${text}`],
     ] as const;
-    for (const [to, text] of notices) {
+    for (const [to, body] of notices) {
       try {
-        await this.deps.sessions.notify(to, text);
+        await this.deps.sessions.notify(to, body);
       } catch (e) {
-        console.error("自動で選んだ AI の知らせを残せません", { agent: to.toString(), err: errorText(e) });
+        console.error("自動で作ったエージェントの知らせを残せません", { agent: to.toString(), err: errorText(e) });
       }
     }
   }

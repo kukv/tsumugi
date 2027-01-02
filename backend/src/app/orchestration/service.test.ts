@@ -58,7 +58,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
       true,
       allow,
     );
-    expect(got).toEqual({ agent: created, reason: undefined });
+    expect(got).toEqual({ agent: created, note: undefined });
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
     const calls = e.log.calls();
     const sp = at(calls, 2);

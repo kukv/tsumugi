@@ -1,8 +1,16 @@
-import type { AI, AppliedModelView, ChoiceView, SpawnChoiceView } from "../../api/client";
+import type { AI, AppliedModelView, ChoiceView, SpawnChoiceView, WorkKind } from "../../api/client";
 
 export const aiNames: Record<AI, string> = { claude: "Claude", openai: "OpenAI" };
 
-// 使用率を見て AI を選ぶ選択
+// 作業の種類。並べる順
+export const workKindNames: [WorkKind, string][] = [
+  ["research", "調査"],
+  ["design", "設計"],
+  ["implementation", "実装"],
+  ["review", "レビュー"],
+];
+
+// エージェントを作るときに、使用率で AI を、作業の種類でモデルを決める選択
 export const autoChoice: SpawnChoiceView = { ai: "auto", model: "", effort: "" };
 export const autoLabel = "自動";
 

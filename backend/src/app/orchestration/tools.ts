@@ -6,6 +6,7 @@ import * as branch from "../../domain/branch/branch";
 import { errorText, ValidationError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
 import type * as task from "../../domain/task/task";
+import * as work from "../../domain/work/work";
 import type { Ask, ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -24,16 +25,18 @@ export type SpawnInput = {
   // undefined は「渡していない」。
   readonly branch: branch.Name | undefined;
   readonly instruction: string;
+  // 作業の種類。undefined は「渡していない」。
+  readonly kind: work.Kind | undefined;
   // 利用者が指定した AI、モデル、エフォート。undefined は「渡していない」。
   readonly ai: model.AI | undefined;
   readonly model: model.ID | undefined;
   readonly effort: model.Effort | undefined;
 };
 
-// Spawned は spawn の結果。reason は AI を自動で選んだときだけの、選んだ AI と理由の文。
+// Spawned は spawn の結果。note は結果に添える、AI とモデルの決まり方の文。伝えることが無ければ undefined。
 export type Spawned = {
   readonly agent: agent.Agent;
-  readonly reason: string | undefined;
+  readonly note: string | undefined;
 };
 
 // AddInput は ws_add の入力。
@@ -227,7 +230,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
     tools.push({
       name: "ws_spawn",
       description:
-        "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。ai・model・effort は、利用者が指定したときだけ渡す(渡さなければ、アプリが利用者の設定と使用率から決める)。断られたら、別の値で勝手にやり直さず、どうするかを利用者に聞く。",
+        "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。ai・model・effort は、利用者が指定したときだけ渡す(渡さなければ、アプリが利用者の設定などから決める)。断られたら、別の値で勝手にやり直さず、どうするかを利用者に聞く。",
       input: {
         repo: {
           description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
@@ -244,6 +247,11 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           optional: true,
         },
         instruction: { description: "エージェントに渡す最初の指示", optional: false },
+        kind: {
+          description:
+            "作業の種類。いつも渡す。research(調べるだけで、変更しない)、design(設計や spec をまとめるまで)、implementation(コードや文書を変える)、review(できた変更を確かめて指摘する)のどれか。複数にまたがるなら、最後に出すものの種類にする(調べて実装まで、なら implementation)。どれにも当たらなければ implementation",
+          optional: true,
+        },
         ai: {
           description: "使う AI。claude か openai。利用者がこのエージェントの AI を指定したときだけ渡す",
           optional: true,
@@ -262,15 +270,17 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         // 空は「渡していない」
         const raw = args["branch"] ?? "";
         const br = raw === "" ? undefined : branch.newName(raw);
+        const kind = args["kind"] ?? "";
         const input: SpawnInput = {
           repo: args["repo"] ?? "",
           title: agent.newTitle(args["title"] ?? ""),
           branch: br,
           instruction: args["instruction"] ?? "",
+          kind: kind === "" ? undefined : work.parseKind(kind),
           ...askedChoice(args),
         };
-        const { agent: a, reason } = await h.spawn(caller, input, review, ask, signal);
-        return ok(reason === undefined ? a.name.toString() : `${a.name.toString()}\n${reason}`);
+        const { agent: a, note } = await h.spawn(caller, input, review, ask, signal);
+        return ok(note === undefined ? a.name.toString() : `${a.name.toString()}\n${note}`);
       }),
     });
     tools.push({
