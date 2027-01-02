@@ -360,11 +360,3 @@ jobs:
       - name: Guard smoke
         working-directory: backend
         run: bun scripts/claude-guard-smoke.ts
-
-      # 一時的なもの。時間を測るだけ
-      - name: PowerShell timing (temporary)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        continue-on-error: true
-        timeout-minutes: 7
-        working-directory: backend
-        run: bun scripts/ps-time.ts

@@ -448,7 +448,9 @@ let findingOwnLine: Promise<void> | undefined;
 export function findOwnLine(): Promise<void> {
   findingOwnLine ??= (async () => {
     try {
-      const script = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+      // .NET をじかに使う。Get-CimInstance はモジュールを読み込むので、PowerShell のキャッシュが無いと 10 秒以上かかる
+      const query = "[wmisearcher]'SELECT ProcessId, ParentProcessId FROM Win32_Process'";
+      const script = `foreach ($p in (${query}).Get()) { "$($p['ProcessId']) $($p['ParentProcessId'])" }`;
       const args = ["-NoProfile", "-NonInteractive", "-Command", script];
       const r = await run("powershell", args, { signal: AbortSignal.timeout(30_000) });
       const found = ancestors(r.stdout, process.pid);
