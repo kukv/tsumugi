@@ -16,7 +16,7 @@ const appliedRow = schema.row({
   effort: schema.text,
   name: schema.text,
   appliedEffort: schema.text,
-  ai: schema.text,
+  ai: schema.optionalText,
 });
 type AppliedRow = z.infer<typeof appliedRow>;
 
