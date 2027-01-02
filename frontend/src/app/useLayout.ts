@@ -5,18 +5,20 @@ export type Column = "list" | "panel";
 
 // 一覧と右のパネルの出し方。窓に入らなければたたみ、広げたら利用者の選択に戻す。
 // 狭いまま開いたものは、会話の上に重ねて出す(peek)
-export function useLayout() {
+// onNarrow は、窓の幅が変わるときに、描き直す前に呼ぶ。たたむ列の中にフォーカスがあれば移すため
+export function useLayout(onNarrow: (fit: { list: boolean; panel: boolean }) => void) {
   const [width, setWidth] = useState(() => window.innerWidth);
   const [want, setWant] = useState({ list: true, panel: true });
   const [peek, setPeek] = useState<Column | null>(null);
   useEffect(() => {
     const onResize = () => {
+      onNarrow(fitLayout(window.innerWidth, want));
       setWidth(window.innerWidth);
       setPeek(null);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
+  }, [want, onNarrow]);
   const docked = fitLayout(width, want);
   const shown = { list: docked.list || peek === "list", panel: docked.panel || peek === "panel" };
 

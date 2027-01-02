@@ -23,6 +23,9 @@ export type TaskRowsProps = {
   // 完了(作業が終わり、まだ見ていない)のタスク
   doneTaskIds: string[];
   works: ReadonlyMap<string, CurrentWorkView>;
+  // 開いている「クローズ済み」と「アーカイブ済み」。絞り込みで行が外れても残すので、一覧が持つ
+  isOpened: (key: string) => boolean;
+  toggleOpened: (key: string) => void;
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
 } & TaskActions &
@@ -35,6 +38,8 @@ export function TaskRows({
   selectedAgentId,
   doneTaskIds,
   works,
+  isOpened,
+  toggleOpened,
   onSelect,
   onCloseAgent,
   onReopenAgent,
@@ -47,7 +52,8 @@ export function TaskRows({
   const { lead, open, closed } = visibleAgents(task, selected);
   const current = (a: AgentView) => selected && a.id === selectedAgentId;
   const detailOf = (a: AgentView | null) => {
-    const work = a && works.get(a.id);
+    // 取り直しに失敗すると古い文が残るので、動いている行にだけ出す
+    const work = a && (a.status === "starting" || a.status === "working" || a.status === "waiting") && works.get(a.id);
     return work ? { detail: work.text, detailTitle: work.detail } : {};
   };
   const agentRow = (agent: AgentView, indent: boolean, note: ReactNode = <StatusNote status={agent.status} />) => (
@@ -115,7 +121,12 @@ export function TaskRows({
       )}
       {closed.length > 0 && (
         <div className="pl-5">
-          <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
+          <Disclosure
+            quiet
+            open={isOpened(`closed:${task.id}`)}
+            onOpenChange={() => toggleOpened(`closed:${task.id}`)}
+            summary={<span>クローズ済み {closed.length}</span>}
+          >
             <ClosedAgents
               agents={closed}
               row={(a, note) => agentRow(a, false, note)}

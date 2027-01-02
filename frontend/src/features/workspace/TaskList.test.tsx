@@ -262,8 +262,11 @@ test("絞り込むと当たった行とその親だけが出て、たたんで�
 
 test("絞り込んでも、色と ⌘ の番号は元の並びのまま", async () => {
   const { user } = renderList({ workspaces: sampleManyWorkspaces });
+  const colorOf = () => button("blog").querySelector('[aria-hidden="true"]')?.className;
+  const before = colorOf();
   await user.type(filter(), "blog");
   expect([...document.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["⌘4"]);
+  expect(colorOf()).toBe(before);
 });
 
 test("どこにも当たらなければ「見つかりません」を出す", async () => {
@@ -540,4 +543,43 @@ test("相手の PC のタスクも名前で絞り込み、当たるタスクの�
   await user.type(filter(), "renov");
   expect(screen.queryByText("在庫の集計")).toBeNull();
   expect(screen.queryByText(/^相手の PC:/)).toBeNull();
+});
+
+test("グループがあってもタスクが無ければ「まだありません」を出す", () => {
+  renderList({ workspaces: [{ ...sampleTree[0], groups: [{ id: "g", title: "通知" }], tasks: [] }] });
+  expect(screen.getByText("まだありません")).toBeTruthy();
+});
+
+test("絞り込みで外れても、開いた「アーカイブ済み」と「クローズ済み」は開いたまま", async () => {
+  const task = {
+    ...sampleTeamTask,
+    agents: sampleTeamTask.agents.map((a) =>
+      a.name === "warden-tf" ? { ...a, status: "stopped" as const, closed: true } : a,
+    ),
+  };
+  const all = [{ ...sampleTree[0], groups: [], tasks: [task], archivedTasks: [{ ...sampleTask, id: "old" }] }];
+  const { user } = renderList({ workspaces: all, selectedTaskId: task.id });
+  await user.click(button("アーカイブ済み 1"));
+  await user.click(button("クローズ済み 1"));
+  await user.type(filter(), "zzz");
+  await user.keyboard("{Escape}");
+  expect(button("アーカイブ済み 1").getAttribute("aria-expanded")).toBe("true");
+  expect(button("クローズ済み 1").getAttribute("aria-expanded")).toBe("true");
+});
+
+test("今やっていることは、待機中の行には出さない", async () => {
+  const currentWorks = vi.fn(async () => [{ agentId: sampleTask.agents[0].id, text: "古い作業", detail: "" }]);
+  const idle = { ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "idle" as const }] };
+  renderList({ workspaces: withTasks(idle) }, { api: fakeApi({ currentWorks }) });
+  await waitFor(() => expect(currentWorks).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByText("古い作業")).toBeNull();
+});
+
+test.each<[Platform, string]>([
+  ["mac", "絞り込み（⌘O）"],
+  ["windows", "絞り込み（Ctrl+O）"],
+])("%s では絞り込みの欄に「%s」と案内を出す", (platform, placeholder) => {
+  renderList({}, { platform });
+  expect(filter().getAttribute("placeholder")).toBe(placeholder);
 });

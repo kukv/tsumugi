@@ -1432,3 +1432,101 @@ test("ワークスペースの名前を変えると、画面の名前が替わ�
   await user.click(button("対応待ち 2 件"));
   expect((await screen.findAllByText(/^自宅 \/ /)).length).toBeGreaterThan(0);
 });
+
+// 狭い窓にして、重ねた一覧を開く
+async function startPeek(overrides: Partial<Api> = {}) {
+  onTestFinished(() => void (window.innerWidth = 1280));
+  const result = await start(overrides);
+  resize(800);
+  await result.user.click(button("サイドバー"));
+  return result;
+}
+const list = () => screen.queryByRole("navigation");
+
+test("重ねた一覧から「名前を変更」を選ぶと、一覧を閉じて見出しの欄を出す", async () => {
+  const { user } = await startPeek();
+  await user.click(button("add-renovate のメニュー"));
+  await user.click(button("名前を変更"));
+  await waitFor(() => expect(list()).toBeNull());
+  await waitFor(() => expect(document.activeElement?.matches("main input")).toBe(true));
+});
+
+test("重ねた一覧で今開いている会話を選ぶと、入力欄にフォーカスが移る", async () => {
+  const { user } = await startPeek();
+  await user.click(await row(/^fix-warden-login 対応待ち/));
+  expect(list()).toBeNull();
+  await composerFocused("warden-tf");
+});
+
+test("重ねた一覧は、タスクを作ったあとに閉じる", async () => {
+  const { user } = await startPeek({ createTask: async () => sampleTask });
+  await user.click(button("新しいタスク"));
+  const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
+  await user.type(within(dialog).getByRole("textbox", { name: "タスク名" }), "x");
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
+  await noDialog();
+  expect(list()).toBeNull();
+});
+
+test("重ねた一覧は ⌘2 で移ると閉じ、中にあったフォーカスは入力欄へ移る", async () => {
+  const { user } = await startPeek();
+  act(() => screen.getByRole("textbox", { name: "絞り込み" }).focus());
+  await press(user, "{Meta>}2{/Meta}");
+  expect(await heading("feat/login")).toBeTruthy();
+  expect(list()).toBeNull();
+  await waitFor(() => expect(document.activeElement?.matches("main textarea")).toBe(true));
+});
+
+test("重ねた右のパネルで会話を選ぶと、パネルを閉じる", async () => {
+  onTestFinished(() => void (window.innerWidth = 1280));
+  const { user } = await start();
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
+  resize(1100);
+  await user.click(button("右のパネル"));
+  await user.click(within(panel() as HTMLElement).getByRole("button", { name: /aurora/ }));
+  expect(panel()).toBeNull();
+});
+
+test("開いたままのワークスペースのメニューは、一覧が出たら閉じ、また狭めても開かない", async () => {
+  onTestFinished(() => void (window.innerWidth = 1280));
+  const { user } = await start();
+  resize(800);
+  await user.click(await switcher("home-lab"));
+  expect(screen.getByRole("dialog", { name: "ワークスペース" })).toBeTruthy();
+  resize(1280);
+  await noDialog();
+  resize(800);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("一覧や右のパネルの中のフォーカスは、窓を狭めて隠れると開閉のボタンへ移る", async () => {
+  onTestFinished(() => void (window.innerWidth = 1280));
+  const { user } = await start();
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
+  await composerFocused("リード");
+  act(() =>
+    within(panel() as HTMLElement)
+      .getByRole("button", { name: /aurora/ })
+      .focus(),
+  );
+  resize(1100);
+  expect(document.activeElement).toBe(button("右のパネル"));
+  act(() => screen.getByRole("textbox", { name: "絞り込み" }).focus());
+  resize(800);
+  expect(document.activeElement).toBe(button("サイドバー"));
+});
+
+test("タスクを別のグループへ移すと、移った先の行にフォーカスが戻る", async () => {
+  const groups = [{ id: "g1", title: "通知" }];
+  let tree: WorkspaceView[] = [{ ...sampleTree[0], groups, tasks: [{ ...sampleTask, groupId: "" }] }];
+  const moveTask = async (_: string, groupId: string) => {
+    tree = [{ ...tree[0], tasks: [{ ...tree[0].tasks[0], groupId }] }];
+  };
+  const { user } = await start({ tree: async () => tree, moveTask });
+  await user.click(button("通知"));
+  await user.click(button("fix-warden-login のメニュー"));
+  await user.click(button("グループへ移動"));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "通知" }));
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-row")).toBe(`task:${sampleTask.id}`));
+  expect(button("通知").getAttribute("aria-expanded")).toBe("true");
+});

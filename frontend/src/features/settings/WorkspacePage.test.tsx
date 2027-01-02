@@ -34,6 +34,7 @@ test.each([
     />,
     { api: fakeApi({ setSpecReview }) },
   );
+  expect(screen.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe(String(specReview));
   await user.click(screen.getByRole("button", { name: label }));
   await waitFor(() => expect(setSpecReview).toHaveBeenCalledWith("home-lab", next));
 });
@@ -53,6 +54,7 @@ test.each([
     />,
     { api: fakeApi({ setSandbox }) },
   );
+  expect(screen.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe(String(sandbox));
   await user.click(screen.getByRole("button", { name: label }));
   await waitFor(() => expect(setSandbox).toHaveBeenCalledWith("home-lab", next));
 });

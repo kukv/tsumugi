@@ -466,3 +466,15 @@ test("グループを作れなければ理由を出し、タスクは作らな�
   expect(await within(dialog).findByText("同じ名前のグループがあります: 通知")).toBeTruthy();
   expect(createTask).not.toHaveBeenCalled();
 });
+
+test("作ったグループは、ワークスペースを変えると選択肢に出さない", async () => {
+  const createGroup = vi.fn(async (_: string, title: string) => ({ id: "made", title }));
+  const createTask = vi.fn(async () => sampleTask).mockRejectedValueOnce(new ApiError("conflict", "作れません"));
+  const { user, dialog } = await openDialog(createTask, { createGroup });
+  await user.selectOptions(select(dialog, "グループ"), "新しいグループ");
+  await user.type(within(dialog).getByRole("textbox", { name: "グループの名前" }), "通知");
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
+  expect(await within(dialog).findByText("作れません")).toBeTruthy();
+  await user.selectOptions(select(dialog, "ワークスペース"), "task-mgmt");
+  expect(optionsOf(select(dialog, "グループ"))).toEqual(["未分類", "新しいグループ"]);
+});

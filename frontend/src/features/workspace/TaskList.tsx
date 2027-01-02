@@ -2,6 +2,7 @@ import { Plus, Search } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { keyLabel } from "../../app/platform";
 import type { DialogTarget } from "../../app/useShellDialog";
 import { cx } from "../../ui/cx";
 import { drag, noDrag } from "../../ui/drag";
@@ -74,11 +75,15 @@ export function TaskList({
   onOpenSettings,
   ...rows
 }: Props) {
-  const { version } = useApp();
+  const { version, platform } = useApp();
   const works = useCurrentWorks();
   const { removeGroup } = useWorkspaceActions();
   const { isCollapsed, toggle, expand } = useCollapsed();
   const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<string[]>([]);
+  const isOpened = (key: string) => opened.includes(key);
+  const toggleOpened = (key: string) =>
+    setOpened((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   // 絞り込みに当たるタスクのある相手の PC
   const [matchedPeers, setMatchedPeers] = useState<string[]>([]);
   const onPeerMatch = useCallback(
@@ -95,7 +100,39 @@ export function TaskList({
   // 名前を変えても色が変わらないよう、作ったときの名前で決める
   const colors = workspaceColors(workspaces.map((w) => w.name));
 
+  // グループを移すと行が作り直されてフォーカスが消えるので、移った先の行へ戻す
+  const moving = useRef<{ taskId: string; from: string } | null>(null);
+  const onMove: TaskActions["onMove"] = (task, groupId) => {
+    moving.current = { taskId: task.id, from: task.groupId };
+    rows.onMove(task, groupId);
+  };
+  const onNewGroup: TaskActions["onNewGroup"] = (task) => {
+    moving.current = { taskId: task.id, from: task.groupId };
+    rows.onNewGroup(task);
+  };
+
   const list = useRef<HTMLUListElement>(null);
+  const findRow = (id: string) =>
+    Array.from(list.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []).find(
+      (el) => el.getAttribute("data-row") === id,
+    );
+  useEffect(() => {
+    const move = moving.current;
+    if (!move) return;
+    const owner = workspaces.find((w) => w.tasks.some((t) => t.id === move.taskId));
+    const task = owner?.tasks.find((t) => t.id === move.taskId);
+    if (!owner || !task || task.groupId === move.from) return;
+    const grouped = owner.groups.some((g) => g.id === task.groupId);
+    const key = grouped ? `group:${task.groupId}` : `ungrouped:${owner.name}`;
+    // 移った先がたたんであれば、開いてから戻る
+    if (isCollapsed(key)) return expand(key);
+    const row = findRow(`task:${task.id}`);
+    if (!row) return;
+    moving.current = null;
+    // 別の場所を使い始めていたら、奪わない
+    if (!document.activeElement || document.activeElement.matches("body, main")) row.focus();
+  });
+
   const reveal = useRef(false);
   // 行き先が絞り込みで隠れていれば、絞り込みを消す。effect でなく描画中に合わせる
   const [seenSeq, setSeenSeq] = useState(revealSeq);
@@ -120,11 +157,9 @@ export function TaskList({
   }, [revealSeq]);
   useEffect(() => {
     if (!reveal.current || !visible || waiting) return;
-    const find = (id: string) =>
-      Array.from(list.current?.querySelectorAll("[data-row]") ?? []).find((el) => el.getAttribute("data-row") === id);
     const row = selectedTaskId
-      ? (find(`agent:${selectedAgentId}`) ?? find(`task:${selectedTaskId}`))
-      : find(`ws:${currentWorkspace}`);
+      ? (findRow(`agent:${selectedAgentId}`) ?? findRow(`task:${selectedTaskId}`))
+      : findRow(`ws:${currentWorkspace}`);
     if (!row) return;
     reveal.current = false;
     row.scrollIntoView?.({ block: "nearest" });
@@ -141,7 +176,7 @@ export function TaskList({
             <input
               ref={filterRef}
               aria-label="絞り込み"
-              placeholder="絞り込み"
+              placeholder={`絞り込み（${keyLabel(platform, "O")}）`}
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -177,7 +212,7 @@ export function TaskList({
               filtering={filtering}
               isCollapsed={isCollapsed}
               onToggle={toggle}
-              rows={{ ...rows, works }}
+              rows={{ ...rows, onMove, onNewGroup, works, isOpened, toggleOpened }}
               onPick={onPickWorkspace}
               onNewTask={onNewTask}
               onOpenDialog={onOpenDialog}

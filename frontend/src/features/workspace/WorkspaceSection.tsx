@@ -130,11 +130,15 @@ export function WorkspaceSection(props: Props) {
               </GroupBlock>
             ),
           )}
-          {tasks.length === 0 && workspace.groups.length === 0 && !filtering && (
-            <p className="m-0 px-2 py-1 text-ink-sub">まだありません</p>
-          )}
+          {tasks.length === 0 && !filtering && <p className="m-0 px-2 py-1 text-ink-sub">まだありません</p>}
           {archivedTasks.length > 0 && (
-            <ArchivedTasks tasks={archivedTasks} onRestore={props.onRestore} onDelete={rows.onClose} />
+            <ArchivedTasks
+              tasks={archivedTasks}
+              open={rows.isOpened(`archived:${name}`)}
+              onOpenChange={() => rows.toggleOpened(`archived:${name}`)}
+              onRestore={props.onRestore}
+              onDelete={rows.onClose}
+            />
           )}
         </div>
       )}
@@ -220,16 +224,20 @@ function BadgeNote({ badge }: { badge: Badge }) {
 // アーカイブ済みのタスク。会話は開けず、戻すか削除だけできる
 function ArchivedTasks({
   tasks,
+  open,
+  onOpenChange,
   onRestore,
   onDelete,
 }: {
   tasks: TaskView[];
+  open: boolean;
+  onOpenChange: () => void;
   onRestore: (task: TaskView) => void;
   onDelete: (task: TaskView) => void;
 }) {
   return (
     <div className="pl-1">
-      <Disclosure quiet summary={<span>アーカイブ済み {tasks.length}</span>}>
+      <Disclosure quiet open={open} onOpenChange={onOpenChange} summary={<span>アーカイブ済み {tasks.length}</span>}>
         <ul className="m-0 flex max-h-40 list-none flex-col overflow-y-auto p-0">
           {tasks.map((task) => (
             <li key={task.id} className="flex h-8 shrink-0 items-center">

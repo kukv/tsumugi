@@ -42,7 +42,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspaces, workspace: initia
   const [group, setGroup] = useState(groupId);
   const [groupTitle, setGroupTitle] = useState("");
   // このダイアログで作ったグループ。ツリーの取り直しを待たずに選んだままにする
-  const [made, setMade] = useState<GroupView[]>([]);
+  const [made, setMade] = useState<(GroupView & { workspace: string })[]>([]);
   // 探す欄。「外して作る」で押したボタンが消えるときと、最後のリポジトリを外すときのフォーカスの行き先
   const searchRef = useRef<HTMLInputElement>(null);
   const create = useCreateTask();
@@ -54,7 +54,8 @@ function NewTaskContent({ onOpenChange, onCreated, workspaces, workspace: initia
     onSuccess: () => void refresh(),
   });
   const listed = workspaces.find((w) => w.name === workspace)?.groups ?? [];
-  const groups = [...listed, ...made.filter((m) => !listed.some((g) => g.id === m.id))];
+  const pendingGroups = made.filter((m) => m.workspace === workspace && !listed.some((g) => g.id === m.id));
+  const groups = [...listed, ...pendingGroups];
   // 無くなったグループは未分類にする
   const chosen = group === newGroup || groups.some((g) => g.id === group) ? group : "";
   const error = create.error instanceof ApiError ? create.error : null;
@@ -74,7 +75,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspaces, workspace: initia
       const added = await createGroup.mutateAsync({ name: workspace, title: groupTitle.trim() }).catch(() => undefined);
       if (!added) return;
       // タスクの作成に失敗しても、やり直しで同じグループを二重に作らない
-      setMade((prev) => [...prev, added]);
+      setMade((prev) => [...prev, { ...added, workspace }]);
       setGroup(added.id);
       into = added.id;
     }

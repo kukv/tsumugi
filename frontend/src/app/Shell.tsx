@@ -54,14 +54,22 @@ export function Shell() {
   const { archive, restore, closeAgent, reopenAgent, move } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
-  const layout = useLayout();
+  const navRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelToggleRef = useRef<HTMLButtonElement>(null);
+  const moveFocusOut = useCallback((fit: { list: boolean; panel: boolean }) => {
+    const focused = document.activeElement;
+    if (!fit.list && navRef.current?.contains(focused)) toggleRef.current?.focus();
+    if (!fit.panel && panelRef.current?.contains(focused)) panelToggleRef.current?.focus();
+  }, []);
+  const layout = useLayout(moveFocusOut);
   const { docked, shown, peek, closePeek } = layout;
   const [view, setView] = useState<RailView>("tasks");
   const [filterRequest, setFilterRequest] = useState(0);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState(0);
   const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const switcherRef = useRef<HTMLButtonElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   // 会話の入力欄
@@ -71,6 +79,8 @@ export function Shell() {
   const hasPanel = !remoteTarget && task !== null;
   const panelShown = hasPanel && shown.panel;
   const { reveal } = viewing;
+  // 一覧が出たら、ワークスペースのメニューは置き場所ごと消えるので、開いた印も戻す
+  if (shown.list && switcherOpen) setSwitcherOpen(false);
 
   const toggleSidebar = () => {
     // 一覧の中か、閉じているあいだだけ上端にあるワークスペースのボタンにフォーカスがあれば、消える前に開閉のボタンへ移す
@@ -102,6 +112,17 @@ export function Shell() {
     },
     [selectWorkspace, reveal],
   );
+  // ⌘1〜⌘5 は会話を見る操作なので、重ねた一覧は閉じる
+  const jumpToWorkspace = useCallback(
+    (name: string) => {
+      if (peek === "list") {
+        if (navRef.current?.contains(document.activeElement)) toggleRef.current?.focus();
+        closePeek();
+      }
+      pickWorkspace(name);
+    },
+    [peek, closePeek, pickWorkspace],
+  );
   // 許可を求めるポップアップ(App が出す)の間は、ダイアログを開いているのと同じに扱う
   const requested = useRemoteRequest() !== null;
   const dialogOpen = settingsPage !== null || dialog !== null || requested;
@@ -111,7 +132,7 @@ export function Shell() {
     workspaces,
     onToggleSidebar: toggleSidebar,
     onFocusFilter: focusFilter,
-    onPickWorkspace: pickWorkspace,
+    onPickWorkspace: jumpToWorkspace,
   });
 
   // 重ねて出した列は、外を押すと閉じる。列から開いたメニューとダイアログの中は、外に数えない
@@ -137,7 +158,11 @@ export function Shell() {
   };
 
   const taskActions: TaskActions = {
-    onRename: viewing.startRename,
+    onRename: (t) => {
+      // 重ねた一覧は、見出しの名前の欄を隠す
+      closePeek();
+      viewing.startRename(t);
+    },
     onArchive: (t) => {
       // 動いているエージェントがいるときだけ、止まることを確かめる
       if (taskActivity(t) === "idle") archive.mutate(t.id);
@@ -295,6 +320,7 @@ export function Shell() {
 
         {/* 閉じていても外さず、絞り込みと開閉を保つ */}
         <nav
+          ref={navRef}
           aria-label="ワークスペースとタスク"
           hidden={!shown.list}
           data-peek={peek === "list" || undefined}
@@ -337,10 +363,13 @@ export function Shell() {
             }
             doneTaskIds={viewing.doneTaskIds}
             onSelect={(t, a) => {
+              // いま開いている会話は開き直さないので、重ねた一覧を閉じるときに入力欄へ移す
+              if (peek === "list" && a?.id === agent?.id) composerRef.current?.focus();
               closePeek();
               openAgent(t, a);
             }}
             onPickWorkspace={(name) => {
+              if (peek === "list" && name === workspace?.name) composerRef.current?.focus();
               closePeek();
               selectWorkspace(name);
             }}
@@ -383,6 +412,7 @@ export function Shell() {
             {hasPanel && (
               <div data-peek className="flex">
                 <BarButton
+                  ref={panelToggleRef}
                   icon={PanelRight}
                   label="右のパネル"
                   pressed={panelShown}
@@ -396,11 +426,19 @@ export function Shell() {
         </main>
         {panelShown && (
           <div
+            ref={panelRef}
             data-peek={peek === "panel" || undefined}
             // 重ねるときは見出しの下から出し、開閉のボタンを隠さない
             className={cx("flex", peek === "panel" && "absolute top-[50px] right-1.5 bottom-1.5 z-30 shadow-overlay")}
           >
-            <SidePanel task={task} agent={agent} onOpen={(a) => openAgent(task, a)} />
+            <SidePanel
+              task={task}
+              agent={agent}
+              onOpen={(a) => {
+                if (peek === "panel") closePeek();
+                openAgent(task, a);
+              }}
+            />
           </div>
         )}
 
@@ -418,6 +456,7 @@ export function Shell() {
           dialog={dialog}
           onClose={closeDialog}
           onTaskCreated={(t) => {
+            closePeek();
             openTask(t);
             reveal();
           }}
