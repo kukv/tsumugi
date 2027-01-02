@@ -86,6 +86,86 @@ describe("消えたか緩んだテストを見つける", () => {
   });
 });
 
+const pw = (head: string, inner = ""): string => `${head}\ntest.describe("群", () => { ${inner}\n${two} });\n${one}`;
+
+describe("別の所に書いた指定も読む", () => {
+  test.each([
+    [
+      "別名の条件を広げた",
+      `const it = test.skipIf(!hasGit); it("a", f); test("b", f);`,
+      `const it = test.skipIf(true); it("a", f); test("b", f);`,
+      ["skipIf(true) を足した: a"],
+    ],
+    [
+      "別名を skip で呼んだ",
+      `const unix = test.skipIf(win); unix("a", f)`,
+      `const unix = test.skipIf(win); unix.skip("a", f)`,
+      ["skip を足した: a"],
+    ],
+    [
+      "素の別名に条件を付けた",
+      `const t = test; t("a", f)`,
+      `const t = test.skipIf(win); t("a", f)`,
+      ["skipIf(win) を足した: a"],
+    ],
+    [
+      "別名の別名",
+      `const a = test; const b = a; b("x", f)`,
+      `const a = test.skip; const b = a; b("x", f)`,
+      ["skip を足した: x"],
+    ],
+    [
+      "describe の別名",
+      `const d = describe; d("x", () => { test("a", f) })`,
+      `const d = describe.skipIf(win); d("x", () => { test("a", f) })`,
+      ["skipIf(win) を足した: x > a"],
+    ],
+    [
+      "名前を変えて読み込んだ",
+      `import { test as t } from "bun:test"; t("a", f)`,
+      `import { test as t } from "bun:test"; t.skip("a", f)`,
+      ["skip を足した: a"],
+    ],
+    [
+      "条件で選ぶ別名",
+      `const t = test; t("a", f)`,
+      `const t = win ? test.skip : test; t("a", f)`,
+      ["win ? test.skip : test を足した: a"],
+    ],
+    [
+      "describe の中の test.skip(条件, 理由)",
+      pw(""),
+      pw("", `test.skip(win, "理由");`),
+      ["skip(win) を足した: 群 > 引く"],
+    ],
+    [
+      "ファイルの先頭の test.skip(条件)",
+      pw(""),
+      pw("test.skip(win);"),
+      ["skip(win) を足した: 群 > 引く", "skip(win) を足した: 足す"],
+    ],
+    ["describe の中の引数の無い test.fixme()", pw(""), pw("", "test.fixme();"), ["fixme を足した: 群 > 引く"]],
+    [
+      "beforeEach の中の test.skip",
+      pw(""),
+      pw("", "test.beforeEach(() => test.skip(win));"),
+      ["skip(win) を足した: 群 > 引く"],
+    ],
+  ])("%s", (_, before, after, messages) => {
+    expect(loosened(before, after)).toEqual(messages);
+  });
+
+  test("別名で表を回しても、行数を数える", () => {
+    const rows = (list: string): string => `const unix = test.skipIf(win); unix.each(${list})("%s", f)`;
+    expect(loosened(rows("[1, 2]"), rows("[1]"))).toEqual(["表の行が 2 から 1 に減った: %s"]);
+  });
+
+  test("前からある指定は、緩めたとみなさない", () => {
+    const old = pw("test.skip(win);", `test.beforeEach(() => test.skip(mac, "理由"));`);
+    expect(loosened(old, `${old}\ntest("新しい", f);`)).toEqual([]);
+  });
+});
+
 describe("止めすぎない", () => {
   test.each([
     ["足した", one, `${one}\n${two}`],

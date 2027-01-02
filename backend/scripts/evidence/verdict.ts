@@ -2,8 +2,9 @@
 // 使い方: PLAN_RESULT=… TESTS_RESULT=… bun verdict.ts <plan.json> <成果物を展開したディレクトリ>
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { type Finding, judgeResults, type Plan, planSchema } from "./judge";
-import { type OsResults, readJunit, readVitest, type Result } from "./results";
+import { z } from "zod";
+import { type Finding, judgeResults, planSchema } from "./judge";
+import { type OsResults, readJunit, readVitest, type Run } from "./results";
 
 const [planPath = "", resultsDir = ""] = process.argv.slice(2);
 
@@ -21,7 +22,7 @@ if (process.env["PLAN_RESULT"] !== "success") {
     }
     const judged = judgeResults(
       plan,
-      ["macos-latest", "windows-latest"].map((os) => readOs(plan, os)),
+      ["macos-latest", "windows-latest"].map((os) => readOs(os)),
     );
     failures.push(...judged.failures);
     notes.push(...judged.notes);
@@ -45,17 +46,25 @@ appendFileSync(
 );
 process.exitCode = failures.length === 0 ? 0 : 1;
 
-function readOs(plan: Plan, os: string): OsResults {
-  const read = (name: string): Result[] | undefined => {
-    const reports = [
-      { dir: "backend/", file: `${name}.xml`, parse: readJunit },
-      { dir: "frontend/", file: `${name}.json`, parse: readVitest },
-    ].filter(({ dir }) => plan.files.some((file) => file.startsWith(dir)));
-    const parsed = reports.map(({ file, parse }) => {
-      const report = path.join(resultsDir, `evidence-results-${os}`, file);
-      return existsSync(report) ? parse(readFileSync(report, "utf8")) : undefined;
-    });
-    return parsed.includes(undefined) ? undefined : parsed.flatMap((results) => results ?? []);
+function readOs(os: string): OsResults {
+  const text = (name: string): string | undefined => {
+    const file = path.join(resultsDir, `evidence-results-${os}`, name);
+    return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  };
+  // 片方のパッケージの結果だけが無ければ、読めた分を使う。無いほうは、流れなかったファイルとして出る
+  const read = (name: string): Run | undefined => {
+    const exits = text(`${name}-exits.json`);
+    const junit = text(`${name}.xml`);
+    const vitest = text(`${name}.json`);
+    return exits === undefined
+      ? undefined
+      : {
+          exits: z.record(z.string(), z.number()).parse(JSON.parse(exits)),
+          results: [
+            ...(junit === undefined ? [] : readJunit(junit)),
+            ...(vitest === undefined ? [] : readVitest(vitest)),
+          ],
+        };
   };
   return { os, after: [1, 2, 3].map((i) => read(`after-${i}`)), before: read("before") };
 }

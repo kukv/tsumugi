@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type OsResults, proofOf, readJunit, readVitest, type Result, unstable } from "./results";
+import { type OsResults, proofOf, readJunit, readVitest, type Result, type Run, unstable } from "./results";
 
 const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-evidence-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -72,10 +72,11 @@ test("readVitest は、Windows のパスと読み込みの失敗も読む", () =
 const file = "backend/src/a.test.ts";
 const pass: Result = { path: file, name: "足す", status: "pass", error: "" };
 const fail = (error: string): Result => ({ ...pass, status: "fail", error });
-const os = (after: OsResults["after"], before?: readonly Result[]): OsResults => ({
+const run = (results: readonly Result[], exit = 0): Run => ({ results, exits: { backend: exit } });
+const os = (after: readonly (readonly Result[] | undefined)[], before?: readonly Result[]): OsResults => ({
   os: "macos-latest",
-  after,
-  before,
+  after: after.map((results) => (results === undefined ? undefined : run(results))),
+  before: before === undefined ? undefined : run(before, 1),
 });
 
 describe("unstable", () => {
@@ -86,6 +87,13 @@ describe("unstable", () => {
   test("1 回でも落ちれば返す", () => {
     expect(unstable(os([[pass], [fail("AssertionError: 違う")], [pass]]), [file])).toEqual([
       "macos-latest の 2 回目: backend/src/a.test.ts の「足す」が落ちた(AssertionError: 違う)",
+    ]);
+  });
+
+  test("1 件ずつは通っていても、終了コードが 0 でなければ返す", () => {
+    const results: OsResults = { os: "macos-latest", after: [run([pass]), run([pass], 1)], before: undefined };
+    expect(unstable(results, [file])).toEqual([
+      "macos-latest の 2 回目: backend のテストは通ったのに、終了コードが 1 だった(afterAll の失敗や、テストの外で投げたエラー)",
     ]);
   });
 
@@ -113,6 +121,7 @@ describe("proofOf", () => {
     "SyntaxError: Export named 'foo' not found",
     "Error: Cannot find module './foo'",
     "Error: Element type is invalid: expected a string",
+    "Error: ENOENT: no such file or directory, open '/w/docs/fixtures/a.json'",
   ])("修正前で %s なら証拠にしない", (error) => {
     const proof = proofOf(os([[pass]], [fail(error)]), [file]);
     expect(proof.evidence).toEqual([]);
@@ -126,5 +135,11 @@ describe("proofOf", () => {
 
   test("変えていないファイルの失敗は証拠にしない", () => {
     expect(proofOf(os([[pass]], [fail("AssertionError: 違う")]), ["backend/src/b.test.ts"]).evidence).toEqual([]);
+  });
+
+  test("修正前で 1 件も流れなかったファイルを返す", () => {
+    expect(proofOf(os([[pass]], []), [file]).absent).toEqual(["macos-latest: backend/src/a.test.ts"]);
+    expect(proofOf(os([[pass]]), [file]).absent).toEqual(["macos-latest: backend/src/a.test.ts"]);
+    expect(proofOf(os([[pass]], [pass]), [file]).absent).toEqual([]);
   });
 });

@@ -189,9 +189,10 @@ jobs:
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
+          # git の失敗を「変わったシナリオは無い」と取り違えないよう、ファイルに書いてから読む
+          git diff --name-only --no-renames --diff-filter=AM -z HEAD~1 HEAD -- 'e2e/scenarios/*.spec.ts' > "$RUNNER_TEMP/scenarios"
           scenarios=()
-          while IFS= read -r -d '' file; do scenarios+=("${file#e2e/}"); done \
-            < <(git diff --name-only --no-renames --diff-filter=AM -z HEAD~1 HEAD -- 'e2e/scenarios/*.spec.ts')
+          while IFS= read -r -d '' file; do scenarios+=("${file#e2e/}"); done < "$RUNNER_TEMP/scenarios"
           if [ "${#scenarios[@]}" -eq 0 ]; then echo "変わったシナリオは無い"; exit 0; fi
           cd e2e
           bunx playwright test --repeat-each=3 "${scenarios[@]}"

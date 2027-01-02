@@ -9,18 +9,24 @@ export interface Result {
   readonly error: string;
 }
 
-// 1 つの OS の結果。流れなかった回は undefined
+// 1 回分の結果。exits は、流したパッケージごとの終了コード
+export interface Run {
+  readonly results: readonly Result[];
+  readonly exits: Readonly<Record<string, number>>;
+}
+
+// 1 つの OS の結果。何も残らなかった回は undefined
 export interface OsResults {
   readonly os: string;
   // PR のコードで続けて流した結果
-  readonly after: readonly (readonly Result[] | undefined)[];
+  readonly after: readonly (Run | undefined)[];
   // テスト以外を修正前に戻して流した結果
-  readonly before: readonly Result[] | undefined;
+  readonly before: Run | undefined;
 }
 
-// 無い API を呼んだだけでも落ちる種類。修正前の動作の証拠には数えない
+// 無い API を呼んだだけ、見本が無いだけでも落ちる種類。修正前の動作の証拠には数えない
 const notEvidence =
-  /^(?:TypeError|ReferenceError|SyntaxError|ResolveMessage|BuildMessage)\b|Cannot find module|Element type is invalid/;
+  /^(?:TypeError|ReferenceError|SyntaxError|ResolveMessage|BuildMessage)\b|Cannot find module|ENOENT|Element type is invalid/;
 
 // readJunit は bun test の junit を読む。属性の中の < と > は bun が逃がすので、タグは正規表現で切り出せる。
 export function readJunit(xml: string): Result[] {
@@ -87,13 +93,19 @@ export function unstable(results: OsResults, files: readonly string[]): string[]
     if (run === undefined) {
       return [`${at}: テストの結果が残らなかった(途中で止まったか、時間切れ)`];
     }
-    const failed = run
+    const failed = run.results
       .filter((result) => files.includes(result.path) && result.status === "fail")
       .map((result) => `${at}: ${result.path} の「${result.name}」が落ちた(${firstLine(result.error)})`);
     const missing = files
-      .filter((file) => !run.some((result) => result.path === file))
+      .filter((file) => !run.results.some((result) => result.path === file))
       .map((file) => `${at}: ${file} のテストが 1 件も流れなかった`);
-    return [...failed, ...missing];
+    const exits = Object.entries(run.exits)
+      .filter(([dir, code]) => code !== 0 && ![...failed, ...missing].some((line) => line.includes(`: ${dir}/`)))
+      .map(
+        ([dir, code]) =>
+          `${at}: ${dir} のテストは通ったのに、終了コードが ${code} だった(afterAll の失敗や、テストの外で投げたエラー)`,
+      );
+    return [...failed, ...missing, ...exits];
   });
 }
 
@@ -101,6 +113,8 @@ export interface Proof {
   readonly evidence: readonly string[];
   // 落ちたが、証拠に数えなかったもの
   readonly rejected: readonly string[];
+  // 修正前のコードで 1 件も流れなかったファイル
+  readonly absent: readonly string[];
 }
 
 // proofOf は、PR では毎回通り、修正前のコードでは落ちるテストを集める。
@@ -108,12 +122,13 @@ export function proofOf(results: OsResults, files: readonly string[]): Proof {
   const passesNow = (failed: Result): boolean =>
     results.after.length > 0 &&
     results.after.every((run) => {
-      const same = run?.filter((result) => result.path === failed.path && result.name === failed.name) ?? [];
+      const same = run?.results.filter((result) => result.path === failed.path && result.name === failed.name) ?? [];
       return same.length > 0 && same.every((result) => result.status === "pass");
     });
+  const old = results.before?.results ?? [];
   const evidence: string[] = [];
   const rejected: string[] = [];
-  for (const failed of (results.before ?? []).filter((r) => r.status === "fail" && files.includes(r.path))) {
+  for (const failed of old.filter((r) => r.status === "fail" && files.includes(r.path))) {
     const line = `${results.os}: ${failed.path} の「${failed.name}」(${firstLine(failed.error)})`;
     if (!notEvidence.test(failed.error) && passesNow(failed)) {
       evidence.push(line);
@@ -121,7 +136,10 @@ export function proofOf(results: OsResults, files: readonly string[]): Proof {
       rejected.push(line);
     }
   }
-  return { evidence, rejected };
+  const absent = files
+    .filter((file) => !old.some((result) => result.path === file))
+    .map((file) => `${results.os}: ${file}`);
+  return { evidence, rejected, absent };
 }
 
 function firstLine(text: string): string {

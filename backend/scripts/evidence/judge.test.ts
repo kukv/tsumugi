@@ -1,7 +1,7 @@
 // わざと壊した PR の見本が止まることと、正しい PR を止めすぎないことを確かめる。
 import { describe, expect, test } from "bun:test";
 import { type Change, judgeResults, makePlan, type Plan, type PullRequest } from "./judge";
-import type { Result } from "./results";
+import type { Result, Run } from "./results";
 
 type Files = Readonly<Record<string, string>>;
 
@@ -27,17 +27,19 @@ const removed: Files = { [code]: "2", [spec]: "" };
 
 const result = (name: string, status: Result["status"], error = ""): Result => ({ path: spec, name, status, error });
 const green = [result("a", "pass"), result("b", "pass")];
+const run = (results: readonly Result[], exit = 0): Run => ({ results, exits: { backend: exit } });
+const passing = [run(green), run(green), run(green)];
 const judge = (made: Plan, old: readonly Result[], windows = old) =>
   judgeResults(made, [
-    { os: "macos-latest", after: [green, green, green], before: old },
-    { os: "windows-latest", after: [green, green, green], before: windows },
+    { os: "macos-latest", after: passing, before: run(old, 1) },
+    { os: "windows-latest", after: passing, before: run(windows, 1) },
   ]);
 
 describe("修正の証拠", () => {
   const made = plan(body("修正"), before, fixed);
 
   test("変わったテストを、修正前のコードでも流す", () => {
-    expect(made).toEqual({ failures: [], notes: [], files: [spec], proof: true });
+    expect(made).toEqual({ failures: [], notes: [], files: [spec], proof: "required" });
   });
 
   test("修正前で落ちれば通す", () => {
@@ -76,16 +78,28 @@ describe("修正の証拠", () => {
     );
   });
 
-  test("理由と代わりの確かめ方があれば、流さずに通して記録に残す", () => {
+  test("修正前で流れなかったファイルを、通ったと書かずに伝える", () => {
+    expect(messages(judge(made, []))[0]).toStartWith(
+      "修正の証拠が無い。修正前のコードで 1 件も流れなかったファイルがある(macos-latest: backend/src/domain/a.test.ts、windows-latest: backend/src/domain/a.test.ts)。",
+    );
+  });
+
+  test("理由と代わりの確かめ方があれば、理由で通し、修正前の結果も記録に残す", () => {
     const text = body("修正", "- 落とせるテストが無い理由: 文言", "- 代わりの確かめ方: 比べた");
-    expect(plan(text, before, fixed)).toEqual({
+    const explained = plan(text, before, fixed);
+    expect(explained).toEqual({
       failures: [],
-      notes: [
-        { message: "修正前のコードでの確かめを飛ばした。落とせるテストが無い理由: 文言 / 代わりの確かめ方: 比べた" },
-      ],
+      notes: [{ message: "修正の証拠は理由で通した。落とせるテストが無い理由: 文言 / 代わりの確かめ方: 比べた" }],
       files: [spec],
-      proof: false,
+      proof: "recorded",
     });
+    expect(judge(explained, green)).toEqual({
+      failures: [],
+      notes: [{ message: "修正前のコードでも流した結果: 変わったテストは、修正前のコードでもすべて通った。" }],
+    });
+    expect(judge(explained, [result("b", "fail", "AssertionError: 違う")], green).notes[0]?.message).toStartWith(
+      "修正の証拠。修正前のコードで落ちた: macos-latest: ",
+    );
   });
 
   test("理由だけでは通さない", () => {
@@ -98,7 +112,7 @@ describe("修正の証拠", () => {
 test("修正でなくても、不安定なテストを止める", () => {
   const flaky = [result("a", "pass"), result("b", "fail", "AssertionError: 違う")];
   const judged = judgeResults(plan(body("機能"), before, fixed), [
-    { os: "macos-latest", after: [green, flaky, green], before: undefined },
+    { os: "macos-latest", after: [run(green), run(flaky, 1), run(green)], before: undefined },
   ]);
   expect(messages(judged)).toEqual([
     "macos-latest の 2 回目: backend/src/domain/a.test.ts の「b」が落ちた(AssertionError: 違う)。3 回続けて通るように直す。再試行で隠さない。",
@@ -154,6 +168,15 @@ describe("人に聞く場所", () => {
     ["backend/src/infra/filestore/testdata/compat/current/tasks.json", "保存データ"],
     [guard, "守り"],
     ["backend/src/infra/agent/codex/profile.ts", "守り"],
+    ["backend/src/infra/agent/codex/launch.ts", "守り"],
+    ["backend/src/infra/agent/codex/adapter.ts", "守り"],
+    ["backend/src/infra/agent/claude/adapter.ts", "守り"],
+    ["backend/src/app/launch/service.ts", "守り"],
+    ["backend/src/app/exec/service.ts", "守り"],
+    ["backend/src/infra/claudesettings/claudesettings.ts", "守り"],
+    ["backend/src/infra/remotelink/link.ts", "守り"],
+    ["backend/src/infra/remotelink/certificate.ts", "守り"],
+    ["backend/src/infra/config/config.ts", "守り"],
     [ci, "判定の仕組み"],
     ["backend/scripts/evidence/judge.ts", "判定の仕組み"],
     ["backend/scripts/claude-guard-smoke.ts", "判定の仕組み"],
@@ -286,7 +309,7 @@ describe("テンプレートに沿わない PR", () => {
       failures: [],
       notes: [{ message: "Renovate の依存の更新なので、本文は見ない。" }],
       files: [],
-      proof: false,
+      proof: "none",
     });
   });
 
@@ -314,7 +337,7 @@ describe("テンプレートに沿わない PR", () => {
       failures: [{ message: "フォークからの PR は判定しない。このリポジトリのブランチから PR を作り直す。" }],
       notes: [],
       files: [],
-      proof: false,
+      proof: "none",
     });
   });
 });

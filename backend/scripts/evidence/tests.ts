@@ -48,7 +48,7 @@ const limiting = new Set([
   "fixme",
   "fail",
 ]);
-const conditional = new Set(["each", "for", "skipIf", "todoIf", "if", "runIf"]);
+const conditional = new Set(["each", "for", "extend", "skipIf", "todoIf", "if", "runIf"]);
 const known = new Set([...limiting, ...conditional, "describe", "concurrent", "serial", "sequential", "parallel"]);
 
 // 値の中身を比べないか、一部だけを見る確かめ
@@ -155,7 +155,8 @@ function similar(a: Test, b: Test): boolean {
 
 interface Scope {
   readonly names: readonly string[];
-  readonly limits: readonly string[];
+  // 囲む describe とファイルごとの指定。describe の中で呼ぶ test.skip(条件) が、あとから足すことがある
+  readonly groups: readonly string[][];
   readonly rows: number | undefined;
   readonly test: Test;
 }
@@ -181,6 +182,8 @@ function readTests(path: string, source: string): Test[] {
     strict: 0,
   };
   const tests: Test[] = [helpers];
+  const groupsOf = new Map<Test, readonly string[][]>();
+  const aliases = new Aliases(program, text);
 
   const visit = (value: unknown, scope: Scope): void => {
     if (Array.isArray(value)) {
@@ -195,42 +198,42 @@ function readTests(path: string, source: string): Test[] {
       visit(value["body"], { ...scope, rows: times(scope.rows, rowsOf(value["right"], tables)) });
       return;
     }
-    const chain = value.type === "CallExpression" ? chainOf(value["callee"]) : undefined;
-    if (chain === undefined) {
-      visitChildren(value, scope);
-      return;
-    }
+    const raw = value.type === "CallExpression" ? chainOf(value["callee"]) : undefined;
     const args = nodes(value["arguments"]);
-    const last = chain.steps.at(-1);
-    if (chain.root === "expect") {
-      countExpect(scope.test, chain, args);
+    if (raw?.root === "expect") {
+      countExpect(scope.test, raw, args);
+    }
+    const found = value.type === "CallExpression" ? aliases.resolve(value["callee"]) : undefined;
+    const last = found?.steps.at(-1);
+    if (
+      found === undefined ||
+      !found.steps.every((step) => known.has(step.name)) ||
+      (last !== undefined && last.args === undefined && conditional.has(last.name))
+    ) {
       visitChildren(value, scope);
       return;
     }
-    const registers =
-      ["test", "it", "describe"].includes(chain.root) &&
-      chain.steps.every((step) => known.has(step.name)) &&
-      !(last !== undefined && last.args === undefined && conditional.has(last.name));
-    const first = args[0];
-    if (!registers) {
-      visitChildren(value, scope);
-      return;
-    }
-    const limits = chain.steps
-      .filter((step) => limiting.has(step.name))
-      .map((step) => (step.args === undefined ? step.name : `${step.name}(${step.args.map(text).join(", ")})`));
+    const limits = [...found.limits, ...limitsOf(found.steps, text)];
     if (scope.test !== helpers) {
-      // Playwright の test.skip(条件) のように、テストの中で呼ぶ指定
+      // テストの中で呼ぶ指定
       scope.test.limits.push(...limits);
       return;
     }
+    if (isAnnotation(last, args)) {
+      // テストの外で呼ぶ指定(Playwright の test.skip(条件, 理由))は、囲む範囲の全部に効く。フックの中で呼んでも同じ
+      const condition = args[0] === undefined ? "" : `(${text(args[0])})`;
+      scope.groups.at(-1)?.push(`${last?.name ?? ""}${condition}`);
+      return;
+    }
+    const first = args[0];
     if (first === undefined) {
       return;
     }
     const names = [...scope.names, nameOf(first, text)];
-    const inner = { names, limits: [...scope.limits, ...limits], rows: rowsIn(chain, scope.rows, tables) };
-    if (chain.root === "describe" || chain.steps.some((step) => step.name === "describe")) {
-      args.slice(1).forEach((arg) => visit(arg, { ...inner, test: helpers }));
+    const rows = rowsIn(found.steps, scope.rows, tables);
+    if (found.root === "describe" || found.steps.some((step) => step.name === "describe")) {
+      const inner = { names, groups: [...scope.groups, limits], rows, test: helpers };
+      args.slice(1).forEach((arg) => visit(arg, inner));
       return;
     }
     const name = names.join(" > ");
@@ -241,20 +244,117 @@ function readTests(path: string, source: string): Test[] {
       key: nth === 1 ? name : `${name} #${nth}`,
       name: names.at(-1) ?? "",
       line: lineAt(value.start),
-      limits: [...inner.limits],
-      rows: inner.rows,
+      limits,
+      rows,
       body: args.slice(1).map(text).join(", ").replace(/\s+/g, " "),
       expects: 0,
       strict: 0,
     };
     tests.push(test);
-    args.slice(1).forEach((arg) => visit(arg, { ...inner, test }));
+    groupsOf.set(test, scope.groups);
+    args.slice(1).forEach((arg) => visit(arg, { ...scope, names, rows, test }));
   };
   const visitChildren = (node: Node, scope: Scope): void => {
     Object.values(node).forEach((child) => visit(child, scope));
   };
-  visit(program, { names: [], limits: [], rows: undefined, test: helpers });
+  visit(program, { names: [], groups: [[]], rows: undefined, test: helpers });
+  groupsOf.forEach((groups, test) => test.limits.unshift(...groups.flat()));
   return tests;
+}
+
+// isAnnotation は、テストを登録せずに、囲む範囲を飛ばす呼び方かを返す。1 つ目が名前(文字列)なら登録。
+function isAnnotation(last: Step | undefined, args: readonly Node[]): boolean {
+  const isText = (node: Node | undefined): boolean =>
+    node?.type === "TemplateLiteral" || (node?.type === "Literal" && typeof node["value"] === "string");
+  return (
+    last !== undefined &&
+    ["skip", "fixme", "fail"].includes(last.name) &&
+    !isText(args[0]) &&
+    (args.length <= 1 || isText(args[1]))
+  );
+}
+
+function limitsOf(steps: readonly Step[], text: (node: Node) => string): string[] {
+  return steps
+    .filter((step) => limiting.has(step.name))
+    .map((step) => (step.args === undefined ? step.name : `${step.name}(${step.args.map(text).join(", ")})`));
+}
+
+interface TestCallee {
+  readonly root: string;
+  readonly steps: readonly Step[];
+  // 段に分けられない指定(条件で test.skip と test を選ぶなど)
+  readonly limits: readonly string[];
+}
+
+// Aliases は、別名(const unix = test.skipIf(…)、import { test as t })をたどって、もとの test か describe と指定に直す。
+class Aliases {
+  readonly #text: (node: Node) => string;
+  readonly #aliases = new Map<string, TestCallee>();
+
+  constructor(program: unknown, text: (node: Node) => string) {
+    this.#text = text;
+    this.#collect(program);
+  }
+
+  resolve(value: unknown): TestCallee | undefined {
+    if (!isNode(value)) {
+      return undefined;
+    }
+    if (["ParenthesizedExpression", "TSAsExpression", "TSSatisfiesExpression"].includes(value.type)) {
+      return this.resolve(value["expression"]);
+    }
+    if (value.type === "ConditionalExpression") {
+      const branches = [this.resolve(value["consequent"]), this.resolve(value["alternate"])];
+      const root = branches[0]?.root ?? branches[1]?.root;
+      const limited = branches.some(
+        (branch) => branch === undefined || branch.limits.length + limitsOf(branch.steps, this.#text).length > 0,
+      );
+      return root === undefined ? undefined : { root, steps: [], limits: limited ? [this.#text(value)] : [] };
+    }
+    const chain = chainOf(value);
+    if (chain === undefined || chain.rootArgs !== undefined) {
+      return undefined;
+    }
+    const alias = this.#aliases.get(chain.root);
+    if (alias !== undefined) {
+      return { ...alias, steps: [...alias.steps, ...chain.steps] };
+    }
+    return ["test", "it", "describe"].includes(chain.root)
+      ? { root: chain.root, steps: chain.steps, limits: [] }
+      : undefined;
+  }
+
+  // 別名は使う前に書くので、上から順に 1 度見れば、別名の別名もたどれる
+  #collect(value: unknown): void {
+    if (Array.isArray(value)) {
+      value.forEach((item) => this.#collect(item));
+      return;
+    }
+    if (!isNode(value)) {
+      return;
+    }
+    const name = value.type === "VariableDeclarator" ? value["id"] : value["local"];
+    const source =
+      value.type === "VariableDeclarator"
+        ? value["init"]
+        : value.type === "ImportSpecifier"
+          ? value["imported"]
+          : undefined;
+    const found = this.resolve(source);
+    const last = found?.steps.at(-1);
+    // const x = test.skip("名前", …) は登録で、別名ではない
+    const isAlias =
+      found?.steps.every((step) => known.has(step.name)) === true &&
+      (last?.args === undefined || conditional.has(last.name));
+    if (found !== undefined && isAlias && isNode(name) && name.type === "Identifier") {
+      const alias = String(name["name"]);
+      if (!(alias === found.root && found.steps.length + found.limits.length === 0)) {
+        this.#aliases.set(alias, found);
+      }
+    }
+    Object.values(value).forEach((child) => this.#collect(child));
+  }
 }
 
 interface Step {
@@ -315,8 +415,12 @@ function countExpect(test: Test, chain: Chain, args: readonly Node[]): void {
   }
 }
 
-function rowsIn(chain: Chain, outer: number | undefined, tables: ReadonlyMap<string, number>): number | undefined {
-  return chain.steps
+function rowsIn(
+  steps: readonly Step[],
+  outer: number | undefined,
+  tables: ReadonlyMap<string, number>,
+): number | undefined {
+  return steps
     .filter((step) => step.name === "each" || step.name === "for")
     .reduce((rows, step) => times(rows, rowsOf(step.args?.[0], tables)), outer);
 }

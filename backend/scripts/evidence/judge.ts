@@ -40,14 +40,14 @@ export const planSchema = z.object({
   notes: z.array(finding),
   // 両方の OS で流す、足したか変えた単体のテスト
   files: z.array(z.string()),
-  // 修正前のコードでも流すか
-  proof: z.boolean(),
+  // 修正前のコードでも流すか。required は証拠が無ければ落とし、recorded は結果を記録するだけにする
+  proof: z.enum(["none", "required", "recorded"]),
 });
 
 export type Plan = z.infer<typeof planSchema>;
 
 export function makePlan(pr: PullRequest, changes: readonly Change[], sources: Sources): Plan {
-  const nothing: Plan = { failures: [], notes: [], files: [], proof: false };
+  const nothing: Plan = { failures: [], notes: [], files: [], proof: "none" };
   if (pr.fromFork) {
     return {
       ...nothing,
@@ -77,14 +77,14 @@ export function makePlan(pr: PullRequest, changes: readonly Change[], sources: S
   }
   if (fix && explained) {
     notes.push({
-      message: `修正前のコードでの確かめを飛ばした。${labels.noFailingTest}: ${body.noFailingTest} / ${labels.alternative}: ${body.alternative}`,
+      message: `修正の証拠は理由で通した。${labels.noFailingTest}: ${body.noFailingTest} / ${labels.alternative}: ${body.alternative}`,
     });
   } else if (fix && files.length === 0) {
     failures.push({ message: `修正の PR なのに、足したか変えた単体のテストが無い。${howToProve}` });
   }
   addRemovals(compareTests(...testSources(changes, sources)), body, failures, notes);
   addAreas(changes, body, sources, failures, notes);
-  return { failures, notes, files, proof: fix && !explained && files.length > 0 };
+  return { failures, notes, files, proof: !fix || files.length === 0 ? "none" : explained ? "recorded" : "required" };
 }
 
 const howToProve =
@@ -189,25 +189,36 @@ export function judgeResults(plan: Plan, results: readonly OsResults[]): { failu
   const failures: Finding[] = results
     .flatMap((os) => unstable(os, plan.files))
     .map((message) => ({ message: `${message}。3 回続けて通るように直す。再試行で隠さない。` }));
-  if (!plan.proof) {
+  if (plan.proof === "none") {
     return { failures, notes: [] };
   }
   const proofs = results.map((os) => proofOf(os, plan.files));
   const evidence = proofs.flatMap((proof) => proof.evidence);
   const rejected = proofs.flatMap((proof) => proof.rejected);
+  const absent = proofs.flatMap((proof) => proof.absent);
   if (evidence.length === 0) {
-    const why =
-      rejected.length === 0
-        ? "変わったテストは、修正前のコードでもすべて通った。"
-        : `修正前のコードで落ちたテストはあるが、証拠に数えない(${rejected.slice(0, 5).join(" / ")})。` +
-          "読み込みの失敗と TypeError・ReferenceError・SyntaxError は、無い API を呼んだだけでも出るため。" +
-          "製品がそれを投げる不具合なら、投げないことや結果を expect で確かめるか、(2) の 2 行を書く。";
-    failures.push({ message: `修正の証拠が無い。${why}${howToProve}` });
+    const why = whyNoEvidence(rejected, absent);
+    return plan.proof === "recorded"
+      ? { failures, notes: [{ message: `修正前のコードでも流した結果: ${why}` }] }
+      : { failures: [...failures, { message: `修正の証拠が無い。${why}${howToProve}` }], notes: [] };
   }
   const more = evidence.length > 5 ? ` ほか ${evidence.length - 5} 件` : "";
-  const notes =
-    evidence.length === 0
-      ? []
-      : [{ message: `修正の証拠。修正前のコードで落ちた: ${evidence.slice(0, 5).join(" / ")}${more}` }];
-  return { failures, notes };
+  return {
+    failures,
+    notes: [{ message: `修正の証拠。修正前のコードで落ちた: ${evidence.slice(0, 5).join(" / ")}${more}` }],
+  };
+}
+
+function whyNoEvidence(rejected: readonly string[], absent: readonly string[]): string {
+  const reasons = [
+    absent.length === 0
+      ? ""
+      : `修正前のコードで 1 件も流れなかったファイルがある(${absent.join("、")})。読み込みの失敗などで、証拠に数えない。`,
+    rejected.length === 0
+      ? ""
+      : `修正前のコードで落ちたテストはあるが、証拠に数えない(${rejected.slice(0, 5).join(" / ")})。` +
+        "読み込みの失敗、TypeError・ReferenceError・SyntaxError、ファイルが無いエラーは、無い API や見本を使っただけでも出るため。" +
+        "製品がそれを投げる不具合なら、投げないことや結果を expect で確かめるか、(2) の 2 行を書く。",
+  ].join("");
+  return reasons === "" ? "変わったテストは、修正前のコードでもすべて通った。" : reasons;
 }

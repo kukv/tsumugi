@@ -7,7 +7,9 @@ name: evidence
 # - 人に聞く場所: 保存データ、守り、判定の仕組みの変更に、決めたことか理由が書いてあるか
 #
 # PR の本文とコードは信用しない。権限は読むだけで、鍵は使わない。本文はスクリプトがイベントのファイルから読み、シェルに渡さない。
-# 判定のスクリプトと依存は main のもの(.judge)を使い、PR の中で書き換えても、その PR の判定には効かない。
+# 合否を決める plan と evidence の job は、main の checkout(judge/)の中で、main の道具の版、依存、設定で動かす。PR の中で
+# 書き換えても、その PR の判定には効かない。PR は隣の pr/ に置く(mise は親のフォルダの mise.toml も読むので、中に置かない)。
+# changed-tests の job だけは PR のテストを動かすので、PR の設定で動く。
 
 on:
   pull_request:
@@ -31,27 +33,30 @@ jobs:
       # マージした形と、その 1 つ目の親(マージ先)を比べる
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
+          path: pr
           fetch-depth: 2
           persist-credentials: false
 
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-          path: .judge
+          path: judge
           persist-credentials: false
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bun
+          working_directory: judge
 
       # main にまだ判定が無いあいだ(これを足す PR)だけ、PR のものを使う
       - name: Plan
         id: plan
+        working-directory: judge
         run: |
-          judge=.judge
-          if [ ! -f "$judge/backend/scripts/evidence/plan.ts" ]; then judge=.; fi
-          bun install --cwd "$judge" --frozen-lockfile --ignore-scripts
-          bun "$judge/backend/scripts/evidence/plan.ts" "$RUNNER_TEMP/plan.json"
+          code=.
+          if [ ! -f backend/scripts/evidence/plan.ts ]; then code=../pr; fi
+          bun install --cwd "$code" --frozen-lockfile --ignore-scripts
+          bun "$code/backend/scripts/evidence/plan.ts" ../pr "$RUNNER_TEMP/plan.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,19 +136,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # main にまだ判定が無いあいだだけ使う
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
+          path: pr
           persist-credentials: false
 
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-          path: .judge
+          path: judge
           persist-credentials: false
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bun
+          working_directory: judge
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -151,11 +159,12 @@ jobs:
           path: ${{ runner.temp }}/evidence
 
       - name: Verdict
+        working-directory: judge
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           TESTS_RESULT: ${{ needs.changed-tests.result }}
         run: |
-          judge=.judge
-          if [ ! -f "$judge/backend/scripts/evidence/verdict.ts" ]; then judge=.; fi
-          bun install --cwd "$judge" --frozen-lockfile --ignore-scripts
-          bun "$judge/backend/scripts/evidence/verdict.ts" "$RUNNER_TEMP/evidence/evidence-plan/plan.json" "$RUNNER_TEMP/evidence"
+          code=.
+          if [ ! -f backend/scripts/evidence/verdict.ts ]; then code=../pr; fi
+          bun install --cwd "$code" --frozen-lockfile --ignore-scripts
+          bun "$code/backend/scripts/evidence/verdict.ts" "$RUNNER_TEMP/evidence/evidence-plan/plan.json" "$RUNNER_TEMP/evidence"

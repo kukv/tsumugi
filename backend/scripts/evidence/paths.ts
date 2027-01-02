@@ -15,6 +15,7 @@ export function isTestSide(path: string): boolean {
     isUnitTest(path) ||
     path.startsWith("e2e/") ||
     path.startsWith("frontend/src/testing/") ||
+    path.startsWith("docs/fixtures/") ||
     /(?:^|\/)testdata\//.test(path) ||
     /^backend\/src\/(?:.*\/)?[a-z]+test\//.test(path)
   );
@@ -28,9 +29,15 @@ const areas: Readonly<Record<Area, readonly RegExp[]>> = {
   守り: [
     /^backend\/src\/domain\/(?:guard|sandbox|exec)\//,
     /^backend\/src\/infra\/agent\/(?:guard|sandbox)\.ts$/,
-    /^backend\/src\/infra\/agent\/claude\/(?:hook|sandbox|options)\.ts$/,
-    /^backend\/src\/infra\/agent\/codex\/(?:guard|profile|rules|shell|exec|patch)\.ts$/,
-    /^backend\/src\/infra\/configroot\//,
+    /^backend\/src\/infra\/agent\/claude\/(?:adapter|hook|sandbox|options)\.ts$/,
+    /^backend\/src\/infra\/agent\/codex\/(?:adapter|launch|guard|profile|rules|shell|exec|patch)\.ts$/,
+    /^backend\/src\/infra\/(?:configroot|claudesettings)\//,
+    // サンドボックスの外で動かす道具の、許可と拒否
+    /^backend\/src\/app\/(?:launch|exec)\/service\.ts$/,
+    // 別の PC との通信の、相手の確かめと上限
+    /^backend\/src\/infra\/remotelink\/(?:link|certificate)\.ts$/,
+    // 鍵の置き場所
+    /^backend\/src\/infra\/config\/config\.ts$/,
   ],
   判定の仕組み: [
     /^\.github\//,

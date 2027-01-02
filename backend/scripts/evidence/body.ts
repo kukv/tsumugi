@@ -64,6 +64,17 @@ function kindsIn(lines: readonly string[]): Kind[] {
   return kinds.filter((kind) => section.includes(kind));
 }
 
+// 理由が無いという意味の書き出し。言い切っているものだけを当て、「方法がないため」「無い API」のような理由の中の語は当てない
+const subject =
+  "(?:特に|とくに|今回|この\\s*PR|該当|理由|対象|変更|テスト|もの|こと|書く|消した|緩めた|落とせる|する|した|で|に|は|も|が|の|か|\\s)*";
+const empty = new RegExp(
+  `^${subject}(?:(?:なし|無し|ありません|不要|対象外|未定|未記入|該当しない|該当しません)(?:です)?(?=$|[\\s。．.、,，!！(（:\\uFF1A;；/／—–-])` +
+    `|(?:無い|ない)(?:です)?(?=\\s*(?:$|[。．.、,，!！(（:\\uFF1A;；/／—–-]))` +
+    `|(?:todo|tbd|n/?a|none)(?![a-z]))`,
+  "i",
+);
+
 function isWritten(value: string): boolean {
-  return /[\p{L}\p{N}]/u.test(value) && !/^(?:特に)?(?:なし|無し|未定|todo|tbd|n\/a|<[^>]*>)[。.]?$/i.test(value);
+  const plain = value.replace(/[*_`"「」『』]/g, "").trim();
+  return /[\p{L}\p{N}]/u.test(plain) && !/^<[^>]*>$/.test(plain) && !empty.test(plain);
 }
