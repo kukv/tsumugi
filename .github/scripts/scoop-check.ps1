@@ -102,6 +102,7 @@ Invoke-Scoop @('bucket', 'add', 'tsumugi', "file:///$($bucket -replace '\\', '/'
 Invoke-Scoop @('install', 'tsumugi/tsumugi')
 Assert-Opens (Get-Version $old)
 
+$new = $new.Replace('launcher.exe', 'none.exe')
 Publish-Manifest $new
 Invoke-Scoop @('update')
 Invoke-Scoop @('update', 'tsumugi')
