@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { test } from "../app/app";
 import { article, button, heading, region, textbox } from "../app/screen";
-import { createTask } from "../scenarios/steps";
+import { dialog, list } from "../app/screen";
 
 const mac = process.platform === "darwin";
 const here = import.meta.dirname;
@@ -40,11 +40,14 @@ test("試し", async ({ app }, info) => {
   const step = async (name: string, f: () => Promise<unknown>) => {
     console.log(`\n===== ${name}`);
     const started = Date.now();
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await f();
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("60 秒で打ち切り")), 60_000); });
+      await Promise.race([f(), late]);
     } catch (e) {
       console.log(`!! ${e instanceof Error ? e.message : String(e)}`);
     }
+    clearTimeout(timer);
     const file = info.outputPath(`${String(++n).padStart(2, "0")}-${name.replace(/[^\p{L}\p{N}]+/gu, "_")}.png`);
     if (mac) spawnSync("screencapture", ["-x", file]);
     else spawnSync(tool, ["shot", file]);
@@ -93,9 +96,17 @@ test("試し", async ({ app }, info) => {
     else { t("windows", pid); t("title", pid); await front(); }
   });
 
+  if (!mac)
+    await step("日本語の変換の用意", async () => {
+      t("layouts");
+      ps("Get-WinUserLanguageList | Format-List; Get-InstalledLanguage | Format-Table -AutoSize; Get-WindowsCapability -Online -Name '*ja-JP*' | Format-Table -AutoSize; Get-ChildItem C:\\Windows\\System32\\IME -ErrorAction SilentlyContinue | Select-Object Name; Get-ComputerInfo OsName,OsVersion");
+      ps("$l = Get-WinUserLanguageList; $l.Add('ja-JP'); Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | Format-List");
+      t("layouts");
+    });
   await step("フォルダ選びのダイアログ", async () => {
     await screen.see(heading("はじめに"));
     const target = path.join(home, "repos");
+    mkdirSync(path.join(home, "Desktop"), { recursive: true });
     await screen.press(button("置き場所を追加"));
     await sleep(3000);
     if (mac) {
@@ -117,8 +128,23 @@ test("試し", async ({ app }, info) => {
   });
 
   await step("タスクを作る", async () => {
-    // ダイアログで足せていても createTask は候補を押すので、起動し直さずに済むよう、失敗したら出すだけ
-    await createTask(screen, home);
+    const candidate = button(`候補: ${path.join(home, "repos")}`);
+    if ((await screen.read(candidate)).length > 0) await screen.press(candidate);
+    await screen.fill(path.join(home, "workspaces"), textbox("ワークスペースの置き場所"));
+    await screen.press(button("開始"));
+    await screen.press(button("ワークスペースを作成"));
+    const w = dialog("新しいワークスペース");
+    await screen.fill("work", w, textbox("名前"));
+    await screen.press(w, button("作成"));
+    await screen.press(button("新しいタスク"));
+    const d = dialog("新しいタスク");
+    await screen.fill("greet", d, textbox("タスク名"));
+    await screen.fill("app", d, textbox("リポジトリ"));
+    await screen.press(d, list("検索結果"), button());
+    await sleep(1000);
+    await screen.press(d, button("作成"));
+    await screen.see(heading("greet"));
+    await screen.see(composer);
   });
   await step("作れていなければ、候補なしで続ける", async () => {
     if ((await screen.read(composer)).length > 0) return;
@@ -218,12 +244,6 @@ test("試し", async ({ app }, info) => {
       t("maximize", pid); await sleep(700);
       t("titleclick", pid, "2"); await sleep(1000); t("windows", pid); t("restore", pid); await sleep(700);
     });
-    await step("日本語の変換の用意", async () => {
-      t("layouts");
-      ps("Get-WinUserLanguageList | Format-List; Get-InstalledLanguage | Format-Table -AutoSize; Get-WindowsCapability -Online -Name '*ja-JP*' | Format-Table -AutoSize; Get-ChildItem C:\\Windows\\System32\\IME -ErrorAction SilentlyContinue | Select-Object Name; Get-ComputerInfo OsName,OsVersion");
-      ps("$l = Get-WinUserLanguageList; $l.Add('ja-JP'); Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | Format-List");
-      t("layouts");
-    });
     await step("日本語の変換", async () => {
       await clear(); await front(); t("lang", pid, "00000411");
       t("keys", "F3"); t("keys", "4B", "41", "4E", "4A", "49"); await show("打った");
@@ -257,6 +277,10 @@ test("試し", async ({ app }, info) => {
       for (const p of ps("(Get-Process bun -ErrorAction SilentlyContinue).Id").split(/\s+/)) if (/^\d+$/.test(p)) t("windows", p);
     }
     await show("1 つ目");
+    console.log(`2 つ目の続きの出力:\n${output.slice(-1500)}`);
+    const state = path.join(home, mac ? "Library/Application Support/dev.kukv.tsumugi" : "Roaming/dev.kukv.tsumugi");
+    console.log(readdirSync(state));
+    second.kill();
   });
 
   throw new Error("試しの終わり。記録を残すため、わざと落とす");

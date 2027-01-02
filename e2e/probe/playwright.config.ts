@@ -6,7 +6,7 @@ export default defineConfig({
   outputDir: "../test-results",
   globalSetup: "../fakes/warm-up.ts",
   workers: 1,
-  timeout: 400_000,
+  timeout: 600_000,
   expect: { timeout: 15_000 },
   reporter: "list",
   use: { trace: "off" },
