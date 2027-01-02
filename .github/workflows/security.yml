@@ -66,7 +66,6 @@ jobs:
             git /repo --redact --verbose --exit-code 1
 
   sca:
-    name: sca-renamed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
