@@ -173,6 +173,14 @@ describe("installCodex", () => {
     expect(read(path.join(dir, "skills", "lead", "SKILL.md"))).toContain("`$agent-rules` スキル");
   });
 
+  test("別の PC からの写しの形を、Claude と Codex の両方のリードに伝える", () => {
+    const { dst, manifest, dir } = setup();
+    install(dst, manifest);
+    const head = "［別の PC の利用者 → <名前>］";
+    expect(read(path.join(dir, "skills", "lead", "SKILL.md"))).toContain(head);
+    expect(codexFiles()["skills/lead/SKILL.md"]).toContain(head);
+  });
+
   test("Claude Code だけの話と呼び名が残らない", () => {
     const left = Object.values(codexFiles())
       .flatMap((text) => text.split("\n"))
