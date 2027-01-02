@@ -16,8 +16,8 @@ type Props = {
 export function WorkspacePage({ workspace, onDirtyChange, onOpenDialog, onOpenPolicy }: Props) {
   const heading = useId();
   const { platform } = useApp();
-  const { setSpecReview, setSandbox } = useWorkspaceActions();
-  const { name, title, dir, specReview, sandbox } = workspace;
+  const { setSpecReview, setSandbox, removeGroup } = useWorkspaceActions();
+  const { name, title, dir, specReview, sandbox, groups } = workspace;
   const noSandbox = platform === "windows";
 
   useKeepFocus();
@@ -43,6 +43,44 @@ export function WorkspacePage({ workspace, onDirtyChange, onOpenDialog, onOpenPo
       <p className="m-0 break-all text-ink-sub">{dir}</p>
       <dl className="mt-5 mb-0 divide-y divide-line border-y border-line">
         <Setting label="表示名">{dialogButton("renameWorkspace", "名前を変更")}</Setting>
+        <Setting label="グループ">
+          <div className="flex flex-col items-end gap-1.5">
+            {groups.map((group) => (
+              <div key={group.id} className="flex flex-wrap items-center justify-end gap-2">
+                <span className="wrap-break-word">{group.title}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`${group.title} の名前を変更`}
+                  onClick={(e) => {
+                    e.currentTarget.focus();
+                    onOpenDialog({ kind: "renameGroup", workspace: name, groupId: group.id });
+                  }}
+                >
+                  名前を変更
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`${group.title} を解除`}
+                  onClick={() => removeGroup.mutate({ name, groupId: group.id })}
+                >
+                  解除
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={(e) => {
+                e.currentTarget.focus();
+                onOpenDialog({ kind: "newGroup", workspace: name });
+              }}
+            >
+              グループを追加
+            </Button>
+          </div>
+        </Setting>
         <Setting label="方針">
           {dialogButton("editPolicy", "方針を編集")}
           <Button variant="secondary" onClick={() => onOpenPolicy(name)}>

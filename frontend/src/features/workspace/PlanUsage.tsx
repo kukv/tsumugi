@@ -15,7 +15,7 @@ function when(at: string, now: Date): string {
   return d.toDateString() === now.toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
-// サイドバーの下に出す、AI ごとのプランの使用率。取れていなければ何も描かない(通知も出さない)
+// 一覧の下に出す、AI ごとのプランの使用率。取れていなければ何も描かない(通知も出さない)
 export function PlanUsage() {
   const { api } = useApp();
   const { data, dataUpdatedAt, errorUpdatedAt } = useQuery({

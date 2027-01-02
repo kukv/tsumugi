@@ -2,14 +2,21 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { screen, userEvent, within } from "storybook/test";
 import { ApiError, type RepoOptionView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleRepos } from "../../testing/samples";
+import { sampleRepos, sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { NewTaskDialog } from "./NewTaskDialog";
 
 const meta: Meta<typeof NewTaskDialog> = {
   title: "features/NewTaskDialog",
   component: NewTaskDialog,
-  args: { open: true, workspace: "home-lab", workspaceTitle: "home-lab", onOpenChange: () => {}, onCreated: () => {} },
+  args: {
+    open: true,
+    workspaces: sampleTree,
+    workspace: "home-lab",
+    groupId: "",
+    onOpenChange: () => {},
+    onCreated: () => {},
+  },
 };
 export default meta;
 
@@ -19,7 +26,7 @@ const [cluster, , , warden] = sampleRepos;
 
 // タスク名を入れ、リポジトリを探して選ぶ。submit なら「作る」も押す(ダイアログは body に出るので screen から探す)
 async function fill(repos: RepoOptionView[], { submit = false } = {}) {
-  const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "新しいタスク" }));
   await userEvent.type(dialog.getByRole("textbox", { name: "タスク名" }), "unify-login");
   for (const repo of repos) {
     await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), repo.name);
@@ -34,7 +41,7 @@ export const 通常: Story = { decorators: [withApi()] };
 export const 空: Story = {
   decorators: [withApi({ repos: async () => [] })],
   play: async () => {
-    const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "新しいタスク" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), "kukv");
   },
 };
@@ -43,7 +50,7 @@ export const 空: Story = {
 export const 選べないリポがある: Story = {
   decorators: [withApi()],
   play: async () => {
-    const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "新しいタスク" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), "src");
   },
 };
@@ -51,7 +58,7 @@ export const 選べないリポがある: Story = {
 export const 読み込み失敗: Story = {
   decorators: [withApi({ repos: failing })],
   play: async () => {
-    const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "新しいタスク" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), "kukv");
   },
 };

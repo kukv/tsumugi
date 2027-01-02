@@ -1,9 +1,14 @@
 import { useCallback, useState } from "react";
-import type { AgentView, TaskView, WorkspaceView } from "../api/client";
+import type { AgentView, GroupView, TaskView, WorkspaceView } from "../api/client";
 
 // 開くダイアログ。対象は ID か名前で持ち、描くたびにツリーから引く
 export type DialogTarget =
-  | { kind: "newTask" | "newWorkspace" | "remote" }
+  | { kind: "newWorkspace" | "remote" }
+  // groupId は初めに選ぶグループ(未分類は "")
+  | { kind: "newTask"; workspace: string; groupId: string }
+  // taskId があれば、作ったグループへそのタスクを移す
+  | { kind: "newGroup"; workspace: string; taskId?: string }
+  | { kind: "renameGroup"; workspace: string; groupId: string }
   | { kind: "closeTask" | "archiveTask"; taskId: string }
   | { kind: "closeAgent"; agentId: string }
   | { kind: "deleteAgents"; agentIds: string[] }
@@ -15,22 +20,31 @@ export type OpenDialog =
   | { kind: "closeTask" | "archiveTask"; task: TaskView }
   | { kind: "closeAgent"; agent: AgentView }
   | { kind: "deleteAgents"; agents: AgentView[] }
-  | { kind: "newTask" | "closeWorkspace" | "renameWorkspace" | "editPolicy"; workspace: WorkspaceView };
+  | { kind: "newTask"; workspaces: WorkspaceView[]; workspace: WorkspaceView; groupId: string }
+  | { kind: "newGroup"; workspace: WorkspaceView; taskId?: string }
+  | { kind: "renameGroup"; workspace: WorkspaceView; group: GroupView }
+  | { kind: "closeWorkspace" | "renameWorkspace" | "editPolicy"; workspace: WorkspaceView };
 
 // 対象を引く。もうツリーに無ければ null。リモート接続のダイアログは、設定がオフなら null
-function resolve(
-  target: DialogTarget,
-  workspaces: WorkspaceView[],
-  current: WorkspaceView | null,
-  remote: boolean,
-): OpenDialog | null {
+function resolve(target: DialogTarget, workspaces: WorkspaceView[], remote: boolean): OpenDialog | null {
   switch (target.kind) {
     case "remote":
       return remote ? { kind: target.kind } : null;
     case "newWorkspace":
       return { kind: target.kind };
-    case "newTask":
-      return current && { kind: target.kind, workspace: current };
+    case "newTask": {
+      const workspace = workspaces.find((w) => w.name === target.workspace);
+      return workspace ? { kind: target.kind, workspaces, workspace, groupId: target.groupId } : null;
+    }
+    case "newGroup": {
+      const workspace = workspaces.find((w) => w.name === target.workspace);
+      return workspace ? { kind: target.kind, workspace, taskId: target.taskId } : null;
+    }
+    case "renameGroup": {
+      const workspace = workspaces.find((w) => w.name === target.workspace);
+      const group = workspace?.groups.find((g) => g.id === target.groupId);
+      return workspace && group ? { kind: target.kind, workspace, group } : null;
+    }
     case "closeTask":
     case "archiveTask": {
       // 削除はアーカイブ済みのタスクにもできる
@@ -67,9 +81,9 @@ function resolve(
 }
 
 // シェルのダイアログ。同時に開くのは 1 つだけ
-export function useShellDialog(workspaces: WorkspaceView[], current: WorkspaceView | null, remote: boolean) {
+export function useShellDialog(workspaces: WorkspaceView[], remote: boolean) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
   // このとき開いていたものだけを閉じる。処理の途中で閉じて別のダイアログを開いても、遅れて終わった処理がそちらを閉じない
   const close = useCallback(() => setTarget((now) => (now === target ? null : now)), [target]);
-  return { dialog: target && resolve(target, workspaces, current, remote), openDialog: setTarget, closeDialog: close };
+  return { dialog: target && resolve(target, workspaces, remote), openDialog: setTarget, closeDialog: close };
 }

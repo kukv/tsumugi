@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { Ellipsis } from "lucide-react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import { cx } from "../../ui/cx";
 
-// サイドバーの行。手元のタスクと相手のタスクで使う
+// 一覧の行。手元のタスクと相手のタスクで使う
 
 export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
@@ -18,6 +19,9 @@ export function Row({
   indent = false,
   onClick,
   menu,
+  detail,
+  detailTitle,
+  rowId,
 }: {
   glyph: ReactNode;
   label: string;
@@ -35,6 +39,11 @@ export function Row({
   onClick: () => void;
   // 右端の文言に重ねて出すメニュー。行に触れるか、行の中にフォーカスがあるか、開いているあいだ見せる
   menu?: ReactNode;
+  // 2 段目に出す、今やっていること。detailTitle は切れる前の全文
+  detail?: string;
+  detailTitle?: string;
+  // 一覧が、この行の見える所まで送るときの目印
+  rowId?: string;
 }) {
   return (
     <div className="group relative">
@@ -43,8 +52,11 @@ export function Row({
         title={tooltip}
         aria-current={selected ? "true" : undefined}
         onClick={onClick}
+        data-row={rowId}
         className={cx(
-          "flex h-8 w-full items-center gap-2 rounded-control pr-2.5 text-left",
+          "flex w-full flex-wrap items-center gap-x-2 rounded-control pr-2.5 text-left",
+          // 2 段目があるときだけ高くする
+          detail ? "content-center py-1 [&>span]:min-h-0" : "h-8",
           indent ? "pl-7" : "pl-2",
           // 選んだ行と触れている行の明るい地では、副文字の比が 4.5:1 を割るか余裕が無いので、文字の色まで上げる
           selected
@@ -69,6 +81,7 @@ export function Row({
           </>
         )}
         <span
+          data-note
           className={cx(
             "shrink-0 text-2xs",
             !!menu && "group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0",
@@ -76,8 +89,37 @@ export function Row({
         >
           {note}
         </span>
+        {detail && (
+          <>
+            {" "}
+            <span title={detailTitle || undefined} className="-mt-1.5 w-full truncate pl-[22px] text-2xs text-ink-sub">
+              {detail}
+            </span>
+          </>
+        )}
       </button>
       {menu}
     </div>
   );
 }
+
+// 行の右端の文言に重ねて出す、メニューのボタン
+export const MenuButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(function MenuButton(
+  { className, ...props },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      {...props}
+      className={cx(
+        "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
+        focusRing,
+        className,
+      )}
+    >
+      <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
+    </button>
+  );
+});

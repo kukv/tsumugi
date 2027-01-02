@@ -6,6 +6,7 @@ import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { DeleteAgentsDialog } from "../features/task/DeleteAgentsDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
+import { GroupDialog } from "../features/workspace/GroupDialog";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { PolicyDialog } from "../features/workspace/PolicyDialog";
 import { RenameWorkspaceDialog } from "../features/workspace/RenameWorkspaceDialog";
@@ -21,6 +22,7 @@ type Props = {
   onCloseAgent: (agent: AgentView) => void;
   onWorkspaceCreated: (name: string) => void;
   onWorkspaceClosed: (name: string) => void;
+  onMoveTask: (taskId: string, groupId: string) => void;
 };
 
 // 開いているダイアログを描く
@@ -33,6 +35,7 @@ export function ShellDialogs({
   onCloseAgent,
   onWorkspaceCreated,
   onWorkspaceClosed,
+  onMoveTask,
 }: Props) {
   if (!dialog) return null;
   const onOpenChange = (open: boolean) => {
@@ -44,11 +47,26 @@ export function ShellDialogs({
         <NewTaskDialog
           open
           onOpenChange={onOpenChange}
+          workspaces={dialog.workspaces}
           workspace={dialog.workspace.name}
-          workspaceTitle={dialog.workspace.title}
+          groupId={dialog.groupId}
           onCreated={onTaskCreated}
         />
       );
+    case "newGroup": {
+      const { workspace, taskId } = dialog;
+      return (
+        <GroupDialog
+          workspace={workspace}
+          onOpenChange={onOpenChange}
+          onSaved={(groupId) => {
+            if (taskId !== undefined) onMoveTask(taskId, groupId);
+          }}
+        />
+      );
+    }
+    case "renameGroup":
+      return <GroupDialog workspace={dialog.workspace} group={dialog.group} onOpenChange={onOpenChange} />;
     case "newWorkspace":
       return <NewWorkspaceDialog open onOpenChange={onOpenChange} onCreated={onWorkspaceCreated} />;
     case "remote":

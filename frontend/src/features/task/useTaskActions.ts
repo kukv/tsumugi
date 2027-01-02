@@ -28,7 +28,12 @@ export function useTaskActions() {
     onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
-  return { archive, restore, closeAgent, reopenAgent };
+  const move = useMutation({
+    mutationFn: ({ taskId, groupId }: { taskId: string; groupId: string }) => api.moveTask(taskId, groupId),
+    onSuccess: () => void refresh(),
+    onError: showErrorNotice,
+  });
+  return { archive, restore, closeAgent, reopenAgent, move };
 }
 
 export function useCreateTask() {

@@ -36,7 +36,7 @@ export async function createTask(screen: Screen, home: string): Promise<string> 
   await screen.press(newWorkspace, button("作成"));
 
   await screen.press(button("新しいタスク"));
-  const newTask = dialog("work に新しいタスク");
+  const newTask = dialog("新しいタスク");
   await screen.fill("greet", newTask, textbox("タスク名"));
   await screen.fill("app", newTask, textbox("リポジトリ"));
   await screen.press(newTask, list("検索結果"), button());

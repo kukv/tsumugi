@@ -147,7 +147,7 @@ A、B、C は触るファイルが重ならないので並べて進められる�
 ### Task 5: 一覧の並べ方と幅の決まり（純粋な関数）
 
 **Files:**
-- Create: `frontend/src/features/workspace/taskList.ts`・`taskList.test.ts`、`frontend/src/app/layout.ts`・`layout.test.ts`、`frontend/src/features/workspace/useCollapsed.ts`・`useCollapsed.test.tsx`
+- Create: `frontend/src/features/workspace/taskSections.ts`・`taskSections.test.ts`、`frontend/src/app/layout.ts`・`layout.test.ts`、`frontend/src/features/workspace/useCollapsed.ts`・`useCollapsed.test.tsx`
 
 **Interfaces:**
 - Produces:
@@ -161,7 +161,7 @@ A、B、C は触るファイルが重ならないので並べて進められる�
 - [ ] **Step 1: 失敗するテストを書く**
   - `groupSections`: グループの順に並び、未分類が最後。空のグループも返す。グループがあって未分類のタスクが無ければ、未分類は返さない。グループが無ければ `[{ group: null, tasks }]`。一覧に無い `groupId` のタスクは未分類に入る
   - `visibleAgents`: 選んでいなければ `starting`・`working`・`waiting` だけで `closed` は空。リードは、その 3 つの状態のときだけ返す。選んでいれば待機中と停止中も返す
-  - `collapsedBadge`: 対応待ち 1 と作業中 2 → `{ kind: "attention", waiting: 1, done: 0 }`、作業中 2 だけ → `{ kind: "working", count: 2 }`、どれも無ければ null。数えるのはタスク
+  - `collapsedBadge`: 対応待ち 1 と作業中 2 → `{ kind: "attention", waiting: 1, done: 0 }`、作業中 2 だけ → `{ kind: "working", count: 2 }`、どれも無ければ null。対応待ちはエージェントの数、完了と作業中はタスクの数
   - `filterWorkspaces`: 大文字と小文字を区別しない部分一致。ワークスペースの名前に当たれば中を全部残し、グループに当たればその中を全部残し、タスクに当たればそのタスクだけを残す。空白だけなら元のまま
   - `fitLayout`: `1154` で両方、`1153` で一覧だけ、`857` で両方なし（両方開く最小は 60+300+480+290+間 24、一覧だけの最小は 60+300+480+間 18 = 858）。閉じたいものは広くても開かない
   - `useCollapsed`: 壊れた保存値では全部開いている。開閉が描き直しのあとも残る

@@ -33,7 +33,7 @@ export function RemotePage({ onDirtyChange, onOpenDialog }: Props) {
             value: "remote",
             label: "リモート接続",
             description:
-              "別の PC の tsumugi とつなぐ機能です。オンにすると、サイドバーに「リモート接続」が出ます。オフにすると、すぐに切断します。オンに戻すと、覚えている PC と自動でつなぎ直します",
+              "別の PC の tsumugi とつなぐ機能です。オンにすると、左端の列に「リモート」が出ます。オフにすると、すぐに切断します。オンに戻すと、覚えている PC と自動でつなぎ直します",
           },
         ]}
         value={remote ? ["remote"] : []}

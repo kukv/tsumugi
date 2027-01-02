@@ -604,7 +604,7 @@ describe("ほかのものが開いているとき", () => {
       "新しいタスクのダイアログ",
       async ({ user }) => {
         await user.click(screen.getByRole("button", { name: "新しいタスク" }));
-        const dialog = await screen.findByRole("dialog", { name: /に新しいタスク/ });
+        const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
         const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "タスク名" });
         await user.type(name, "書きかけ");
         return () => {
@@ -632,7 +632,7 @@ describe("ほかのものが開いているとき", () => {
     [
       "シート",
       async ({ user }) => {
-        await user.click(screen.getByRole("button", { name: "ワークスペース home-lab" }));
+        await user.click(screen.getByRole("button", { name: "home-lab のメニュー" }));
         await user.click(screen.getByRole("button", { name: "home-lab を削除" }));
         const sheet = await screen.findByRole("dialog", { name: "home-lab を削除しますか?" });
         const removeDir = await within(sheet).findByRole<HTMLInputElement>("checkbox", { name: /も削除/ });

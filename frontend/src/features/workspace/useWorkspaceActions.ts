@@ -22,7 +22,12 @@ export function useWorkspaceActions() {
     onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
-  return { openPolicy, setSpecReview, setSandbox };
+  const removeGroup = useMutation({
+    mutationFn: ({ name, groupId }: { name: string; groupId: string }) => api.removeGroup(name, groupId),
+    onSuccess: () => void refresh(),
+    onError: showErrorNotice,
+  });
+  return { openPolicy, setSpecReview, setSandbox, removeGroup };
 }
 
 // onCreated はツリーを取り直してから呼ぶ。待つあいだにダイアログを閉じていても呼ぶ
@@ -95,5 +100,22 @@ export function useCloseWorkspace(name: string, onClosed: () => void) {
       onClosed();
     },
     onError: refreshClosing,
+  });
+}
+
+// グループを作るか(groupId が無い)、名前を変える。name はワークスペースの作ったときの名前
+export function useSaveGroup(name: string, onSaved: (groupId: string) => void) {
+  const { api } = useApp();
+  const refresh = useRefreshTree();
+  return useMutation({
+    mutationFn: async ({ groupId, title }: { groupId?: string; title: string }) => {
+      if (groupId === undefined) return (await api.createGroup(name, title)).id;
+      await api.renameGroup(name, groupId, title);
+      return groupId;
+    },
+    onSuccess: async (id) => {
+      await refresh();
+      onSaved(id);
+    },
   });
 }

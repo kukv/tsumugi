@@ -63,7 +63,7 @@ export function DeleteAgentsDialog({ agents, onOpenChange }: Props) {
     },
     onSettled: () => setRemovingAgents(null),
   });
-  // サイドバーの調べた結果を先に出すことがあるので、調べ直すまで押させない
+  // 一覧の調べた結果を先に出すことがあるので、調べ直すまで押させない
   const busy = remove.isPending || check.isFetching;
   const removing = (discard: boolean) => remove.isPending && remove.variables === discard;
 
