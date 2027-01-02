@@ -5,9 +5,11 @@ paths:
   - "backend/src/**/*test/**"
   - "backend/src/fspathtest/**"
   - "backend/src/infra/agent/claude/testdata/**"
+  - "backend/src/infra/agent/codex/testdata/**"
   - "backend/src/infra/filestore/testdata/**"
   - "frontend/src/testing/**"
   - "backend/scripts/claude-*.ts"
+  - "backend/scripts/codex-*.ts"
   - "e2e/**"
 ---
 
@@ -32,10 +34,10 @@ paths:
 ### 外に触れない
 
 - ファイルは一時ディレクトリ(`mkdtempSync(path.join(tmpdir(), "tsumugi-<pkg>-"))`)の下にだけ書き、`afterEach` か `finally` で消す。
-- `~/.claude/`・アプリのデータの置き場所・dotfiles・利用者のワークスペースとリポジトリの本体の checkout に触れない。
+- `~/.claude/`・`~/.codex/`・アプリのデータの置き場所・dotfiles・利用者のワークスペースとリポジトリの本体の checkout に触れない。
 - 環境変数を変えたら、前の値を `afterEach` で戻す(無かったものは `delete`)。
-- ふだんのテストで本物の `claude` を起動しない。`testdata/` の録画と偽のプロセスで確かめ、録り直すのは `backend/scripts/claude-record.ts` だけ。
-  - CI の `claude-guard`(`backend/scripts/claude-guard-smoke.ts`)だけは例外。接続先を偽の API だけにし、ログインと利用枠を使わないことを条件とする。
+- ふだんのテストで本物の `claude` と `codex` を起動しない。`testdata/` の録画と偽のプロセスで確かめ、`claude` の録画を録り直すのは `backend/scripts/claude-record.ts` だけ。
+  - CI の `claude-guard` と `codex-guard`(`backend/scripts/` の `*-guard-smoke.ts`)だけは例外。接続先を偽の API だけにし、ログインと利用枠を使わないことを条件とする。
 - 録画から、ホームのパス・MCP サーバーの名前・メールアドレスを消す。
 - 本物の `gh` と GitHub を呼ばない。実行の関数をコンストラクタで受けて差し替える。git は一時ディレクトリの本物のリポ(裸の origin と clone)で確かめる。
 
@@ -89,7 +91,7 @@ paths:
 ## Why
 
 - 意味のないテストは、実装を変えるたびに追従の手間だけを増やす。絞れば、テストが決まりの仕様として読める。
-- 録画は公開のリポに入る。本物の `claude` は時間とお金とログインが要る。
+- 録画は公開のリポに入る。本物の `claude` と `codex` は時間とお金とログインが要る。
 - E2E は遅く、落ちたときに原因が絞りにくい。結線の切れ目だけを任せれば、少ない本数で足りる。
 - 寝て待つテストと、`return` で抜けるテストは、壊れていても通る。
 

@@ -43,7 +43,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - 配線は `main/compose.ts` の手で書いたコンストラクタ注入だけ。DI コンテナも、モジュールの一番外の共有の状態も持たない。
 - `now`・`newTaskID`・`newAgentID` は注入する。app は `Date.now()`・既定の時計・`process.platform` に頼らず、待ちの上限は引数で受ける。
-- 利用者の環境(ログ・ログインシェル・状態の置き場所・鍵の置き場所・`ghq root`・claude・別の PC とつなぐ通信)は `System` で受け、本物は `realSystem()`。状態の置き場所は `appSupportDir()` で、`Utils.paths.userData` は使わない。
+- 利用者の環境(ログ・ログインシェル・状態の置き場所・鍵の置き場所・`ghq root`・claude と codex・別の PC とつなぐ通信)は `System` で受け、本物は `realSystem()`。状態の置き場所は `appSupportDir()` で、`Utils.paths.userData` は使わない。
 
 ### Service と Manager
 
@@ -51,7 +51,7 @@ rpc(画面との契約の型)← main と frontend が読む
 - Service と Manager に業務の `if` を書かない。判定と計算は集約と値オブジェクトに置き、エージェントの状態の遷移は `agent.next` に任せる。
 - サービスはクラスにし、コンストラクタは `readonly` のフィールドの `Deps` を 1 つ受ける。
 - domain の種類でない目印のエラー(`QueuedError`)は `app/<ctx>/errors.ts` に `Error` の子で置く。境界の型が投げたものは包まずに投げ直し、包んでよい例外は [error-handling](error-handling.md) の「包み直し」に従う。
-- `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しで claude を起こさない。
+- `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しでエージェントの CLI を起こさない。
 
 ### 型と書き方
 
@@ -111,7 +111,7 @@ rpc(画面との契約の型)← main と frontend が読む
 - 保存の前に発行すると、画面はまだ無い記録を取りに行く。
 - JS は `await` のたびに割り込まれる。ロックの中と外の待ちを取り違えると、取り合いか、黙って止まる待ち合いになる。
 - Electrobun の RPC は投げた例外の `message` しか運ばず、`Error` でない値では画面が時間切れまで待つ。
-- 終わる途中で claude を起こすと、アプリが終わったあとに claude が残る。
+- 終わる途中でエージェントの CLI を起こすと、アプリが終わったあとに残る。
 
 ## How to apply
 
