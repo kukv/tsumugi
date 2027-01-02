@@ -619,7 +619,8 @@ describe("ほかのものが開いているとき", () => {
       async ({ user }) => {
         await user.click(screen.getByRole("button", { name: "設定" }));
         const dialog = await screen.findByRole("dialog", { name: "設定" });
-        const remote = await within(dialog).findByRole<HTMLInputElement>("checkbox", { name: /リモート接続/ });
+        await user.click(within(dialog).getByRole("button", { name: "リモート接続" }));
+        const remote = await within(dialog).findByRole<HTMLInputElement>("checkbox", { name: "リモート接続" });
         await user.click(remote);
         return () => {
           expect(dialog.isConnected).toBe(true);

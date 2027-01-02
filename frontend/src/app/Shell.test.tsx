@@ -9,6 +9,7 @@ import {
   sampleBlockers,
   sampleManyWorkspaces,
   sampleLead,
+  sampleSettings,
   sampleTask,
   sampleTeamAgent,
   sampleTeamTask,
@@ -397,11 +398,83 @@ test("設定を開いて Escape で閉じると、フォーカスが「設定」
   const { user } = await start();
   await user.click(button("設定"));
   // 読み込み中から読み込み後に変わっても、同じダイアログのまま
-  expect(await screen.findByRole("list", { name: "リポジトリの置き場所" })).toBeTruthy();
+  expect(await screen.findByRole("spinbutton")).toBeTruthy();
   await user.keyboard("{Escape}");
 
   await noDialog();
   await waitFor(() => expect(document.activeElement).toBe(button("設定")));
+});
+
+const settings = () => screen.getByRole("dialog", { name: "設定" });
+
+test("ワークスペースのメニューの「ワークスペースの設定」でそのページが開き、閉じるとメニューのボタンにフォーカスが戻る", async () => {
+  const openPolicy = vi.fn(async () => {});
+  const { user } = await start({ openPolicy });
+  await pick(user, "ワークスペース home-lab", "ワークスペースの設定");
+  const page = await within(settings()).findByRole("region", { name: "home-lab" });
+  await user.click(within(page).getByRole("button", { name: "方針を開く" }));
+  await waitFor(() => expect(openPolicy).toHaveBeenCalledWith("home-lab"));
+
+  await user.keyboard("{Escape}");
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button("ワークスペース home-lab")));
+});
+
+test.each([
+  ["名前を変更", /名前/],
+  ["方針を編集", "home-lab の方針"],
+  ["home-lab を削除", "home-lab を削除しますか?"],
+])("設定の「%s」は手前に開き、Esc でそれだけが閉じて、押したボタンへフォーカスが戻る", async (name, title) => {
+  const { user } = await start();
+  await pick(user, "ワークスペース home-lab", "ワークスペースの設定");
+  const frame = settings();
+  const opener = within(frame).getByRole("button", { name });
+  // macOS の WebKit と同じく、押してもフォーカスを当てない
+  fireEvent.click(opener);
+  await screen.findByRole("dialog", { name: title });
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(settings()).toBe(frame);
+  await user.keyboard("{Escape}");
+  await noDialog();
+});
+
+test("設定の「リモート接続を開く」は手前に開き、Esc でそれだけが閉じて、押したボタンへフォーカスが戻る", async () => {
+  const { user } = await start({ settings: async () => ({ ...sampleSettings, remote: true }) });
+  await user.click(button("設定"));
+  await user.click(within(settings()).getByRole("button", { name: "リモート接続" }));
+  const opener = await within(settings()).findByRole("button", { name: "リモート接続を開く" });
+  fireEvent.click(opener);
+  await screen.findByRole("dialog", { name: "リモート接続" });
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(settings()).toBeTruthy();
+});
+
+test("設定から見ているワークスペースを削除すると、設定は開いたまま「全般」へ移る", async () => {
+  const { user } = await start(closing());
+  await pick(user, "ワークスペース home-lab", "ワークスペースの設定");
+  await user.click(within(settings()).getByRole("button", { name: "home-lab を削除" }));
+  const sheet = await screen.findByRole("dialog", { name: "home-lab を削除しますか?" });
+  const remove = within(sheet).getByRole("button", { name: "ワークスペースを削除" });
+  await waitFor(() => expect(remove).toHaveProperty("disabled", false));
+  await user.click(remove);
+
+  expect(await screen.findByRole("region", { name: "全般" })).toBeTruthy();
+  await waitFor(() => expect(settings().contains(document.activeElement)).toBe(true));
+});
+
+test("設定から開いた削除のシートで止まるタスクを開くと、設定も閉じてその会話を出す", async () => {
+  const { user } = await start({ checkClose: async () => sampleBlockers });
+  await pick(user, "ワークスペース home-lab", "ワークスペースの設定");
+  await user.click(within(settings()).getByRole("button", { name: "home-lab を削除" }));
+  const sheet = await screen.findByRole("dialog", { name: "home-lab を削除しますか?" });
+  await user.click(await within(sheet).findByRole("button", { name: "そのタスクを開く（コールバックを揃える）" }));
+
+  await noDialog();
+  expect(await screen.findByText("あなた ⇄ リード")).toBeTruthy();
 });
 
 test("ワークスペースの作成中に Esc で閉じて設定を開いたら、作成が終わっても設定は閉じない", async () => {
@@ -483,6 +556,7 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
           repos: [],
           specReview: true,
           sandbox: true,
+          groups: [],
           tasks: [],
           archivedTasks: [],
         },
@@ -578,6 +652,7 @@ test("タスクの無いワークスペースでは、作り方を案内し、�
           repos: [],
           specReview: true,
           sandbox: true,
+          groups: [],
           tasks: [],
           archivedTasks: [],
         },
@@ -593,13 +668,13 @@ test("ダイアログやタスクのメニューを開いているあいだ、�
   const pressAll = () => user.keyboard("{Meta>}2{/Meta}{Meta>}o{/Meta}{Meta>}{Shift>}S{/Shift}{/Meta}");
   // ダイアログの後ろは読み上げから外れるので、hidden も含めて探す
   const unchanged = () => {
-    const nav = screen.getByRole("navigation", { hidden: true });
+    const nav = screen.getByRole("navigation", { name: "ワークスペースとタスク", hidden: true });
     expect(within(nav).getByText("home-lab")).toBeTruthy();
     expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   };
 
   await user.click(button("設定"));
-  await screen.findByRole("list", { name: "リポジトリの置き場所" });
+  await screen.findByRole("spinbutton");
   await pressAll();
   unchanged();
   await user.keyboard("{Escape}");
@@ -864,6 +939,7 @@ test("ワークスペースを閉じる確認の間に通知から別の会話�
       repos: [],
       specReview: true,
       sandbox: true,
+      groups: [],
       tasks: [blogTask],
       archivedTasks: [],
     },
@@ -956,6 +1032,25 @@ test.each<[string, (user: User) => Promise<void>]>([
 
   expect(outside).toEqual([]);
   expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+});
+
+test("設定に変更を残したまま通知から開くと、設定と入力はそのままで、後ろの会話だけが替わる", async () => {
+  const setViewing = vi.fn<Api["setViewing"]>(async () => {});
+  const { user, open } = await startWithEvents({ setViewing });
+  await user.click(button("設定"));
+  const frame = settings();
+  const field = await screen.findByRole("spinbutton");
+  fireEvent.change(field, { target: { value: "23" } });
+  // 後ろに見えている会話は、見ている扱いのまま
+  expect(setViewing).toHaveBeenLastCalledWith(sampleAgent.id);
+
+  open(soloOther, soloOther.agents[0]);
+  // 裏の画面なので hidden で引く
+  expect(await screen.findByRole("heading", { level: 1, name: "feat/login", hidden: true })).toBeTruthy();
+  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(soloOther.agents[0].id));
+  expect(screen.getAllByRole("dialog")).toEqual([frame]);
+  expect(field.isConnected).toBe(true);
+  expect(field).toHaveProperty("value", "23");
 });
 
 function NoticeProbe() {

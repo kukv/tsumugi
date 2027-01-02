@@ -17,6 +17,8 @@ type Props = {
       onOpenChange: (open: boolean) => void;
       // 長い文を扱うときに幅を広げる
       wide?: boolean;
+      // 大きさを中身によらず一定にする。余白とスクロールは中身が持つ
+      large?: boolean;
     }
   | {
       // 答えるまで閉じられない形。描いている間は開いていて、置き場所が描くのをやめると消える。
@@ -28,11 +30,12 @@ type Props = {
       open?: undefined;
       onOpenChange?: undefined;
       wide?: undefined;
+      large?: undefined;
     }
 );
 
 // 見出しと閉じる / 中身 / 右寄せの操作
-export function Dialog({ open, onOpenChange, title, children, footer, wide = false, blocking }: Props) {
+export function Dialog({ open, onOpenChange, title, children, footer, wide = false, large = false, blocking }: Props) {
   const holdFocus = blocking?.holdFocus ?? false;
   const restoreFocus = useRestoreFocus({ blocking: blocking !== undefined, holdFocus });
   const bodyId = useId();
@@ -55,9 +58,9 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
   return (
     <RadixDialog.Root open={blocking ? true : open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        {/* 答えるまで閉じられない形では、幕を押してもフォーカスを外さない(外れると、Tab が外へ出る) */}
+        {/* 幕を押しても開いたままのことがあるので、フォーカスを外さない(外れると、Tab が外へ出る) */}
         <RadixDialog.Overlay
-          onMouseDown={blocking ? preventDefault : undefined}
+          onMouseDown={preventDefault}
           className={cx("fixed inset-0 bg-scrim", blocking ? "z-70" : "z-40")}
         />
         <RadixDialog.Content
@@ -74,20 +77,26 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
           {...restoreFocus}
           tabIndex={-1}
           className={cx(
-            "fixed top-1/2 left-1/2 flex max-h-[85vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card border border-line bg-surface text-ui text-ink shadow-overlay outline-none",
-            blocking ? "z-70" : "z-50",
-            wide ? "max-w-3xl" : "max-w-lg",
+            "fixed top-1/2 left-1/2 flex w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card border border-line bg-surface text-ui text-ink shadow-overlay outline-none",
+            // large の上にはほかのダイアログが重なるので、その幕(z-40)が後から出て手前に来る高さに置く
+            blocking ? "z-70" : large ? "z-40" : "z-50",
+            large ? "h-[min(680px,85vh)] max-w-4xl" : cx("max-h-[85vh]", wide ? "max-w-3xl" : "max-w-lg"),
           )}
         >
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-3">
             <RadixDialog.Title className="m-0 flex-1 text-ui font-semibold">{title}</RadixDialog.Title>
             {!blocking && (
               <RadixDialog.Close asChild>
-                <IconButton label="閉じる" icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />} />
+                <IconButton
+                  label="閉じる"
+                  icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />}
+                  // macOS の WebKit は押してもフォーカスを当てない。閉じる前の確かめから戻れるように当てておく
+                  onClick={(e) => e.currentTarget.focus()}
+                />
               </RadixDialog.Close>
             )}
           </div>
-          <div id={bodyId} className="flex-1 overflow-y-auto px-3.5 py-3">
+          <div id={bodyId} className={large ? "flex min-h-0 flex-1" : "flex-1 overflow-y-auto px-3.5 py-3"}>
             {children}
           </div>
           {footer && <div className="flex justify-end gap-2 border-t border-line px-3.5 py-2.5">{footer}</div>}

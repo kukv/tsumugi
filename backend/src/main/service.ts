@@ -42,6 +42,8 @@ import type {
   CommandView,
   ContextUsageView,
   CreateTaskInput,
+  CurrentWorkView,
+  GroupView,
   ItemView,
   LocationsInput,
   LocationView,
@@ -72,6 +74,8 @@ import {
   changesView,
   commandViews,
   contextUsageView,
+  currentWorkViews,
+  groupView,
   itemViews,
   modelViews,
   planUsageViews,
@@ -138,6 +142,11 @@ export class Service {
     const ts = await this.d.tasks.list();
     const roots = await this.repoRoots();
     return treeView(ws, ts, (id) => this.d.sessions.status(id), roots);
+  }
+
+  // 起動中・作業中・対応待ちの手元のセッションを要約して返す。
+  currentWorks(): CurrentWorkView[] {
+    return currentWorkViews(this.d.sessions.currentWorks());
   }
 
   // repoRoots は今の設定のリポジトリの置き場所を返す(見出しに使う。置き場所を変えても古い見出しが残らないよう毎回読む)。
@@ -229,6 +238,23 @@ export class Service {
     await this.d.workspaces.rename(workspace.newName(name), workspace.newTitle(title));
   }
 
+  // グループを作って返す。作成・名前の変更・解除のあと、画面はツリーを取り直す。
+  async createGroup(name: string, title: string): Promise<GroupView> {
+    return groupView(await this.d.workspaces.createGroup(workspace.newName(name), workspace.newGroupTitle(title)));
+  }
+
+  async renameGroup(name: string, groupId: string, title: string): Promise<void> {
+    await this.d.workspaces.renameGroup(
+      workspace.newName(name),
+      workspace.parseGroupID(groupId),
+      workspace.newGroupTitle(title),
+    );
+  }
+
+  async removeGroup(name: string, groupId: string): Promise<void> {
+    await this.d.workspaces.removeGroup(workspace.newName(name), workspace.parseGroupID(groupId));
+  }
+
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。
   // 作れたら、firstMessage が空でなければリードに送る。
   async createTask(input: CreateTaskInput): Promise<TaskView> {
@@ -243,6 +269,11 @@ export class Service {
     const id = task.parseID(taskId);
     const t = task.parseTitle(title);
     await this.d.tasks.rename(id, t);
+  }
+
+  // タスクの所属を変える。groupId が空なら未分類に戻し、保存のあと taskChanged を送る。
+  async moveTask(taskId: string, groupId: string): Promise<void> {
+    await this.d.tasks.move(task.parseID(taskId), parseOptionalGroupID(groupId));
   }
 
   // timeline はエージェントの時系列を画面の項目に組んで返す。
@@ -596,7 +627,11 @@ export function createInput(input: CreateTaskInput): CreateInput {
   const ws = workspace.newName(input.workspace);
   const name = task.newName(input.name);
   const repos = repoChoices(input.repos);
-  return { workspace: ws, name, repos };
+  return { workspace: ws, name, repos, group: parseOptionalGroupID(input.groupId) };
+}
+
+function parseOptionalGroupID(raw: string): workspace.GroupID | undefined {
+  return raw === "" ? undefined : workspace.parseGroupID(raw);
 }
 
 function parseSpawnChoice({ ai, model: id, effort }: SpawnChoiceView): model.SpawnChoice {

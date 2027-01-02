@@ -616,6 +616,16 @@ const rows = () =>
 // 会話を開くと、少しあとで入力欄にフォーカスが移る。フォーカスの戻り先を見るテストは、それが済んでから始める
 const opened = () => waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox")));
 
+test("モデルの指定は、送信ボタンの行とは別の行に出す", () => {
+  renderWithApi(<Written agent={{ ...sampleLead, status: "idle" }} />);
+
+  const group = within(screen.getByRole("group", { name: "モデルの指定" }));
+  expect(group.getAllByRole("button", { name: /^リード:/ })).toHaveLength(1);
+  expect(group.getAllByRole("button", { name: /^エージェント:/ })).toHaveLength(1);
+  expect(group.queryByRole("button", { name: "送信" })).toBeNull();
+  expect(screen.getByRole("button", { name: "送信" })).toBeDefined();
+});
+
 test("AI、モデル、エフォートの順に開き、エフォートを選ぶと 3 つまとめて 1 回で変える", async () => {
   const user = userEvent.setup();
   const setModel = vi.fn(async () => {});

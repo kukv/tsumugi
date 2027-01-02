@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
 import { userEvent, within } from "storybook/test";
-import type { AgentView, TaskView } from "../../api/client";
+import type { AgentView, ChoiceView, TaskView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
 import { sampleAgent, sampleBothAISettings, sampleLead, sampleTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
@@ -26,7 +26,7 @@ const meta: Meta<typeof Written> = {
   args: { agent: { ...sampleAgent, status: "idle" } },
   decorators: [
     (Story) => (
-      <div className="w-[780px] bg-surface p-6">
+      <div className="w-full max-w-[780px] bg-surface p-6">
         <Story />
       </div>
     ),
@@ -122,6 +122,20 @@ export const リードの会話: Story = {
     task: { ...sampleTask, spawnChoice: { ai: "claude", model: "haiku", effort: "" } },
   },
   decorators: [withApi()],
+};
+
+const longModelChoice: ChoiceView = { ai: "claude", model: "opus", effort: "最高" };
+
+export const 長いモデル名: Story = {
+  args: {
+    agent: { ...sampleLead, choice: longModelChoice },
+    task: { ...sampleTask, spawnChoice: longModelChoice },
+  },
+  decorators: [
+    withApi({
+      models: async () => [{ id: "opus", name: "Opus 5.6（1M context）", efforts: ["最高"] }],
+    }),
+  ],
 };
 
 // 「エージェント」のボタンは、選んだ「自動」だけを出す

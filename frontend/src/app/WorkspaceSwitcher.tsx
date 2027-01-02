@@ -20,6 +20,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onPick: (name: string) => void;
   onOpenDialog: (target: DialogTarget) => void;
+  onOpenSettings: (name: string) => void;
   buttonRef: RefObject<HTMLButtonElement>;
 };
 
@@ -34,6 +35,7 @@ export function WorkspaceSwitcher({
   onOpenChange,
   onPick,
   onOpenDialog,
+  onOpenSettings,
   buttonRef,
 }: Props) {
   const { platform } = useApp();
@@ -54,6 +56,7 @@ export function WorkspaceSwitcher({
       onOpenPolicy={(name) => openPolicy.mutate(name)}
       onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
       onToggleSandbox={(name, on) => setSandbox.mutate({ name, on })}
+      onOpenSettings={onOpenSettings}
       onRename={(name) => onOpenDialog({ kind: "renameWorkspace", name })}
       trigger={
         compact ? (

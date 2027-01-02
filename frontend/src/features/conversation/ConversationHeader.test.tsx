@@ -200,6 +200,7 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
       repos: [],
       specReview: true,
       sandbox: true,
+      groups: [],
       tasks: [{ ...sampleTask, title }],
       archivedTasks: [],
     },

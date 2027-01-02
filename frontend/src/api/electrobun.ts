@@ -35,6 +35,7 @@ async function call<M extends keyof Requests>(
 export function createElectrobunApi(request: Request): Api {
   return {
     tree: () => call(request, "tree", undefined),
+    currentWorks: () => call(request, "currentWorks", undefined),
     warnings: () => call(request, "warnings", undefined),
     repos: () => call(request, "repos", undefined),
     createWorkspace: (name) => call(request, "createWorkspace", { name }),
@@ -57,6 +58,7 @@ export function createElectrobunApi(request: Request): Api {
     pullRequest: (agentId, worktree) => call(request, "pullRequest", { agentId, worktree }),
     requestPullRequest: (agentId, worktree) => call(request, "requestPullRequest", { agentId, worktree }),
     renameTask: (taskId, title) => call(request, "renameTask", { taskId, title }),
+    moveTask: (taskId, groupId) => call(request, "moveTask", { taskId, groupId }),
     checkClose: (taskId) => call(request, "checkClose", { taskId }),
     closeTask: (taskId) => call(request, "closeTask", { taskId }),
     discardTask: (taskId) => call(request, "discardTask", { taskId }),
@@ -74,6 +76,9 @@ export function createElectrobunApi(request: Request): Api {
     setSpecReview: (name, on) => call(request, "setSpecReview", { name, on }),
     setSandbox: (name, on) => call(request, "setSandbox", { name, on }),
     renameWorkspace: (name, title) => call(request, "renameWorkspace", { name, title }),
+    createGroup: (name, title) => call(request, "createGroup", { name, title }),
+    renameGroup: (name, groupId, title) => call(request, "renameGroup", { name, groupId, title }),
+    removeGroup: (name, groupId) => call(request, "removeGroup", { name, groupId }),
     settings: () => call(request, "settings", undefined),
     saveLocations: (input) => call(request, "saveLocations", { input }),
     saveAISettings: (input) => call(request, "saveAISettings", { input }),

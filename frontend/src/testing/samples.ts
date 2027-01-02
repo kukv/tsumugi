@@ -60,11 +60,14 @@ const outcomeOf = (a: AgentView): OutcomeView => ({
 
 export const sampleOutcome = outcomeOf(sampleAgent);
 
+const authGroup = { id: "auth-group", title: "認証まわり" };
+
 export const sampleTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000101",
   name: "fix-warden-login",
   title: "fix-warden-login",
   workspace: "home-lab",
+  groupId: "",
   spawnChoice: defaultChoice,
   agents: [sampleAgent],
   outcomes: [sampleOutcome],
@@ -76,6 +79,7 @@ export const sampleLeadTask: TaskView = {
   name: "unify-login",
   title: "unify-login",
   workspace: "home-lab",
+  groupId: "",
   spawnChoice: defaultChoice,
   agents: [
     {
@@ -102,6 +106,7 @@ const renovateTask: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
+  groupId: "",
   spawnChoice: defaultChoice,
   agents: [
     {
@@ -135,6 +140,7 @@ const loginTask: TaskView = {
   name: "feat/login",
   title: "feat/login",
   workspace: "task-mgmt",
+  groupId: "",
   spawnChoice: defaultChoice,
   agents: [
     {
@@ -210,6 +216,7 @@ export const sampleTeamTask: TaskView = {
   name: "unify-callback",
   title: "コールバックを揃える",
   workspace: "home-lab",
+  groupId: authGroup.id,
   spawnChoice: defaultChoice,
   agents: [
     sampleLead,
@@ -286,6 +293,7 @@ export const sampleTree: WorkspaceView[] = [
     repos: ["/Users/me/ghq/github.com/kukv/warden-tf", "/Users/me/ghq/github.com/kukv/aurora"],
     specReview: true,
     sandbox: true,
+    groups: [authGroup],
     tasks: [sampleTask, sampleTeamTask, renovateTask],
     archivedTasks: [],
   },
@@ -296,6 +304,7 @@ export const sampleTree: WorkspaceView[] = [
     repos: ["/Users/me/ghq/github.com/kukv/harbor"],
     specReview: true,
     sandbox: true,
+    groups: [],
     tasks: [loginTask],
     archivedTasks: [],
   },
@@ -312,6 +321,7 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
     repos: [],
     specReview: true,
     sandbox: true,
+    groups: [],
     tasks: [],
     archivedTasks: [],
   })),

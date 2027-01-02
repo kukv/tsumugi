@@ -16,6 +16,7 @@ export const workspaceRow = schema.row({
   specReview: schema.onlyFalse, // 無い行(前の版)は「要る」
   sandbox: schema.onlyFalse, // 無い行(前の版)は「使う」
   title: schema.optionalText,
+  groups: schema.optionalList(schema.row({ id: schema.text, title: schema.text })),
 });
 type WorkspaceRow = z.infer<typeof workspaceRow>;
 
@@ -27,6 +28,7 @@ function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
     specReview: w.specReview ? undefined : false,
     sandbox: w.sandbox ? undefined : false,
     title: w.title?.toString(),
+    groups: schema.unlessEmpty(w.groups.map((g) => ({ id: g.id.toString(), title: g.title.toString() }))),
   };
 }
 
@@ -35,7 +37,8 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   const dir = fspath.newAbs(r.dir);
   const repos = r.repos.map((raw) => repo.newPath(raw));
   const title = r.title === undefined ? undefined : workspace.newTitle(r.title);
-  return workspace.open(name, dir, repos, r.specReview ?? true, r.sandbox ?? true, title);
+  const groups = r.groups?.map((g) => ({ id: workspace.parseGroupID(g.id), title: workspace.newGroupTitle(g.title) }));
+  return workspace.open(name, dir, repos, r.specReview ?? true, r.sandbox ?? true, title, groups);
 }
 
 export const workspaceEntries = schema.entries(workspaceRow, toDomain);

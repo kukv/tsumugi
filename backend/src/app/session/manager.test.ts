@@ -39,6 +39,48 @@ import {
   waitStatus,
 } from "./helpers.test";
 
+test("作業の要約を記録の保存後に返し、停止すると次の起動に引き継がない", async () => {
+  const e = newEnv("");
+  await send(e, "hello");
+  const key = e.id.toString();
+  const tool = timelinetest.event({
+    kind: "tool_use",
+    toolUseID: "t1",
+    toolName: "Bash",
+    input: { command: "bun test" },
+  });
+  const release = e.tl.holdAppend((ev) => ev.kind === "tool_use");
+  try {
+    e.cli.last().emit(tool);
+    await waitFor(e, "道具の記録が保存待ち", () => e.tl.appendsWaiting() === 1);
+    expect(e.m.currentWorks().get(key)).toEqual({ text: "応答を作成中", detail: "" });
+  } finally {
+    release();
+  }
+  await e.rec.waitFor((ev) => ev.type === "AgentEventAppended" && ev.event.kind === "tool_use", 1000);
+  expect(e.m.currentWorks().get(key)).toEqual({ text: "Bash: bun test", detail: "bun test" });
+  await e.m.stop(e.id);
+  expect(e.m.currentWorks().has(key)).toBe(false);
+
+  await send(e, "続けて");
+  expect(e.m.currentWorks().get(key)).toEqual({ text: "応答を作成中", detail: "" });
+});
+
+test("対応待ちの要約を返し、回答してターンが終わると一覧から外す", async () => {
+  const e = newEnv("");
+  await send(e, "hello");
+  const key = e.id.toString();
+  const p = e.cli.last();
+  p.emit(permissionEvent("r1"));
+  await waitStatus(e, "waiting");
+  expect(e.m.currentWorks().get(key)).toEqual({ text: "許可待ち: Bash git push", detail: "git push" });
+
+  await e.m.respondPermission(e.id, "r1", false);
+  p.emit(turnEnd());
+  await waitStatus(e, "idle");
+  expect(e.m.currentWorks().has(key)).toBe(false);
+});
+
 describe("TestSendStartsWithResume", () => {
   test("SendStartsWithResume", async () => {
     const e = newEnv("s1");

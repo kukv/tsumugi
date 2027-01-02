@@ -52,6 +52,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
         name: name.trim(),
         repos: repos.map((repo) => ({ repo, base: selection.bases[repo]?.base.trim() ?? "" })),
         // 最初の指示は聞かない。作ると会話が開き、入力欄からすぐ書ける
+        groupId: "",
         firstMessage: "",
       },
       {

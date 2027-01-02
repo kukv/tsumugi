@@ -8,12 +8,14 @@ import { SidePanel } from "../features/conversation/SidePanel";
 import { OpenedRemoteConversation, OpenedRemoteHeader } from "../features/remote/OpenedRemote";
 import { createRemoteDrafts } from "../features/remote/remoteDrafts";
 import { useRemoteRequest } from "../features/remote/useRemote";
+import { SettingsDialog, type SettingsPage } from "../features/settings/SettingsDialog";
 import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { taskActivity } from "../features/workspace/taskStatus";
+import { useWorkspaceActions } from "../features/workspace/useWorkspaceActions";
 import { WaitingMenu } from "../features/workspace/WaitingMenu";
 import { waitingMembers } from "../features/workspace/workspaceOrder";
 import { BarButton } from "../ui/BarButton";
@@ -44,6 +46,9 @@ export function Shell() {
   // 読み込み中と読めないときは、オフと同じに扱う
   const remote = useSettings().data?.remote ?? false;
   const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace, remote);
+  // 設定で開いているページ。閉じていれば null。中から開くダイアログは dialog が持ち、手前に重なる
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const { openPolicy } = useWorkspaceActions();
   const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
@@ -79,7 +84,7 @@ export function Shell() {
   );
   // 許可を求めるポップアップ(App が出す)の間は、ダイアログを開いているのと同じに扱う
   const requested = useRemoteRequest() !== null;
-  const dialogOpen = dialog !== null || requested;
+  const dialogOpen = settingsPage !== null || dialog !== null || requested;
   useShortcuts({
     busy: dialogOpen || (openMenus > 0 && !switcherOpen),
     menuOpen: openMenus > 0,
@@ -125,6 +130,7 @@ export function Shell() {
       onOpenChange={setSwitcherOpen}
       onPick={selectWorkspace}
       onOpenDialog={openDialog}
+      onOpenSettings={(name) => setSettingsPage({ kind: "workspace", name })}
       buttonRef={switcherRef}
     />
   );
@@ -246,7 +252,7 @@ export function Shell() {
             onSelectRemote={viewing.openRemote}
             doneTaskIds={viewing.doneTaskIds}
             onSelect={openAgent}
-            onSettings={() => openDialog({ kind: "settings" })}
+            onSettings={() => setSettingsPage({ kind: "general" })}
             onRemote={remote ? () => openDialog({ kind: "remote" }) : undefined}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
@@ -294,14 +300,31 @@ export function Shell() {
           </div>
         )}
 
+        {settingsPage && (
+          <SettingsDialog
+            page={settingsPage}
+            onPage={setSettingsPage}
+            workspaces={workspaces}
+            onClose={() => setSettingsPage(null)}
+            onOpenDialog={openDialog}
+            onOpenPolicy={(name) => openPolicy.mutate(name)}
+          />
+        )}
         <ShellDialogs
           dialog={dialog}
           onClose={closeDialog}
-          onOpenTask={openTask}
+          onTaskCreated={openTask}
+          onOpenTask={(t) => {
+            setSettingsPage(null);
+            openTask(t);
+          }}
           onArchiveTask={(t) => archive.mutate(t.id)}
           onCloseAgent={(a) => closeAgent.mutate(a.id)}
           onWorkspaceCreated={selectWorkspace}
-          onWorkspaceClosed={viewing.leaveClosedWorkspace}
+          onWorkspaceClosed={(name) => {
+            viewing.leaveClosedWorkspace(name);
+            setSettingsPage((page) => (page?.kind === "workspace" && page.name === name ? { kind: "general" } : page));
+          }}
         />
       </div>
     </PopoverCounter>

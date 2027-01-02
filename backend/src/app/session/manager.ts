@@ -119,6 +119,16 @@ export class Manager {
     return this.session(id).status;
   }
 
+  // 起動中・作業中・対応待ちのセッションの要約を、エージェント ID ごとに返す。
+  currentWorks(): ReadonlyMap<string, timeline.CurrentWork> {
+    const works = new Map<string, timeline.CurrentWork>();
+    for (const [id, session] of this.sessions) {
+      const work = session.currentWork;
+      if (work !== undefined) works.set(id, work);
+    }
+    return works;
+  }
+
   // models は ai の、画面で選ぶモデルの一覧を返す。本体は models.ts。
   models(ai: model.AI, signal?: AbortSignal): Promise<readonly model.Option[]> {
     return this.host.models.list(ai, signal);

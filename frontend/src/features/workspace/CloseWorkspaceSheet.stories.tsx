@@ -30,6 +30,7 @@ export const タスク0件: Story = {
       repos: [],
       specReview: true,
       sandbox: true,
+      groups: [],
       tasks: [],
       archivedTasks: [],
     },
