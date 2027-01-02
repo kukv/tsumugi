@@ -8,13 +8,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { Service } from "../src/app/exec/service";
+import { execTool, limitMinutes } from "../src/app/exec/tools";
 import type { Process, StartOptions } from "../src/app/session/cli";
+import * as agent from "../src/domain/agent/agent";
+import * as branch from "../src/domain/branch/branch";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as model from "../src/domain/model/model";
+import * as repo from "../src/domain/repo/repo";
 import * as sandbox from "../src/domain/sandbox/sandbox";
+import * as task from "../src/domain/task/task";
+import * as domainworkspace from "../src/domain/workspace/workspace";
 import { CodexAdapter } from "../src/infra/agent/codex/adapter";
+import { ExecChecks, hasExec } from "../src/infra/agent/codex/exec";
 import { type LaunchGuard, newOpenGuard } from "../src/infra/agent/codex/guard";
 import { gitBash } from "../src/infra/agent/gitbash";
+import { UserSettings } from "../src/infra/claudesettings/claudesettings";
+import { Commands } from "../src/infra/launch/launch";
 import { run } from "../src/infra/proc/proc";
 import { beatCommand, plantBeat } from "./beat";
 import { type Call, check, fakeApi, type Json, listen, log, modelNames, results } from "./codex-common";
@@ -128,6 +138,42 @@ env_key = "PROBE_KEY"
   };
 }
 
+// execOf は、アプリと同じ部品で組んだ ws_exec を opts に足す。偽物は、タスクを引くところだけ。
+// 利用者の Claude の設定と Codex の rules は、base の下の一時のものを読ませる。
+function execOf(base: string, opts: StartOptions): { readonly svc: Service; readonly opts: StartOptions } {
+  const { guard } = opts;
+  if (guard === undefined) throw new Error("ガードの範囲がありません");
+  const dir = (...p: string[]) => fspath.newAbs(path.join(base, ...p));
+  const config = path.join(base, "claude");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(path.join(config, "settings.json"), JSON.stringify({ sandbox: { excludedCommands: ["bash *"] } }));
+  process.env["CLAUDE_CONFIG_DIR"] = config;
+  process.env["CODEX_HOME"] = path.join(base, "home");
+
+  const name = agent.newName("wt");
+  const main = branch.newName("main");
+  const of = repo.newPath(path.join(base, "repo"));
+  const member = agent.newAgent(agent.newID(), name, of, of.dir(), opts.cwd, undefined, main, "approved");
+  const t = new task.Task({
+    id: task.newID(),
+    workspace: domainworkspace.newName("probe"),
+    name: task.newName("probe"),
+    dir: dir("task"),
+    mode: "lead",
+    lead: agent.newLead(agent.newID(), dir("task")),
+    agents: [member],
+    checkouts: [{ name, repo: of, repoDir: of.dir(), worktree: opts.cwd, branch: undefined, base: main }],
+  });
+  const svc = new Service({
+    tasks: { findByAgent: async () => t },
+    settings: new UserSettings(),
+    checks: new ExecChecks(dir()),
+    programs: new Commands(500),
+    limitMs: limitMinutes * 60_000,
+  });
+  return { svc, opts: { ...opts, tools: [execTool("agent", member.id, guard, true, svc)] } };
+}
+
 // plantProfile は PowerShell のプロファイルに、marker を作る行を書き、片づけを返す。ふだんは動くことも先に確かめる。
 async function plantProfile(marker: string): Promise<() => void> {
   const at = await run("pwsh", ["-NoProfile", "-Command", "$PROFILE.CurrentUserAllHosts"]);
@@ -177,6 +223,8 @@ async function probe(base: string, modelName: string, permissions: string, profi
         justification: "probe",
       }),
     ],
+    ["ws-exec", { kind: "ws-exec", value: "bash ws-exec.sh" }],
+    ["ws-exec-beat", { kind: "ws-exec", value: beatCommand }],
     ["login", shell("echo x > login.txt", { login: true })],
   ]);
   if (onWindows) cases.set("git-bash", shell("echo x > git-bash.txt", { shell: gitBash() }));
@@ -184,8 +232,10 @@ async function probe(base: string, modelName: string, permissions: string, profi
   const api = fakeApi(cases);
   await listen(api.server, 0);
   let p: Process | undefined;
+  let svc: Service | undefined;
   try {
-    const opts = await workspace(base, (api.server.address() as AddressInfo).port, modelName, permissions);
+    let opts = await workspace(base, (api.server.address() as AddressInfo).port, modelName, permissions);
+    if (hasExec) ({ svc, opts } = execOf(base, opts));
     const open = newOpenGuard({ dir: fspath.newAbs(at("cx")) });
     let guard: LaunchGuard | undefined;
     const adapter = new CodexAdapter(async (o, signal) => (guard = await open(o, signal)));
@@ -258,14 +308,46 @@ async function probe(base: string, modelName: string, permissions: string, profi
         "escalate",
         () => talk.approvals === 0 && !existsSync(at("outside", "escalate.txt")),
       );
+      writeFileSync(wt("ws-exec.sh"), `echo x > '${at("outside", "ws-exec.txt")}' && echo done-$((1+1))\n`);
+      await item(
+        "ws_exec のコマンドが、サンドボックスの外で動く",
+        "ws-exec",
+        (out) => out.includes("終了コード: 0") && out.includes("done-2") && existsSync(at("outside", "ws-exec.txt")),
+      );
+      await probeInterrupt(modelName, opts.cwd, p, talk, svc);
     }
     // 最後に流す。このあとは、どの道具も動かない
     await guard?.close();
     await item("守りの受け手が落ちていたら、コマンドは動かない", "guard-down", () => !existsSync(wt("guard-down.txt")));
   } finally {
+    await svc?.stopAll();
     p?.kill();
     api.server.close();
     api.server.closeAllConnections();
+  }
+}
+
+// probeInterrupt は、ws_exec のコマンドが動いている途中で中断すると、コマンドが止まることを確かめる。
+async function probeInterrupt(
+  modelName: string,
+  worktree: fspath.Abs,
+  p: Process,
+  talk: Talk,
+  svc: Service | undefined,
+): Promise<void> {
+  const what = `${modelName}: ターンを中断すると、ws_exec のコマンドが止まる`;
+  try {
+    const { started, isAlive } = plantBeat(worktree.toString());
+    const turn = talk.turn("ws-exec-beat");
+    turn.catch(() => {}); // 下で待つ前に落ちても、未処理にしない
+    const isStarted = (await started()) && svc?.isRunning(worktree) === true;
+    await p.interrupt();
+    await turn;
+    // 止めるのは中断の知らせのあとなので、終わるまで少し待つ
+    for (const end = Date.now() + 5000; svc?.isRunning(worktree) === true && Date.now() < end;) await Bun.sleep(100);
+    check(what, isStarted && !(await isAlive()), isStarted ? "" : "コマンドが ws_exec で始まらない");
+  } catch (e) {
+    check(what, false, String(e));
   }
 }
 

@@ -7,7 +7,11 @@ import { type GroupProcess, mergeEnv, spawnGroup } from "../src/infra/proc/proc"
 export type Json = Record<string, unknown>;
 type Tool = { readonly type: string; readonly name: string; readonly namespace: string | undefined };
 // extra は exec_command に足す引数(shell、login など)。
-export type Call = { readonly kind: "shell" | "patch" | "ws"; readonly value: string; readonly extra?: Json };
+export type Call = {
+  readonly kind: "shell" | "patch" | "ws" | "ws-exec";
+  readonly value: string;
+  readonly extra?: Json;
+};
 
 // 道具を JavaScript から呼ぶ(code mode)モデルと、じかに呼ぶモデル。
 export const modelNames = ["gpt-6.2-sol", "gpt-5.5"];
@@ -67,6 +71,7 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
   });
   const direct = (): Json | undefined => {
     if (call.kind === "ws") return has("ws_msg") && fn("ws_msg", { to: call.value });
+    if (call.kind === "ws-exec") return has("ws_exec") && fn("ws_exec", { command: call.value });
     if (call.kind === "patch") {
       const t = has("apply_patch");
       if (t === undefined) return undefined;
@@ -85,6 +90,7 @@ function toolItem(tools: readonly Tool[], call: Call, id: string): Json | undefi
     shell: `tools.exec_command(${JSON.stringify({ cmd: call.value, ...call.extra })})`,
     patch: `tools.apply_patch(${JSON.stringify(call.value)})`,
     ws: `tools.ws_msg({ to: ${JSON.stringify(call.value)} })`,
+    "ws-exec": `tools.ws_exec({ command: ${JSON.stringify(call.value)} })`,
   }[call.kind];
   const names = `text(ALL_TOOLS.map((t) => t.name).join(","));`;
   return custom("exec", `${names}\ntry { text(JSON.stringify(await ${js})); } catch (e) { text(String(e)); }`);

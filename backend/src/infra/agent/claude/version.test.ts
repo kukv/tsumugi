@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConflictError } from "../../../domain/errors";
@@ -87,6 +87,25 @@ describe("requireMinVersion", () => {
       `いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${bin} --version: `,
     );
     expect(msg).not.toContain("バージョンが古い");
+  });
+
+  test.skipIf(!onWindows)("Windows で PATH に claude.cmd しか無ければ、起こさずに、実行できない旨を言う", async () => {
+    const dir = tempDir();
+    const ran = path.join(dir, "ran.txt");
+    writeFileSync(path.join(dir, "claude.cmd"), `@echo x> "${ran}"\r\n@echo ${testedVersion} (Claude Code)\r\n`);
+    const before = process.env["PATH"];
+    process.env["PATH"] = dir;
+    try {
+      const err = await requireMinVersion("claude").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictError);
+      expect((err as Error).message).toBe(
+        'いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: claude --version: exec: "claude": executable file not found in %PATH%',
+      );
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = before;
+    }
   });
 
   test.skipIf(onWindows)("0 でない終了コードのときも、実行できない旨を言う", async () => {

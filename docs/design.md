@@ -551,7 +551,7 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | `ws_launch` の許可、起動、停止の手順 | 両方 | 確認済み | `app/launch/service.test.ts`「初めてのコマンドだけ確かめ、同じリポジトリの次の起動では確かめない」「許可されなければ、起動も保存もしない」、`infra/launch/launch.test.ts`「止めると、子のプロセスも止まる」 |
 | `ws_launch` を画面から通しで動かす | 両方 | 自動(未) | E2E |
 | `ws_exec` の照らし方と停止 | macOS | 確認済み | `app/exec/service.test.ts`「ガード、外したもの、拒否したもの、rules の順に照らす」「取り消すと、コマンドを止めてから返る」 |
-| `ws_exec` を本物の Codex が呼び、サンドボックスの外で動く。中断で止まる | macOS | 自動(未) | `codex-guard` |
+| `ws_exec` を本物の Codex が呼び、サンドボックスの外で動く。中断で止まる | macOS | 確認済み | `codex-guard`「ws_exec のコマンドが、サンドボックスの外で動く」「ターンを中断すると、ws_exec のコマンドが止まる」 |
 | 落とした dmg を初めて開くときの確認 | macOS | 保証しない | OS の側の動き |
 | Scoop で入れて、スタートメニューから開ける。`scoop update` のあとも開ける | Windows | 自動(未) | リリースのあとの job |
 | SmartScreen で止められない | Windows | 保証しない | OS の側の判定 |
@@ -563,16 +563,16 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | 会話の途中で claude だけが落ちると、エラーが出て、次の送信で続きから動く | 両方 | 確認済み | `crash.spec.ts`「会話の途中で claude が落ちると、エラーが出て、次の送信で続きから動く」 |
 | 止めたあとに claude とその子が残らない | 両方 | 確認済み | `claude-guard`「ターンの途中で強制で止めても、コマンドが残らない」。Windows は `claude/process.test.ts`「ProcessStopKillsJob」も |
 | フックが本物の Claude Code で呼ばれ、断れる | 両方 | 確認済み | `claude-guard`「フックが断った編集(担当の外)が動かない」「フックが失敗したら、コマンドが動かない」 |
-| 空白と日本語を含むパスで、フックと道具（`createSdkMcpServer`）が呼ばれる | Windows | 自動(未) | `claude-guard` |
+| 空白と日本語を含むパスで、フックと道具（`createSdkMcpServer`）が呼ばれる | 両方 | 確認済み | `claude-guard`「アプリの道具が、渡したとおりの引数で呼ばれ、結果がエージェントに届く」。フォルダの名前に空白と日本語を入れ、ほかの項目もそのパスで流す |
 | ガードが、`C:\` の書き方で担当の外の編集を、`C:\`、`C:/`、`/c/` のどの書き方でもほかの worktree のパスを含む Bash を拒否する（判断） | Windows | 確認済み | `domain/guard/guard.test.ts`「TestDecideEditWindows」「TestDecideBashWindowsSibling」 |
-| ガードが、`C:/` と `/c/` の書き方でも担当の外の編集を拒否する（判断） | Windows | 自動(未) | `domain/guard/guard.test.ts` |
+| ガードが、`C:/` と `/c/` の書き方でも担当の外の編集を拒否する（判断） | Windows | 確認済み | `domain/guard/guard.test.ts`「TestDecideEditWindows」 |
 | ガードが `~` で始まる file_path を拒否する（判断） | 両方 | 確認済み | `domain/guard/guard.test.ts`「DecideEditTilde」 |
-| 本物の Claude Code が `/c/…` や `~` のパスを渡しても、担当の外を編集できず、断った理由が会話の欄に出て、エージェントにも届く | Windows | 自動(未) | `claude-guard` |
-| Claude Code が自分で処理する読むだけの Bash でも、フックが呼ばれる | 両方 | 自動(未) | `claude-guard` |
-| 利用者の設定が `disableAllHooks: true` でも、フックが呼ばれる | 両方 | 自動(未) | `claude-guard` |
+| 本物の Claude Code が `/c/…` や `~` のパスを渡しても、担当の外を編集できず、断った理由が会話の欄に出て、エージェントにも届く | Windows | 確認済み | `claude-guard`「Git Bash の書き方(/c/…)のパスでも、担当の外を編集できず、理由がエージェントに届く」「~ で始まるパスでも、担当の外を編集できず、理由がエージェントに届く」、`WorkGroup.test.tsx`「ガードが断った編集は、開くと断った理由が出る」 |
+| Claude Code が自分で処理する読むだけの Bash でも、フックが呼ばれる | 両方 | 確認済み | `claude-guard`「読むだけのコマンドでも、フックが呼ばれる」 |
+| 利用者の設定が `disableAllHooks: true` でも、フックが呼ばれる | 両方 | 確認済み | `claude-guard`「利用者の設定が disableAllHooks でも、フックが担当の外の編集を断る」 |
 | PowerShell の道具を使わせない | Windows | 確認済み | `claude/hook.test.ts`「PowerShell の道具は拒否」 |
 | Git Bash が無ければ起動を断る | Windows | 確認済み | `gitbash.test.ts`「どこにも無い」。Scoop で入れた git だけだと見つからないので、`CLAUDE_CODE_GIT_BASH_PATH` で指す（6.4 節） |
-| npm で入れた claude（`claude.cmd`）で、起動と停止が動き、引数が崩れない | Windows | 自動(未) | `claude-guard`。動かなければ、ネイティブのインストーラを要件として README に書く |
+| PATH に `claude.cmd`（npm で入れた claude）しか無ければ、起動せずに理由を出す | Windows | 確認済み | `claude/version.test.ts`「Windows で PATH に claude.cmd しか無ければ、起こさずに、実行できない旨を言う」。`.cmd` は起こさない決まりなので、`claude.exe` が入るネイティブのインストーラを README の要件にした |
 | 状態が `%AppData%\dev.kukv.tsumugi`、ログが `%LOCALAPPDATA%\dev.kukv.tsumugi\logs` に残る | Windows | 自動(未) | E2E |
 | tsumugi を 2 つ開いたときの動き | 両方 | 自動(未) | E2E。断る仕組みは無い（リモート接続だけは、先に開いた 1 つに限る） |
 | `release.yml` のビルドと zip、`bucket/v<版>` のブランチと PR | Windows | 確認済み | v2027.01.02.003 のリリースと PR #196 |

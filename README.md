@@ -5,7 +5,7 @@ macOS と Windows で動くデスクトップアプリ。
 
 ## 要るもの
 
-- Claude を使うとき(初期値)は、[Claude Code](https://code.claude.com/)(`claude`。2.1.327 以降)
+- Claude を使うとき(初期値)は、[Claude Code](https://code.claude.com/)(`claude`。2.1.327 以降)。Windows では、`claude.exe` が入るネイティブのインストーラで入れる(npm の `claude.cmd` は起動できない)
 - Codex も使うとき(macOS だけ)は、[Codex](https://developers.openai.com/codex/cli/)(`codex`。0.180.0 以降。`codex login` でログインしておく)。設定の「Codex を使う」でオンにする
 - git と、ログイン済みの GitHub CLI(`gh`)
 - Windows では [Git for Windows](https://gitforwindows.org/)(Git Bash を使う)と [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
