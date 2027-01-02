@@ -275,6 +275,7 @@ test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ 
   await composerFocused("warden-tf");
   const toggle = button("サイドバー");
   expect(toggle.getAttribute("title")).toBe("サイドバー Ctrl+Shift+S");
+  expect(button("検索").getAttribute("title")).toBe("検索 Ctrl+O");
 
   await press(user, "{Meta>}{Shift>}S{/Shift}{/Meta}");
   expect(sidebar()).toBeTruthy();
