@@ -486,12 +486,13 @@ describe("別の PC から届いた文", () => {
   const br = at(tk.agents, 0);
   const m = { text: "ここも見て", via: "書斎の PC", admit: () => {} };
 
-  test("受け付けたら、手元の送信と同じ写しをリードに届ける", async () => {
+  test("受け付けたら、別の PC から届いた印を付けた写しをリードに届ける", async () => {
     const e = newEnv(tk);
     expect(await e.svc.sendFromPeer(br.id, m)).toEqual({ kind: "accepted" });
     expect(e.log.methods()).toEqual(["Receive", "Deliver"]);
     expect(at(e.log.calls(), 1).agent).toEqual(leadOf(tk).id);
-    expect(at(e.log.calls(), 1).event).toEqual(message(undefined, "aurora", "ここも見て"));
+    const copy = { ...message(undefined, "aurora", "ここも見て"), via: m.via };
+    expect(at(e.log.calls(), 1).event).toEqual(copy);
   });
 
   test("写しが終わるのを待たずに返す", async () => {

@@ -48,7 +48,7 @@ export function recap(events: readonly event.Event[], name: string): string {
     } else if (ev.from !== undefined) {
       blocks.push(digestBlock(ev.from, ev.text));
     } else if (ev.to !== undefined) {
-      blocks.push(digestBlock("利用者 → " + ev.to, ev.text));
+      blocks.push(digestBlock(event.copyHead(ev), ev.text));
     } else {
       blocks.push(digestBlock("利用者", event.body(ev)));
     }
@@ -61,7 +61,7 @@ export function recap(events: readonly event.Event[], name: string): string {
 export function received(events: readonly event.Event[]): string {
   const blocks = events.flatMap((ev) => {
     if (ev.kind !== "message" || !isReceived(ev)) return [];
-    return [digestBlock(ev.from ?? `利用者 → ${ev.to}`, ev.text)];
+    return [digestBlock(ev.from ?? event.copyHead(ev), ev.text)];
   });
   return blocks.length === 0 ? "" : joinDigest(blocks);
 }

@@ -5,7 +5,7 @@ import * as model from "../../domain/model/model";
 import * as remote from "../../domain/remote/remote";
 import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
-import type * as timeline from "../../domain/timeline/timeline";
+import * as timeline from "../../domain/timeline/timeline";
 import { Recorder } from "../apptest/recorder";
 import { settle } from "../apptest/settle";
 import { Service as Orchestration } from "../orchestration/service";
@@ -156,9 +156,9 @@ describe("相手からの送信", () => {
     expect(await e.send()).toBe("accepted");
     expect(await e.messages()).toMatchObject([{ role: "user", text, via: peerName }]);
     expect(e.delivered()).toEqual([text]);
-    // リードには、手元の送信と同じ写しが届く
+    // リードには、別の PC から届いたと分かる写しが、PC の名前なしで届く
     await settle();
-    expect(e.env.cli.processes()[1]?.sent()).toEqual([`［利用者 → tsumugi］${text}`]);
+    expect(e.env.cli.processes()[1]?.sent()).toEqual([`［別の PC の利用者 → tsumugi］${text}`]);
   });
 
   test("表示の向きを変える文字と、改行とタブ以外の制御文字を除いてから記録して渡す", async () => {
@@ -872,6 +872,37 @@ describe("返事は 20 秒で打ち切る", () => {
     expect(await e.send()).toBe("accepted");
     await clock.advance(5_000);
     expect(clock.pending).toBeLessThanOrEqual(before);
+  });
+});
+
+describe("Codex のリードへの写し", () => {
+  // リードだけを Codex にする。宛先は Claude のまま
+  async function codexLead() {
+    const e = await setup();
+    const def = settings.defaultAISettings;
+    e.env.setAI(settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } }));
+    const t = await e.env.store.findByAgent(e.env.id);
+    const lead = t.lead?.id;
+    if (lead === undefined) throw new Error("リードがいない");
+    const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
+    await e.env.store.update(t.id, (cur) => cur.choose(lead, openai));
+    return { ...e, lead };
+  }
+  const copy = `［別の PC の利用者 → tsumugi］${text}`;
+
+  test("別の PC から届いたと分かる形で届く", async () => {
+    const e = await codexLead();
+    expect(await e.send()).toBe("accepted");
+    await settle();
+    expect(e.env.codex.last().sent()).toEqual([copy]);
+  });
+
+  test("起動できずに溜めた写しも、次の起動で同じ形で流れる", async () => {
+    const e = await codexLead();
+    e.env.codex.failStart(new Error("起動できない"));
+    expect(await e.send()).toBe("accepted");
+    await settle();
+    expect((await e.env.box.list(e.lead)).map((ev) => timeline.prompt(ev))).toEqual([copy]);
   });
 });
 
