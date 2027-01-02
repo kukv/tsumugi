@@ -99,7 +99,7 @@ function flows(open: () => Promise<Net>) {
       isolate();
       const n = await open();
       const receivers: ((line: string) => void)[] = [];
-      const { a, b, sa, bId, fromB } = await connected({ ...n, a: tapping(n.a, receivers) }, {}, addWorktree);
+      const { a, sa, bId, fromB } = await connected({ ...n, a: tapping(n.a, receivers) }, {}, addWorktree);
       const member = sa.shown.agents[0]?.id.toString() ?? "";
       const line = (id: number, agent: string, body: string) =>
         JSON.stringify({ type: "request", id, operation: "send", agent, text: body, sendId: `raw-${id}` });
