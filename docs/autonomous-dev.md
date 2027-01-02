@@ -23,7 +23,7 @@ tsumugi は、まだ手放せない。機械の検査は `merge-ready` の 1 つ
 
 **問い:** 製品の核の流れを、本物のアプリで毎回動かしているか。消したか緩めたテストに気づけるか。
 
-- **ある:** `ts (macos-latest)` と `ts (windows-latest)` が、ビルドしたアプリで E2E(`e2e/scenarios/`)を流す。`claude-guard` と `codex-guard` が、守りを本物の Claude Code と Codex で確かめる。消したか緩めたテストは、理由が書いてなければ `evidence` が不合格にする。
+- **ある:** `ts-app (macos-latest)` と `ts-app (windows-latest)` が、ビルドしたアプリで E2E(`e2e/scenarios/`)を流す。`claude-guard` と `codex-guard` が、守りを本物の Claude Code と Codex で確かめる。消したか緩めたテストは、理由が書いてなければ `evidence` が不合格にする。
 - **まだ無い:** E2E で通していない流れがある。`docs/design.md` 7 節の「自動の確かめの状況」で「自動(未)」の行。
 
 ### 3. 新機能の動作確認

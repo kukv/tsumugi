@@ -228,6 +228,9 @@ jobs:
             {
               "ci.yml": [
                 "web",
+                "ts-test (macos-latest)", "ts-test (windows-latest)",
+                "ts-app (macos-latest)", "ts-app (windows-latest)",
+                "web-windows",
                 "ts (macos-latest)", "ts (windows-latest)",
                 "codex-guard (macos-latest)", "codex-guard (windows-latest)",
                 "claude-guard (macos-latest)", "claude-guard (windows-latest)"
