@@ -90,6 +90,8 @@ jobs:
 
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
+          # 変わった E2E のシナリオを、1 つ目の親(マージ先)と比べて見つける
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node
@@ -181,6 +183,18 @@ jobs:
       - name: E2E
         working-directory: e2e
         run: bun run e2e
+
+      # 足したか変えたシナリオが不安定でないことを、3 回続けて流して確かめる(ほかのテストは evidence.yml)
+      - name: Changed E2E scenarios are stable
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          scenarios=()
+          while IFS= read -r -d '' file; do scenarios+=("${file#e2e/}"); done \
+            < <(git diff --name-only --no-renames --diff-filter=AM -z HEAD~1 HEAD -- 'e2e/scenarios/*.spec.ts')
+          if [ "${#scenarios[@]}" -eq 0 ]; then echo "変わったシナリオは無い"; exit 0; fi
+          cd e2e
+          bunx playwright test --repeat-each=3 "${scenarios[@]}"
 
       # 画面の写真、見えていた要素の一覧、アプリの出力
       - name: Upload E2E records
