@@ -1,6 +1,5 @@
 import type { AgentView, TaskView } from "../api/client";
 import { RemoteDialog } from "../features/remote/RemoteDialog";
-import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
 import { CloseAgentDialog } from "../features/task/CloseAgentDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
@@ -15,6 +14,8 @@ import type { OpenDialog } from "./useShellDialog";
 type Props = {
   dialog: OpenDialog | null;
   onClose: () => void;
+  onTaskCreated: (task: TaskView) => void;
+  // ワークスペースを削除するシートから、止まるタスクを開く
   onOpenTask: (task: TaskView) => void;
   onArchiveTask: (task: TaskView) => void;
   onCloseAgent: (agent: AgentView) => void;
@@ -26,6 +27,7 @@ type Props = {
 export function ShellDialogs({
   dialog,
   onClose,
+  onTaskCreated,
   onOpenTask,
   onArchiveTask,
   onCloseAgent,
@@ -44,13 +46,11 @@ export function ShellDialogs({
           onOpenChange={onOpenChange}
           workspace={dialog.workspace.name}
           workspaceTitle={dialog.workspace.title}
-          onCreated={onOpenTask}
+          onCreated={onTaskCreated}
         />
       );
     case "newWorkspace":
       return <NewWorkspaceDialog open onOpenChange={onOpenChange} onCreated={onWorkspaceCreated} />;
-    case "settings":
-      return <SettingsDialog open onOpenChange={onOpenChange} />;
     case "remote":
       return <RemoteDialog onOpenChange={onOpenChange} />;
     case "closeTask":
