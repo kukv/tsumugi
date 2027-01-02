@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type ComponentProps, createRef } from "react";
+import type { ComponentProps } from "react";
 import { userEvent, within } from "storybook/test";
 import type { AgentStatus } from "../../api/client";
 import {
@@ -44,7 +44,6 @@ const meta: Meta<typeof TaskList> = {
     doneTaskIds: [],
     selectedRemote: null,
     remote: false,
-    filterRef: createRef<HTMLInputElement>(),
     revealSeq: 0,
     visible: true,
     headerStart: 30,
@@ -83,6 +82,20 @@ export default meta;
 type Story = StoryObj<typeof TaskList>;
 
 export const 通常: Story = {};
+
+// グループあり・なし、動いているエージェント、長い名前、3 つ以上のワークスペースが 1 枚に収まる
+export const 階層: Story = {
+  args: {
+    workspaces: [
+      {
+        ...sampleTree[0],
+        tasks: [sampleTask, { ...sampleTeamTask, title: "とても長い名前のタスクは途中で切って、触れると全体が分かる" }],
+      },
+      sampleTree[1],
+      { ...sampleManyWorkspaces[2], title: "とても長い名前のワークスペースは途中で切る" },
+    ],
+  },
+};
 
 export const ワークスペースが多い: Story = { args: { workspaces: sampleManyWorkspaces } };
 
@@ -166,12 +179,6 @@ export const 相手のPCのタスクあり: Story = {
 
 export const タスク0件: Story = {
   args: { workspaces: [{ ...sampleTree[0], groups: [], tasks: [] }], selectedTaskId: null, selectedAgentId: null },
-};
-
-export const 絞り込みで0件: Story = {
-  play: async ({ canvasElement }) => {
-    await userEvent.type(within(canvasElement).getByRole("textbox", { name: "絞り込み" }), "zzz");
-  },
 };
 
 // ツリーを読み込み中(または失敗)

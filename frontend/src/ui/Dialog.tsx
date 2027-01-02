@@ -19,6 +19,11 @@ type Props = {
       wide?: boolean;
       // 大きさを中身によらず一定にする。余白とスクロールは中身が持つ
       large?: boolean;
+      // 見出しと「閉じる」を出さず、画面の上寄りに置く(検索)。題は読み上げにだけ出し、余白は中身が持つ。
+      // 日本語の変換中の Esc では閉じない
+      palette?: boolean;
+      // 閉じたあとのフォーカス。preventDefault したら、開く前の場所へ戻さない
+      onCloseAutoFocus?: (event: Event) => void;
     }
   | {
       // 答えるまで閉じられない形。描いている間は開いていて、置き場所が描くのをやめると消える。
@@ -31,11 +36,14 @@ type Props = {
       onOpenChange?: undefined;
       wide?: undefined;
       large?: undefined;
+      palette?: undefined;
+      onCloseAutoFocus?: undefined;
     }
 );
 
 // 見出しと閉じる / 中身 / 右寄せの操作
-export function Dialog({ open, onOpenChange, title, children, footer, wide = false, large = false, blocking }: Props) {
+export function Dialog(props: Props) {
+  const { open, onOpenChange, title, children, footer, wide = false, large = false, blocking, palette = false } = props;
   const holdFocus = blocking?.holdFocus ?? false;
   const restoreFocus = useRestoreFocus({ blocking: blocking !== undefined, holdFocus });
   const bodyId = useId();
@@ -75,30 +83,52 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
             onPointerDownCapture: blocking.onPointerDown,
           })}
           {...restoreFocus}
+          onCloseAutoFocus={(e) => {
+            props.onCloseAutoFocus?.(e);
+            if (!e.defaultPrevented) restoreFocus.onCloseAutoFocus(e);
+          }}
+          {...(palette && {
+            "aria-describedby": undefined,
+            onEscapeKeyDown: (e: globalThis.KeyboardEvent) => {
+              if (isComposing(e)) e.preventDefault();
+            },
+          })}
           tabIndex={-1}
           className={cx(
-            "fixed top-1/2 left-1/2 flex w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card border border-line bg-surface text-ui text-ink shadow-overlay outline-none",
+            palette ? "top-[12vh]" : "top-1/2 -translate-y-1/2",
+            "fixed left-1/2 flex w-[calc(100%-2rem)] -translate-x-1/2 flex-col rounded-card border border-line bg-surface text-ui text-ink shadow-overlay outline-none",
             // large の上にはほかのダイアログが重なるので、その幕(z-40)が後から出て手前に来る高さに置く
             blocking ? "z-70" : large ? "z-40" : "z-50",
-            large ? "h-[min(680px,85vh)] max-w-4xl" : cx("max-h-[85vh]", wide ? "max-w-3xl" : "max-w-lg"),
+            large
+              ? "h-[min(680px,85vh)] max-w-4xl"
+              : cx(palette ? "max-h-[70vh]" : "max-h-[85vh]", wide ? "max-w-3xl" : "max-w-lg"),
           )}
         >
-          <div className="flex items-center gap-2 border-b border-line px-3.5 py-3">
-            <RadixDialog.Title className="m-0 flex-1 text-ui font-semibold">{title}</RadixDialog.Title>
-            {!blocking && (
-              <RadixDialog.Close asChild>
-                <IconButton
-                  label="閉じる"
-                  icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />}
-                  // macOS の WebKit は押してもフォーカスを当てない。閉じる前の確かめから戻れるように当てておく
-                  onClick={(e) => e.currentTarget.focus()}
-                />
-              </RadixDialog.Close>
-            )}
-          </div>
-          <div id={bodyId} className={large ? "flex min-h-0 flex-1" : "flex-1 overflow-y-auto px-3.5 py-3"}>
-            {children}
-          </div>
+          {palette ? (
+            <>
+              <RadixDialog.Title className="sr-only">{title}</RadixDialog.Title>
+              {children}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 border-b border-line px-3.5 py-3">
+                <RadixDialog.Title className="m-0 flex-1 text-ui font-semibold">{title}</RadixDialog.Title>
+                {!blocking && (
+                  <RadixDialog.Close asChild>
+                    <IconButton
+                      label="閉じる"
+                      icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />}
+                      // macOS の WebKit は押してもフォーカスを当てない。閉じる前の確かめから戻れるように当てておく
+                      onClick={(e) => e.currentTarget.focus()}
+                    />
+                  </RadixDialog.Close>
+                )}
+              </div>
+              <div id={bodyId} className={large ? "flex min-h-0 flex-1" : "flex-1 overflow-y-auto px-3.5 py-3"}>
+                {children}
+              </div>
+            </>
+          )}
           {footer && <div className="flex justify-end gap-2 border-t border-line px-3.5 py-2.5">{footer}</div>}
         </RadixDialog.Content>
       </RadixDialog.Portal>

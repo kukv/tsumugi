@@ -1,25 +1,24 @@
-import { Plus, Search } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { keyLabel } from "../../app/platform";
 import type { DialogTarget } from "../../app/useShellDialog";
 import { cx } from "../../ui/cx";
-import { drag, noDrag } from "../../ui/drag";
-import { fieldClass } from "../../ui/field";
-import { isComposing } from "../../ui/keys";
+import { drag } from "../../ui/drag";
 import type { RemoteTarget } from "../remote/OpenedRemote";
 import { RemoteTasks } from "../remote/RemoteTasks";
 import type { AgentActions } from "../task/AgentMenu";
 import type { TaskActions } from "../task/TaskMenu";
 import { PlanUsage } from "./PlanUsage";
 import { focusRing } from "./SidebarRow";
-import { filterWorkspaces } from "./taskSections";
 import { useCollapsed } from "./useCollapsed";
 import { useCurrentWorks } from "./useCurrentWorks";
 import { useWorkspaceActions } from "./useWorkspaceActions";
 import { workspaceColors } from "./workspaceOrder";
 import { WorkspaceSection } from "./WorkspaceSection";
+
+// 会話の無い行(グループ、アーカイブ済み)へ送る合図。新しいオブジェクトを渡すたびに送る
+export type Jump = { workspace: string; row: string; archived: boolean };
 
 type Props = {
   workspaces: WorkspaceView[];
@@ -34,14 +33,14 @@ type Props = {
   onSelectRemote: (target: RemoteTarget) => void;
   // リモート接続の設定がオンか。オフでは相手のタスクを問い合わせない
   remote: boolean;
-  filterRef: RefObject<HTMLInputElement>;
+  jump?: Jump | null;
   // 増えるたびに、今の会話の行が見える所まで親を開いて送る
   revealSeq: number;
   // 一覧が画面に出ているか
   visible: boolean;
-  // 上端の左端から絞り込みまでの余白(px)。信号ボタンと開閉のボタンの分
+  // 上端の左端から見出しまでの余白(px)。信号ボタンと開閉のボタンの分
   headerStart: number;
-  // 対応待ちを出している間の中身。あるあいだは、絞り込みの代わりに見出しを出す
+  // 対応待ちを出している間の中身。あるあいだは、上端に見出しを出す
   waiting?: ReactNode;
   onPickWorkspace: (name: string) => void;
   onNewTask: (workspace: string, groupId: string) => void;
@@ -53,7 +52,7 @@ type Props = {
 } & TaskActions &
   AgentActions;
 
-// 全ワークスペースのタスクの一覧。上端に絞り込み、下にプランの使用率と版。
+// 全ワークスペースのタスクの一覧。下にプランの使用率と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う
 export function TaskList({
   workspaces,
@@ -62,7 +61,7 @@ export function TaskList({
   selectedRemote,
   onSelectRemote,
   remote,
-  filterRef,
+  jump,
   revealSeq,
   visible,
   headerStart,
@@ -75,28 +74,15 @@ export function TaskList({
   onOpenSettings,
   ...rows
 }: Props) {
-  const { version, platform } = useApp();
+  const { version } = useApp();
   const works = useCurrentWorks();
   const { removeGroup } = useWorkspaceActions();
   const { isCollapsed, toggle, expand } = useCollapsed();
-  const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<string[]>([]);
   const isOpened = (key: string) => opened.includes(key);
   const toggleOpened = (key: string) =>
     setOpened((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
-  // 絞り込みに当たるタスクのある相手の PC
-  const [matchedPeers, setMatchedPeers] = useState<string[]>([]);
-  const onPeerMatch = useCallback(
-    (id: string, matched: boolean) =>
-      setMatchedPeers((prev) => {
-        if (prev.includes(id) === matched) return prev;
-        return matched ? [...prev, id] : prev.filter((x) => x !== id);
-      }),
-    [],
-  );
   const { selectedTaskId, selectedAgentId } = rows;
-  const filtering = query.trim() !== "";
-  const shown = filterWorkspaces(workspaces, query);
   // 名前を変えても色が変わらないよう、作ったときの名前で決める
   const colors = workspaceColors(workspaces.map((w) => w.name));
 
@@ -134,13 +120,6 @@ export function TaskList({
   });
 
   const reveal = useRef(false);
-  // 行き先が絞り込みで隠れていれば、絞り込みを消す。effect でなく描画中に合わせる
-  const [seenSeq, setSeenSeq] = useState(revealSeq);
-  if (seenSeq !== revealSeq) {
-    setSeenSeq(revealSeq);
-    const hit = filterWorkspaces(workspaces, query).find((w) => w.name === currentWorkspace);
-    if (!hit || (selectedTaskId !== null && !hit.tasks.some((t) => t.id === selectedTaskId))) setQuery("");
-  }
   // 合図が来たときだけ開く(起動したときや、行を押したときは、たたみ方を変えない)
   useEffect(() => {
     if (revealSeq === 0) return;
@@ -165,32 +144,37 @@ export function TaskList({
     row.scrollIntoView?.({ block: "nearest" });
   });
 
+  // アーカイブ済みへの合図では、欄を開く。effect でなく描画中に合わせる
+  const [seenJump, setSeenJump] = useState<Jump | null>(null);
+  if (jump && seenJump !== jump) {
+    setSeenJump(jump);
+    const key = `archived:${jump.workspace}`;
+    if (jump.archived && !opened.includes(key)) setOpened([...opened, key]);
+  }
+  const jumping = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    expand(`ws:${jump.workspace}`);
+    jumping.current = jump.row;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump]);
+  useEffect(() => {
+    if (!jumping.current || !visible || waiting) return;
+    const row = findRow(jumping.current);
+    if (!row) return;
+    jumping.current = null;
+    row.scrollIntoView?.({ block: "nearest" });
+    row.focus();
+  });
+
   return (
     <>
-      <div style={{ ...drag, paddingLeft: headerStart }} className="flex h-[52px] shrink-0 items-center pt-0.5 pr-10">
-        {waiting ? (
-          <h2 className="m-0 truncate text-ui font-semibold">対応待ち</h2>
-        ) : (
-          <div style={noDrag} className="relative min-w-0 flex-1">
-            <Search aria-hidden="true" className="absolute top-1.5 left-2 size-3.5 text-ink-sub" strokeWidth={1.8} />
-            <input
-              ref={filterRef}
-              aria-label="絞り込み"
-              placeholder={`絞り込み（${keyLabel(platform, "O")}）`}
-              autoComplete="off"
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape" || query === "" || isComposing(e.nativeEvent)) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setQuery("");
-              }}
-              className={cx(fieldClass(false), "h-7 pr-2 pl-7")}
-            />
-          </div>
-        )}
+      {/* 上端のボタンは Shell が重ねる */}
+      <div
+        style={{ ...drag, paddingLeft: headerStart }}
+        className="flex h-[52px] shrink-0 items-center pt-0.5 pr-[72px]"
+      >
+        {waiting && <h2 className="m-0 truncate text-ui font-semibold">対応待ち</h2>}
       </div>
       {waiting && <div className="min-h-0 flex-1 overflow-y-auto px-2 py-0.5">{waiting}</div>}
       {/* 対応待ちの間も外さず、開閉した欄と送った位置を保つ */}
@@ -199,8 +183,7 @@ export function TaskList({
         hidden={!!waiting}
         className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto px-2 py-0.5"
       >
-        {shown.map((workspace) => {
-          const index = workspaces.findIndex((w) => w.name === workspace.name);
+        {workspaces.map((workspace, index) => {
           return (
             <WorkspaceSection
               key={workspace.name}
@@ -208,8 +191,6 @@ export function TaskList({
               index={index}
               color={colors[index]}
               current={!selectedRemote && workspace.name === currentWorkspace}
-              hasGroups={workspaces[index].groups.length > 0}
-              filtering={filtering}
               isCollapsed={isCollapsed}
               onToggle={toggle}
               rows={{ ...rows, onMove, onNewGroup, works, isOpened, toggleOpened }}
@@ -222,31 +203,24 @@ export function TaskList({
             />
           );
         })}
-        {!filtering && (
-          <li className="shrink-0">
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={(e) => {
-                e.currentTarget.focus();
-                onNewWorkspace();
-              }}
-              className={cx(
-                "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50",
-                focusRing,
-              )}
-            >
-              <Plus aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              新しいワークスペース
-            </button>
-          </li>
-        )}
-        {remote && (
-          <RemoteTasks selected={selectedRemote} onOpen={onSelectRemote} query={query} onMatch={onPeerMatch} />
-        )}
-        {filtering && shown.length === 0 && matchedPeers.length === 0 && (
-          <li className="px-2 py-1 text-ink-sub">見つかりません</li>
-        )}
+        <li className="shrink-0">
+          <button
+            type="button"
+            disabled={!ready}
+            onClick={(e) => {
+              e.currentTarget.focus();
+              onNewWorkspace();
+            }}
+            className={cx(
+              "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50",
+              focusRing,
+            )}
+          >
+            <Plus aria-hidden="true" className="size-4" strokeWidth={1.8} />
+            新しいワークスペース
+          </button>
+        </li>
+        {remote && <RemoteTasks selected={selectedRemote} onOpen={onSelectRemote} />}
       </ul>
       <PlanUsage />
       <p className="m-0 shrink-0 px-4 py-2 text-2xs text-ink-sub">{version}</p>

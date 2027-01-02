@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ComponentProps, createRef, useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentView, Api, RemoteWorkspaceView, TaskView, WorkspaceView } from "../../api/client";
 import type { Platform } from "../../app/platform";
@@ -48,7 +48,6 @@ function renderList(
     onDeleteAgents: vi.fn(),
   };
   const all = props.workspaces ?? sampleTree;
-  const filterRef = createRef<HTMLInputElement>();
   const element = (next: Partial<Props>) => (
     <TaskList
       workspaces={all}
@@ -59,7 +58,6 @@ function renderList(
       selectedRemote={null}
       doneTaskIds={[]}
       remote={false}
-      filterRef={filterRef}
       revealSeq={0}
       visible
       headerStart={0}
@@ -77,11 +75,10 @@ function renderList(
   }
   const result = renderWithApi(<Harness />, { api, version, platform });
   const setProps = (next: Partial<Props>) => act(() => update(next));
-  return { user: userEvent.setup(), filterRef, setProps, ...handlers, ...result };
+  return { user: userEvent.setup(), setProps, ...handlers, ...result };
 }
 
 const ws = (name: string) => within(screen.getByRole("group", { name }));
-const filter = () => screen.getByRole("textbox", { name: "絞り込み" });
 const withTasks = (...tasks: TaskView[]): WorkspaceView[] => [{ ...sampleTree[0], groups: [], tasks }];
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
@@ -132,10 +129,10 @@ test("選んでいるタスクは、待機中のエージェントも並べる�
   ]);
 });
 
-test("表示名のあるエージェントの行は、表示名と worktree の名前を並べ、触れると両方を出す", () => {
+test("表示名のあるエージェントの行は、worktree の名前は並べず、触れたときにだけ出す", () => {
   const agents = sampleTeamTask.agents.map((a) => (a.name === "aurora" ? { ...a, title: "ログインの修正" } : a));
   renderList({ workspaces: withTasks({ ...sampleTeamTask, agents }) });
-  expect(button("ログインの修正 aurora 対応待ち").getAttribute("title")).toBe("ログインの修正（aurora）");
+  expect(button("ログインの修正 対応待ち").getAttribute("title")).toBe("ログインの修正（aurora）");
 });
 
 test("タスクの行に触れると、作ったときのタスク名が出る", () => {
@@ -246,50 +243,6 @@ test("対応待ちも完了も無ければ、たたんだ行に作業中の件�
   const { user } = renderList({ workspaces: all });
   await user.click(button("home-lab の開閉"));
   expect(spoken(button("home-lab の開閉").parentElement!)).toContain("作業中 1");
-});
-
-test("絞り込むと当たった行とその親だけが出て、たたんであっても見え、Esc で消すと元に戻る", async () => {
-  const { user } = renderList();
-  await user.click(button("home-lab の開閉"));
-  await user.type(filter(), "RENOV");
-  expect(button(/^add-renovate 作業中/)).toBeTruthy();
-  noButton(/^fix-warden-login/);
-  noButton("task-mgmt");
-  noButton("新しいワークスペース");
-  await user.keyboard("{Escape}");
-  expect(filter()).toHaveProperty("value", "");
-  noButton(/^add-renovate/);
-  expect(button("task-mgmt")).toBeTruthy();
-});
-
-test("絞り込んでも、色と ⌘ の番号は元の並びのまま", async () => {
-  const { user } = renderList({ workspaces: sampleManyWorkspaces });
-  const colorOf = () => button("blog").querySelector('[aria-hidden="true"]')?.className;
-  const before = colorOf();
-  await user.type(filter(), "blog");
-  expect([...document.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["⌘4"]);
-  expect(colorOf()).toBe(before);
-});
-
-test("どこにも当たらなければ「見つかりません」を出す", async () => {
-  const { user } = renderList();
-  await user.type(filter(), "zzz");
-  expect(screen.getByText("見つかりません")).toBeTruthy();
-});
-
-test("変換中の Esc では絞り込みを消さない", async () => {
-  const { user } = renderList();
-  await user.type(filter(), "re");
-  fireEvent.keyDown(filter(), { key: "Escape", keyCode: 229 });
-  expect(filter()).toHaveProperty("value", "re");
-});
-
-test("絞り込みはアーカイブ済みも名前で当て、たたんだまま件数を出す", async () => {
-  const all = [{ ...sampleTree[0], archivedTasks: [{ ...sampleTask, id: "old", title: "add-metrics" }] }];
-  const { user } = renderList({ workspaces: all });
-  await user.type(filter(), "metrics");
-  expect(button("アーカイブ済み 1").getAttribute("aria-expanded")).toBe("false");
-  noButton("add-metrics を戻す");
 });
 
 test("クローズ済みのエージェントは選んでいるタスクの下にたたみ、開いて会話を見るか再開できる", async () => {
@@ -486,26 +439,23 @@ test("一覧の下に、プランの使用率と版を出す", async () => {
   expect(screen.getByText("v2026.12.27.002")).toBeTruthy();
 });
 
-test("対応待ちを出している間は、絞り込みの代わりに見出しを出し、下の使用率と版は残す", () => {
+test("対応待ちを出している間は、見出しを出し、下の使用率と版は残す", () => {
   renderList({ waiting: <p>待ちの一覧</p> }, { version: "v1" });
   expect(screen.getByRole("heading", { name: "対応待ち" })).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "絞り込み" })).toBeNull();
   expect(screen.getByText("待ちの一覧")).toBeTruthy();
   expect(screen.getByText("v1")).toBeTruthy();
   noButton(/^add-renovate/);
 });
 
-test("開く合図で、たたんだ親を開いて行が見える所まで送り、隠す絞り込みは消す", async () => {
+test("開く合図で、たたんだ親を開いて行が見える所まで送る", async () => {
   const { scrollIntoView } = stubScroll();
   localStorage.setItem("tsumugi.collapsed", '["ws:home-lab","group:auth-group"]');
   const props = { selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleTeamAgent.id };
   const first = renderList(props);
   // 起動しただけでは、たたみ方を変えない
   noButton("aurora 対応待ち");
-  await first.user.type(filter(), "feat");
   first.setProps({ ...props, revealSeq: 1 });
   await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-  expect(filter()).toHaveProperty("value", "");
   expect(scrollIntoView.mock.contexts[0]).toBe(button("aurora 対応待ち"));
 });
 
@@ -535,39 +485,9 @@ test("同じ ID の相手のタスクがあっても、選んでいる行は手�
   expect(currentRows()).toEqual(["fix-warden-login 対応待ち"]);
 });
 
-test("相手の PC のタスクも名前で絞り込み、当たるタスクの無い PC は出さず、当たれば「見つかりません」を出さない", async () => {
-  const { api } = remoteApi();
-  const { user } = renderList({ remote: true }, { api });
-  await screen.findByText("在庫の集計");
-  await user.type(filter(), "在庫");
-  expect(screen.getByText("在庫の集計")).toBeTruthy();
-  expect(screen.queryByText("見つかりません")).toBeNull();
-  await user.clear(filter());
-  await user.type(filter(), "renov");
-  expect(screen.queryByText("在庫の集計")).toBeNull();
-  expect(screen.queryByText(/^相手の PC:/)).toBeNull();
-});
-
 test("グループがあってもタスクが無ければ「まだありません」を出す", () => {
   renderList({ workspaces: [{ ...sampleTree[0], groups: [{ id: "g", title: "通知" }], tasks: [] }] });
   expect(screen.getByText("まだありません")).toBeTruthy();
-});
-
-test("絞り込みで外れても、開いた「アーカイブ済み」と「クローズ済み」は開いたまま", async () => {
-  const task = {
-    ...sampleTeamTask,
-    agents: sampleTeamTask.agents.map((a) =>
-      a.name === "warden-tf" ? { ...a, status: "stopped" as const, closed: true } : a,
-    ),
-  };
-  const all = [{ ...sampleTree[0], groups: [], tasks: [task], archivedTasks: [{ ...sampleTask, id: "old" }] }];
-  const { user } = renderList({ workspaces: all, selectedTaskId: task.id });
-  await user.click(button("アーカイブ済み 1"));
-  await user.click(button("クローズ済み 1"));
-  await user.type(filter(), "zzz");
-  await user.keyboard("{Escape}");
-  expect(button("アーカイブ済み 1").getAttribute("aria-expanded")).toBe("true");
-  expect(button("クローズ済み 1").getAttribute("aria-expanded")).toBe("true");
 });
 
 test("今やっていることは、待機中の行には出さない", async () => {
@@ -579,10 +499,15 @@ test("今やっていることは、待機中の行には出さない", async ()
   expect(screen.queryByText("古い作業")).toBeNull();
 });
 
-test.each<[Platform, string]>([
-  ["mac", "絞り込み（⌘O）"],
-  ["windows", "絞り込み（Ctrl+O）"],
-])("%s では絞り込みの欄に「%s」と案内を出す", (platform, placeholder) => {
-  renderList({}, { platform });
-  expect(filter().getAttribute("placeholder")).toBe(placeholder);
+test.each([
+  ["グループ", { workspace: "home-lab", row: "group:auth-group", archived: false }, "認証まわり"],
+  ["アーカイブ済み", { workspace: "home-lab", row: "archived:old", archived: true }, "add-metrics"],
+])("%s へ送る合図で、たたんだ親を開いて行が見える所まで送り、フォーカスを移す", async (_, jump, text) => {
+  const { scrollIntoView } = stubScroll();
+  localStorage.setItem("tsumugi.collapsed", '["ws:home-lab"]');
+  const all = [{ ...sampleTree[0], archivedTasks: [{ ...sampleTask, id: "old", title: "add-metrics" }] }];
+  renderList({ workspaces: all, jump });
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-row")).toBe(jump.row));
+  expect(document.activeElement?.textContent).toContain(text);
+  expect(scrollIntoView.mock.contexts).toContain(document.activeElement);
 });

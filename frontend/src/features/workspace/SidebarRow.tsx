@@ -4,6 +4,10 @@ import { cx } from "../../ui/cx";
 
 // 一覧の行。手元のタスクと相手のタスクで使う
 
+// 字下げ。1 = タスク(グループが無いとき)、2 = グループの中のタスク、3 = その下。1 段 16px
+export type Depth = 0 | 1 | 2 | 3;
+const indents = ["pl-2", "pl-9", "pl-[52px]", "pl-[68px]"];
+
 export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
 export function Row({
@@ -12,11 +16,11 @@ export function Row({
   labelTitle,
   sub,
   subTitle,
-  narrowSub = false,
   tooltip,
   note,
   selected,
-  indent = false,
+  depth = 0,
+  minor = false,
   onClick,
   menu,
   detail,
@@ -27,15 +31,15 @@ export function Row({
   label: string;
   // 切れた label を確かめるための title。tooltip があれば要らない
   labelTitle?: string;
-  // label の右に薄く添える名前(worktree の名前か、ワークスペースの名前)
+  // label の右に薄く添える名前(相手のタスクの、ワークスペースの名前)
   sub?: string;
   subTitle?: string;
-  // sub に label より場所を取らせないとき
-  narrowSub?: boolean;
   tooltip?: string;
   note: ReactNode;
   selected: boolean;
-  indent?: boolean;
+  depth?: Depth;
+  // タスクの下のリードとエージェント。一回り小さく、薄くする
+  minor?: boolean;
   onClick: () => void;
   // 右端の文言に重ねて出すメニュー。行に触れるか、行の中にフォーカスがあるか、開いているあいだ見せる
   menu?: ReactNode;
@@ -57,11 +61,15 @@ export function Row({
           "flex w-full flex-wrap items-center gap-x-2 rounded-control pr-2.5 text-left",
           // 2 段目があるときだけ高くする
           detail ? "content-center py-1 [&>span]:min-h-0" : "h-8",
-          indent ? "pl-7" : "pl-2",
+          indents[depth],
+          minor && "text-xs",
           // 選んだ行と触れている行の明るい地では、副文字の比が 4.5:1 を割るか余裕が無いので、文字の色まで上げる
           selected
             ? "bg-selected font-medium [--color-ink-sub:var(--color-ink)]"
-            : "text-ink/85 group-hover:bg-hover group-hover:[--color-ink-sub:var(--color-ink)]",
+            : cx(
+                minor ? "text-ink-sub group-hover:text-ink" : "text-ink",
+                "group-hover:bg-hover group-hover:[--color-ink-sub:var(--color-ink)]",
+              ),
           focusRing,
         )}
       >
@@ -72,10 +80,7 @@ export function Row({
         </span>{" "}
         {sub && (
           <>
-            <span
-              title={subTitle}
-              className={cx("shrink-0 truncate text-2xs text-ink-sub", narrowSub ? "max-w-16" : "max-w-24")}
-            >
+            <span title={subTitle} className="max-w-16 shrink-0 truncate text-2xs text-ink-sub">
               {sub}
             </span>{" "}
           </>

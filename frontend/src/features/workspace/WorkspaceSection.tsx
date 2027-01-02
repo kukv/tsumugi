@@ -16,17 +16,13 @@ import { WorkspaceRowMenu } from "./WorkspaceRowMenu";
 
 type Props = {
   workspace: WorkspaceView;
-  // 並びの番号と色。絞り込んでも元の並びのもの
+  // 並びの番号と色
   index: number;
   color: number;
   current: boolean;
-  // 未分類の見出しを出すか(絞り込む前にグループがあるか)
-  hasGroups: boolean;
-  // 絞り込んでいる間は全部開く
-  filtering: boolean;
   isCollapsed: (key: string) => boolean;
   onToggle: (key: string) => void;
-  rows: Omit<TaskRowsProps, "task">;
+  rows: Omit<TaskRowsProps, "task" | "depth">;
   onPick: (name: string) => void;
   onNewTask: (workspace: string, groupId: string) => void;
   onOpenDialog: (target: DialogTarget) => void;
@@ -40,30 +36,32 @@ const hoverOnly = "opacity-0 group-focus-within/header:opacity-100 group-hover/h
 
 // ワークスペースの行と、その下のグループとタスク
 export function WorkspaceSection(props: Props) {
-  const { workspace, index, color, current, hasGroups, filtering, isCollapsed, onToggle, rows } = props;
+  const { workspace, index, color, current, isCollapsed, onToggle, rows } = props;
   const { platform } = useApp();
   const { name, title, dir, tasks, archivedTasks } = workspace;
-  const open = filtering || !isCollapsed(`ws:${name}`);
+  const open = !isCollapsed(`ws:${name}`);
+  const hasGroups = workspace.groups.length > 0;
   const Chevron = open ? ChevronDown : ChevronRight;
   const newTask = (groupId: string) => props.onNewTask(name, groupId);
   const taskRows = (list: TaskView[]) => (
     <ul className="m-0 flex list-none flex-col gap-px p-0">
       {list.map((task) => (
-        <TaskRows key={task.id} task={task} {...rows} />
+        <TaskRows key={task.id} task={task} depth={hasGroups ? 2 : 1} {...rows} />
       ))}
     </ul>
   );
 
   return (
-    <li className="flex flex-col gap-px pb-1">
+    // ワークスペースどうしは、余白と横の区切り線で分ける
+    <li className="mt-1.5 flex flex-col gap-px border-t border-line pt-1.5 first:mt-0 first:border-t-0 first:pt-0">
       <div className="group/header relative flex h-8 shrink-0 items-center gap-1 rounded-control pr-1 hover:bg-hover">
         <button
           type="button"
           aria-label={`${title} の開閉`}
           aria-expanded={open}
-          disabled={filtering}
           onClick={() => onToggle(`ws:${name}`)}
-          className={cx("flex size-6 shrink-0 items-center justify-center rounded-control text-ink-sub", focusRing)}
+          // 幅を詰めて、アイコンを左から 20px に置く。字下げはここを起点にする
+          className={cx("flex h-6 w-4 shrink-0 items-center justify-center rounded-control text-ink-sub", focusRing)}
         >
           <Chevron aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </button>
@@ -73,7 +71,7 @@ export function WorkspaceSection(props: Props) {
           title={dir}
           aria-current={current ? "location" : undefined}
           onClick={() => props.onPick(name)}
-          className={cx(headerButton, "h-8 flex-1", current ? "font-bold text-ink" : "font-medium text-ink-sub")}
+          className={cx(headerButton, "h-8 flex-1", "font-bold", current ? "text-ink" : "text-ink-sub")}
         >
           <WorkspaceBadge name={title} colorIndex={color} />
           <span className="min-w-0 truncate">{title}</span>
@@ -108,7 +106,7 @@ export function WorkspaceSection(props: Props) {
         />
       </div>
       {open && (
-        <div role="group" aria-label={title} className="flex flex-col gap-px pl-2">
+        <div role="group" aria-label={title} className="flex flex-col gap-px">
           {groupSections(workspace).map(({ group, tasks: list }) =>
             !hasGroups ? (
               <div key="all">{taskRows(list)}</div>
@@ -119,7 +117,6 @@ export function WorkspaceSection(props: Props) {
                 tasks={list}
                 foldKey={group ? `group:${group.id}` : `ungrouped:${name}`}
                 doneTaskIds={rows.doneTaskIds}
-                filtering={filtering}
                 isCollapsed={isCollapsed}
                 onToggle={onToggle}
                 onNewTask={newTask}
@@ -130,7 +127,7 @@ export function WorkspaceSection(props: Props) {
               </GroupBlock>
             ),
           )}
-          {tasks.length === 0 && !filtering && <p className="m-0 px-2 py-1 text-ink-sub">まだありません</p>}
+          {tasks.length === 0 && <p className="m-0 py-1 pr-2 pl-9 text-ink-sub">まだありません</p>}
           {archivedTasks.length > 0 && (
             <ArchivedTasks
               tasks={archivedTasks}
@@ -152,7 +149,6 @@ function GroupBlock({
   tasks,
   foldKey,
   doneTaskIds,
-  filtering,
   isCollapsed,
   onToggle,
   onNewTask,
@@ -164,7 +160,6 @@ function GroupBlock({
   tasks: TaskView[];
   foldKey: string;
   doneTaskIds: string[];
-  filtering: boolean;
   isCollapsed: (key: string) => boolean;
   onToggle: (key: string) => void;
   onNewTask: (groupId: string) => void;
@@ -173,21 +168,24 @@ function GroupBlock({
   children: React.ReactNode;
 }) {
   const title = group?.title ?? "未分類";
-  const open = filtering || !isCollapsed(foldKey);
+  const open = !isCollapsed(foldKey);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div role="group" aria-label={title} className="flex flex-col gap-px">
       <div className="group/header flex h-7 shrink-0 items-center gap-1 rounded-control pr-1 hover:bg-hover">
         <button
           type="button"
+          data-row={foldKey}
           title={title}
           aria-expanded={open}
-          disabled={filtering}
           onClick={() => onToggle(foldKey)}
-          className={cx(headerButton, "h-7 flex-1 gap-1 pl-1 text-2xs font-semibold text-ink-sub")}
+          className={cx(headerButton, "h-7 flex-1 gap-1 pl-9 text-2xs font-semibold text-ink-sub")}
         >
           <Chevron aria-hidden="true" className="size-3" strokeWidth={2} />
           <span className="min-w-0 truncate">{title}</span>
+          <span aria-hidden="true" className="shrink-0 font-normal">
+            {tasks.length}
+          </span>
         </button>{" "}
         {!open && <BadgeNote badge={collapsedBadge(tasks, doneTaskIds)} />}
         {group && (
@@ -205,7 +203,12 @@ function GroupBlock({
           />
         )}
       </div>
-      {open && <div className="pl-2">{children}</div>}
+      {/* 縦の線は、開閉の矢印の下に、中の最後まで引く */}
+      {open && (
+        <div className="relative before:pointer-events-none before:absolute before:inset-y-0 before:left-[42px] before:z-10 before:w-px before:bg-line">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -236,11 +239,22 @@ function ArchivedTasks({
   onDelete: (task: TaskView) => void;
 }) {
   return (
-    <div className="pl-1">
-      <Disclosure quiet open={open} onOpenChange={onOpenChange} summary={<span>アーカイブ済み {tasks.length}</span>}>
+    <div className="pl-8">
+      <Disclosure
+        quiet
+        flush
+        open={open}
+        onOpenChange={onOpenChange}
+        summary={<span>アーカイブ済み {tasks.length}</span>}
+      >
         <ul className="m-0 flex max-h-40 list-none flex-col overflow-y-auto p-0">
           {tasks.map((task) => (
-            <li key={task.id} className="flex h-8 shrink-0 items-center">
+            <li
+              key={task.id}
+              data-row={`archived:${task.id}`}
+              tabIndex={-1}
+              className={cx("flex h-8 shrink-0 items-center rounded-control pl-4", focusRing)}
+            >
               <span title={task.name} className="min-w-0 flex-1 truncate text-ink-sub">
                 {task.title}
               </span>

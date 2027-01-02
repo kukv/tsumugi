@@ -37,7 +37,7 @@ type Story = StoryObj<typeof Shell>;
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }));
 
 // 先頭のタスクの会話が開く。「コールバックを揃える」はリードのいるタスクで、右の欄も開く。
-// ⌘O でワークスペースのメニュー、⌘1〜⌘5 でワークスペース、⌘⇧S でサイドバーの開閉
+// ⌘O で検索、⌘1〜⌘5 でワークスペース、⌘⇧S でサイドバーの開閉
 export const 通常: Story = { decorators: [withApi()] };
 
 export const リードのいるタスク: Story = {
@@ -46,6 +46,28 @@ export const リードのいるタスク: Story = {
 };
 
 export const サイドバーを閉じている: Story = { decorators: [withApi()], play: () => press("サイドバー") };
+
+// macOS の信号ボタンの場所を模す(左端 20、上端 20、14px を 23px ごと)。左端の列に収まり、重ねたボタンと重ならないことを見る
+const trafficLights: Decorator = (Story) => (
+  <div className="relative h-full">
+    <Story />
+    {[20, 43, 66].map((left) => (
+      <span
+        key={left}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-5 z-50 size-3.5 rounded-full bg-waiting"
+        style={{ left }}
+      />
+    ))}
+  </div>
+);
+
+export const 信号ボタンのある窓: Story = { decorators: [trafficLights, withApi()] };
+
+export const 信号ボタンのある窓でサイドバーを閉じている: Story = {
+  decorators: [trafficLights, withApi()],
+  play: () => press("サイドバー"),
+};
 
 export const 対応待ちの一覧: Story = { decorators: [withApi()], play: () => press("対応待ち 2 件") };
 

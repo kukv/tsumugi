@@ -26,7 +26,11 @@ export function Rail({ items, current, lowered, onSelect, onSettings, remote }: 
       role="group"
       aria-label="機能"
       style={drag}
-      className={cx("flex w-[60px] shrink-0 flex-col items-center gap-1 pb-1", lowered ? "pt-[52px]" : "pt-3")}
+      // 右の縦の線は、枠の余白の分だけ伸ばして上下の端まで引く
+      className={cx(
+        "-my-1.5 flex w-[84px] shrink-0 flex-col items-center gap-1 border-r border-line pb-2.5",
+        lowered ? "pt-[58px]" : "pt-[18px]",
+      )}
     >
       {items.map((item) => (
         <RailButton
