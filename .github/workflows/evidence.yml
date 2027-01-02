@@ -1,13 +1,15 @@
 name: evidence
 
-# PR の証拠の検査(docs/superpowers/specs/2027-01-03-autonomous-dev-gate-design.md)。最後の evidence の job が、1 つの合否になる。
+# PR の証拠の検査(docs/superpowers/specs/2027-01-03-autonomous-dev-gate-design.md)。evidence の job が、4 つを 1 つの合否にする。
+# merge-ready の job は、それと CI、security の結果を 1 つにまとめる。緑なら、機械の検査は全部通っている。
+#
 # - 修正の証拠: 修正の PR で変わったテストが、修正前のコードで落ちるか
 # - 消えたテスト: 消したか緩めたテストに、理由が書いてあるか
 # - テストの安定: 足したか変えたテストが、3 回続けて通るか(E2E のシナリオは ci.yml の ts-app の job)
 # - 人に聞く場所: 保存データ、守り、判定の仕組みの変更に、決めたことか理由が書いてあるか
 #
-# PR の本文とコードは信用しない。権限は読むだけで、鍵は使わない。本文はスクリプトがイベントのファイルから読み、シェルに渡さない。
-# 合否を決める plan と evidence の job は、main の checkout(judge/)の中で、main の道具の版、依存、設定で動かす。PR の中で
+# PR の本文とコードは信用しない。権限は読むだけで、登録した鍵は使わない。本文はスクリプトがイベントのファイルから読み、シェルに渡さない。
+# 合否を決める plan と evidence と merge-ready の job は、main の checkout(judge/)の中で、main の道具の版、依存、設定で動かす。PR の中で
 # 書き換えても、その PR の判定には効かない。PR は隣の pr/ に置く(mise は親のフォルダの mise.toml も読むので、中に置かない)。
 # changed-tests の job だけは PR のテストを動かすので、PR の設定で動く。
 
@@ -185,3 +187,58 @@ jobs:
           if [ ! -f backend/scripts/evidence/verdict.ts ]; then code=../pr; fi
           bun install --cwd "$code" --frozen-lockfile --ignore-scripts
           bun "$code/backend/scripts/evidence/verdict.ts" "$RUNNER_TEMP/evidence/evidence-plan/plan.json" "$RUNNER_TEMP/evidence"
+
+  merge-ready:
+    # needs も if も付けず、ほかの job と同時に始めて待つ。needs で後から始めると、本文の編集のあと、前の緑がしばらく残る。
+    # if で飛ばすと、飛ばされた job は必須の検査で成功として扱われる
+    runs-on: ubuntu-latest
+    # スクリプトの上限(checks.ts の limitMinutes)より長くする。逆だと、理由の要約が出ずに切られる
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      # CI と security の結果
+      actions: read
+      # PR の今の本文とマージ先、開き直しとマージ先の変更の時刻
+      pull-requests: read
+    steps:
+      # main にまだ判定が無いあいだだけ使う
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          path: pr
+          persist-credentials: false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: judge
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+          working_directory: judge
+
+      - name: Wait for checks
+        working-directory: judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 通っているべき job の名前。ci.yml と security.yml の job を足すか改名したら、ここも直す(checks.test.ts が見る)。
+          # main のスクリプトに置くと、改名する PR が通らなくなる
+          CHECKS: |
+            {
+              "ci.yml": [
+                "web",
+                "ts-test (macos-latest)", "ts-test (windows-latest)",
+                "ts-app (macos-latest)", "ts-app (windows-latest)",
+                "web-windows",
+                "ts (macos-latest)", "ts (windows-latest)",
+                "codex-guard (macos-latest)", "codex-guard (windows-latest)",
+                "claude-guard (macos-latest)", "claude-guard (windows-latest)"
+              ],
+              "security.yml": ["hidden-content", "secrets", "sca", "workflow-audit", "actionlint"]
+            }
+        run: |
+          code=.
+          if [ ! -f backend/scripts/evidence/merge-ready.ts ]; then code=../pr; fi
+          bun install --cwd "$code" --frozen-lockfile --ignore-scripts
+          bun "$code/backend/scripts/evidence/merge-ready.ts"
