@@ -2,6 +2,9 @@ import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 
 const colorCount = 6;
 
+// ⌘1〜⌘5 で移れる数
+export const shortcutCount = 5;
+
 // ワークスペースのアイコンの色の番号(--color-ws-0..5)を、名前の並びごとに返す。
 // 名前から決めた色を基本にし、前の行と重なったら空いている次の色にする。6 個までは重ならない
 export function workspaceColors(names: string[]): number[] {

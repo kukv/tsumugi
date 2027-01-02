@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { WorkspaceView } from "../api/client";
-import { shortcutCount } from "../features/workspace/WorkspaceMenu";
+import { shortcutCount } from "../features/workspace/workspaceOrder";
 import { isComposing } from "../ui/keys";
 import { useApp } from "./AppProviders";
 import { isModShortcut } from "./platform";

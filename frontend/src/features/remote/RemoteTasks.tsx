@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { errorMessage, type RemoteAgentView, type RemoteTaskView, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
@@ -8,6 +8,7 @@ import { StatusGlyph } from "../../ui/StatusGlyph";
 import { statusLabel } from "../workspace/agentStatus";
 import { leadOf } from "../workspace/lastSeen";
 import { Row } from "../workspace/SidebarRow";
+import { matches } from "../workspace/taskSections";
 import { taskActivity } from "../workspace/taskStatus";
 import type { RemoteTarget } from "./OpenedRemote";
 import { useRemoteStatus } from "./useRemote";
@@ -17,6 +18,10 @@ type Props = {
   // 開いている相手の会話
   selected: RemoteTarget | null;
   onOpen: (target: RemoteTarget) => void;
+  // 一覧の絞り込み。空でなければ、当たるタスクの無い PC は出さない
+  query?: string;
+  // 絞り込みに当たるタスクがあるかを知らせる。描き直しで変えない
+  onMatch?: (peerId: string, matched: boolean) => void;
 };
 
 // つないだ相手の PC のタスク。サイドバーのタスクの一覧(ul)の中に、相手ごとの li を並べる。行を押すと会話が開くだけで、相手への操作は無い
@@ -27,12 +32,15 @@ export function RemoteTasks(props: Props) {
   return peers?.filter((peer) => peer.connected).map((peer) => <PeerTasks key={peer.id} peer={peer} {...props} />);
 }
 
-function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][number] } & Props) {
+function PeerTasks({ peer, selected, onOpen, query = "", onMatch }: { peer: RemoteView["peers"][number] } & Props) {
   const headingId = useId();
   const tasks = useRemoteTasks(peer);
   const heading = `相手の PC: ${peer.name}`;
+  const filtering = query.trim() !== "";
   const listed = tasks.data?.flatMap((workspace) =>
-    workspace.tasks.map((task) => ({ task, workspace: workspace.title })),
+    workspace.tasks
+      .filter((task) => !filtering || matches(workspace.title, query) || matches(task.title, query))
+      .map((task) => ({ task, workspace: workspace.title })),
   );
   // ID は相手が決めるので重なりうる。選んだ印は最初の 1 つにだけ付ける
   const current =
@@ -48,6 +56,13 @@ function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][numbe
       onSelect={(agent) => onOpen({ peerId: peer.id, peerName: peer.name, taskId: task.id, agentId: agent?.id })}
     />
   ));
+
+  const matched = filtering && peer.canListTasks && (listed?.length ?? 0) > 0;
+  useEffect(() => {
+    onMatch?.(peer.id, matched);
+    return () => onMatch?.(peer.id, false);
+  }, [onMatch, peer.id, matched]);
+  if (filtering && !matched) return null;
 
   let note;
   if (!peer.canListTasks) {

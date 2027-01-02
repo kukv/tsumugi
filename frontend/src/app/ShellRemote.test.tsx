@@ -212,7 +212,7 @@ test("タスクを作ると、手元の会話に戻る", async () => {
   await openRemote();
 
   await user.click(screen.getByRole("button", { name: "新しいタスク" }));
-  const dialog = await screen.findByRole("dialog", { name: "home-lab に新しいタスク" });
+  const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
   await user.type(within(dialog).getByRole("textbox", { name: "タスク名" }), "new-task");
   await user.type(within(dialog).getByRole("textbox", { name: "リポジトリ" }), "tsumugi{Enter}");
   await user.click(within(dialog).getByRole("button", { name: "作成" }));

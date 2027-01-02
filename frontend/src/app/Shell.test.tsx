@@ -517,7 +517,7 @@ test("鉛筆で選んでいるワークスペースにタスクを作ると、�
   };
   const { user, unmount } = await start(api);
   await user.click(button("新しいタスク"));
-  const dialog = await screen.findByRole("dialog", { name: "home-lab に新しいタスク" });
+  const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
   await user.type(within(dialog).getByRole("textbox", { name: "タスク名" }), "new-task");
   await user.type(within(dialog).getByRole("textbox", { name: "リポジトリ" }), "tsumugi{Enter}");
   await user.click(within(dialog).getByRole("button", { name: "作成" }));
@@ -742,7 +742,7 @@ test.each([[{ isComposing: true }], [{ keyCode: 229 }]])("変換中(%o)の ⌘2 
 // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。userEvent.click は当ててしまうので fireEvent で押す
 test.each([
   ["設定", "設定", sampleTree],
-  ["新しいタスク", "home-lab に新しいタスク", sampleTree],
+  ["新しいタスク", "新しいタスク", sampleTree],
   ["新しいタスク", "新しいワークスペース", []],
   ["ワークスペースを作成", "新しいワークスペース", []],
 ])(
@@ -980,7 +980,7 @@ test("「新しいタスク」に入力している間に通知から開いて�
   const createTask = vi.fn(async () => soloOther);
   const { user, open, scrollIntoView } = await startWithEvents({ createTask });
   await user.click(button("新しいタスク"));
-  const dialog = await screen.findByRole("dialog", { name: "home-lab に新しいタスク" });
+  const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
   await user.type(within(dialog).getByRole("textbox", { name: "リポジトリ" }), "tsumugi{Enter}");
   const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "タスク名" });
   await user.type(name, "add-");
@@ -991,14 +991,15 @@ test("「新しいタスク」に入力している間に通知から開いて�
 
   // 入力がまるごと選ばれると、続きを打ったときに消えてしまう
   expect(name.value).toBe("add-login");
-  expect(screen.getByRole("dialog", { name: "home-lab に新しいタスク" })).toBe(dialog);
+  expect(screen.getByRole("dialog", { name: "新しいタスク" })).toBe(dialog);
   await user.click(within(dialog).getByRole("button", { name: "作成" }));
   expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ workspace: "home-lab", name: "add-login" }));
 
   // 開き直すと、今のワークスペースに作る
   await noDialog();
   await user.click(button("新しいタスク"));
-  expect(await screen.findByRole("dialog", { name: "task-mgmt に新しいタスク" })).toBeTruthy();
+  const again = await screen.findByRole("dialog", { name: "新しいタスク" });
+  expect(within(again).getByRole("combobox", { name: "ワークスペース" })).toHaveProperty("value", "task-mgmt");
 });
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -1008,7 +1009,7 @@ const pick = async (user: User, menu: string, item: string) => {
 };
 
 test.each<[string, (user: User) => Promise<void>]>([
-  ["home-lab に新しいタスク", (user) => user.click(button("新しいタスク"))],
+  ["新しいタスク", (user) => user.click(button("新しいタスク"))],
   ["新しいワークスペース", (user) => pick(user, "ワークスペース home-lab", "新しいワークスペース")],
   ["設定", (user) => user.click(button("設定"))],
   ["タスクを削除", (user) => pick(user, "タスクのメニュー", "タスクを削除")],

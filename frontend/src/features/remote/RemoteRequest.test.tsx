@@ -604,7 +604,7 @@ describe("ほかのものが開いているとき", () => {
       "新しいタスクのダイアログ",
       async ({ user }) => {
         await user.click(screen.getByRole("button", { name: "新しいタスク" }));
-        const dialog = await screen.findByRole("dialog", { name: /に新しいタスク/ });
+        const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
         const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "タスク名" });
         await user.type(name, "書きかけ");
         return () => {

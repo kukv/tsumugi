@@ -20,7 +20,7 @@ function TreeReader() {
 }
 
 // タスク名を入れ、ダイアログを返す
-async function openDialog(createTask: CreateTask, overrides: Partial<Api> = {}) {
+async function openDialog(createTask: CreateTask, overrides: Partial<Api> = {}, groupId = "") {
   const user = userEvent.setup();
   const onCreated = vi.fn();
   const tree = vi.fn(async () => sampleTree);
@@ -30,14 +30,15 @@ async function openDialog(createTask: CreateTask, overrides: Partial<Api> = {}) 
       <NewTaskDialog
         open
         onOpenChange={() => {}}
+        workspaces={sampleTree}
         workspace="home-lab"
-        workspaceTitle="home-lab"
+        groupId={groupId}
         onCreated={onCreated}
       />
     </>,
     { api: fakeApi({ createTask, tree, ...overrides }) },
   );
-  const dialog = screen.getByRole("dialog", { name: "home-lab に新しいタスク" });
+  const dialog = screen.getByRole("dialog", { name: "新しいタスク" });
   await user.type(within(dialog).getByRole("textbox", { name: "タスク名" }), "fix-warden-login");
   return { user, dialog, tree, onCreated };
 }
@@ -103,7 +104,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
   });
 });
 
-test("題名は「<ワークスペース> に新しいタスク」で、欄はタスク名とリポジトリだけ", async () => {
+test("題名は「新しいタスク」で、欄はタスク名、ワークスペース、グループ、リポジトリ", async () => {
   const createTask = vi.fn<CreateTask>(async () => sampleTask);
   const { user, dialog, onCreated } = await openDialog(createTask);
 
@@ -415,4 +416,53 @@ test("選べないリポジトリは理由つきで並べるが、押しても E
   await user.keyboard("{Enter}");
 
   expect(within(dialog).queryByRole("list", { name: "選択したリポジトリ" })).toBeNull();
+});
+
+const select = (dialog: HTMLElement, name: string) =>
+  within(dialog).getByRole("combobox", { name }) as HTMLSelectElement;
+const optionsOf = (field: HTMLSelectElement) => [...field.options].map((o) => o.textContent);
+
+test("渡されたグループを初めから選び、ワークスペースを変えると未分類に戻り、そのワークスペースに作る", async () => {
+  const createTask = vi.fn(async () => sampleTask);
+  const { user, dialog } = await openDialog(createTask, {}, "auth-group");
+  expect(select(dialog, "グループ").value).toBe("auth-group");
+  expect(optionsOf(select(dialog, "グループ"))).toEqual(["認証まわり", "未分類", "新しいグループ"]);
+  await user.selectOptions(select(dialog, "ワークスペース"), "task-mgmt");
+  expect(select(dialog, "グループ").value).toBe("");
+  expect(optionsOf(select(dialog, "グループ"))).toEqual(["未分類", "新しいグループ"]);
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
+  await waitFor(() =>
+    expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ workspace: "task-mgmt", groupId: "" })),
+  );
+});
+
+test("新しいグループの作成に成功してタスクの作成に失敗したら、やり直しで同じグループを二重に作らない", async () => {
+  const createGroup = vi.fn(async (_: string, title: string) => ({ id: "made", title }));
+  const createTask = vi.fn(async () => sampleTask).mockRejectedValueOnce(new ApiError("conflict", "作れません"));
+  const { user, dialog } = await openDialog(createTask, { createGroup });
+  await user.selectOptions(select(dialog, "グループ"), "新しいグループ");
+  const create = within(dialog).getByRole("button", { name: "作成" });
+  expect(create).toHaveProperty("disabled", true);
+  await user.type(within(dialog).getByRole("textbox", { name: "グループの名前" }), " 通知 ");
+  await user.click(create);
+  expect(await within(dialog).findByText("作れません")).toBeTruthy();
+  expect(select(dialog, "グループ").selectedOptions[0].textContent).toBe("通知");
+  await user.click(create);
+  await waitFor(() => expect(createTask).toHaveBeenCalledTimes(2));
+  expect(createGroup).toHaveBeenCalledTimes(1);
+  expect(createGroup).toHaveBeenCalledWith("home-lab", "通知");
+  expect(createTask).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: "made" }));
+});
+
+test("グループを作れなければ理由を出し、タスクは作らない", async () => {
+  const createTask = vi.fn(async () => sampleTask);
+  const createGroup = vi.fn(async () => {
+    throw new ApiError("conflict", "同じ名前のグループがあります: 通知");
+  });
+  const { user, dialog } = await openDialog(createTask, { createGroup });
+  await user.selectOptions(select(dialog, "グループ"), "新しいグループ");
+  await user.type(within(dialog).getByRole("textbox", { name: "グループの名前" }), "通知");
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
+  expect(await within(dialog).findByText("同じ名前のグループがあります: 通知")).toBeTruthy();
+  expect(createTask).not.toHaveBeenCalled();
 });

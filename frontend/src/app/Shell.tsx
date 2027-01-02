@@ -45,11 +45,11 @@ export function Shell() {
   const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace, remoteTarget } = viewing;
   // 読み込み中と読めないときは、オフと同じに扱う
   const remote = useSettings().data?.remote ?? false;
-  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace, remote);
+  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, remote);
   // 設定で開いているページ。閉じていれば null。中から開くダイアログは dialog が持ち、手前に重なる
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const { openPolicy } = useWorkspaceActions();
-  const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
+  const { archive, restore, closeAgent, reopenAgent, move } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
   const [sidebarShown, setSidebarShown] = useState(true);
@@ -108,6 +108,9 @@ export function Shell() {
       else openDialog({ kind: "archiveTask", taskId: t.id });
     },
     onClose: (t) => openDialog({ kind: "closeTask", taskId: t.id }),
+    onMove: (t, groupId) => move.mutate({ taskId: t.id, groupId }),
+    onNewGroup: (t) => openDialog({ kind: "newGroup", workspace: t.workspace, taskId: t.id }),
+    groupsOf: (name) => workspaces.find((w) => w.name === name)?.groups ?? [],
   };
 
   const agentActions: AgentActions = {
@@ -235,7 +238,12 @@ export function Shell() {
             label="新しいタスク"
             // ワークスペースがあるか分かるまでは、どちらのダイアログを出すか決められない
             disabled={!tree.data}
-            onClick={(e) => openDialogFrom(e, { kind: workspace ? "newTask" : "newWorkspace" })}
+            onClick={(e) =>
+              openDialogFrom(
+                e,
+                workspace ? { kind: "newTask", workspace: workspace.name, groupId: "" } : { kind: "newWorkspace" },
+              )
+            }
           />
           {!sidebarShown && switcher}
         </div>
@@ -321,6 +329,7 @@ export function Shell() {
           onArchiveTask={(t) => archive.mutate(t.id)}
           onCloseAgent={(a) => closeAgent.mutate(a.id)}
           onWorkspaceCreated={selectWorkspace}
+          onMoveTask={(taskId, groupId) => move.mutate({ taskId, groupId })}
           onWorkspaceClosed={(name) => {
             viewing.leaveClosedWorkspace(name);
             setSettingsPage((page) => (page?.kind === "workspace" && page.name === name ? { kind: "general" } : page));

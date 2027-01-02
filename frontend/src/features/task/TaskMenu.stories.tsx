@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Ellipsis } from "lucide-react";
 import { userEvent, within } from "storybook/test";
-import { sampleTask, sampleTeamTask } from "../../testing/samples";
+import { sampleTask, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { BarButton } from "../../ui/BarButton";
 import { TaskMenu } from "./TaskMenu";
 
@@ -13,6 +13,9 @@ const meta: Meta<typeof TaskMenu> = {
     onRename: () => {},
     onArchive: () => {},
     onClose: () => {},
+    onMove: () => {},
+    onNewGroup: () => {},
+    groupsOf: () => sampleTree[0].groups,
   },
   decorators: [
     (Story) => (

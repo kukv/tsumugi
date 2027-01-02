@@ -8,7 +8,7 @@ import {
   sampleTeamTask,
   sampleTree,
 } from "../../testing/samples";
-import { collapsedBadge, filterWorkspaces, groupSections, visibleAgents } from "./taskList";
+import { collapsedBadge, filterWorkspaces, groupSections, visibleAgents } from "./taskSections";
 
 const group = (id: string, title: string) => ({ id, title });
 const inGroup = (task: TaskView, groupId: string, title = task.title): TaskView => ({

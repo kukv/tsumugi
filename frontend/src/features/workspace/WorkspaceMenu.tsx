@@ -6,10 +6,7 @@ import { keyLabel } from "../../app/platform";
 import { Popover, PopoverItem, PopoverSeparator } from "../../ui/Popover";
 import { TextField } from "../../ui/TextField";
 import { WorkspaceBadge } from "../../ui/WorkspaceBadge";
-import { workspaceColors, workspaceWaiting } from "./workspaceOrder";
-
-// ⌘1〜⌘5 で移れる数。Shell のショートカットと揃える
-export const shortcutCount = 5;
+import { shortcutCount, workspaceColors, workspaceWaiting } from "./workspaceOrder";
 
 type RowsProps = {
   // バックエンドが返す順のまま並べる(切り替えても ⌘1〜⌘5 の行き先を変えない)

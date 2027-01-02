@@ -50,3 +50,26 @@ test("方針を開く操作と、編集、名前変更、削除のダイアロ�
     { kind: "closeWorkspace", name: "home-lab" },
   ]);
 });
+
+test("グループの追加と名前の変更はダイアログを開き、解除はすぐ外す", async () => {
+  const user = userEvent.setup();
+  const onOpenDialog = vi.fn();
+  const removeGroup = vi.fn(async () => {});
+  renderWithApi(
+    <WorkspacePage
+      workspace={workspace}
+      onOpenDialog={onOpenDialog}
+      onOpenPolicy={() => {}}
+      onDirtyChange={() => {}}
+    />,
+    { api: fakeApi({ removeGroup }) },
+  );
+  await user.click(screen.getByRole("button", { name: "グループを追加" }));
+  await user.click(screen.getByRole("button", { name: "認証まわり の名前を変更" }));
+  expect(onOpenDialog.mock.calls.flat()).toEqual([
+    { kind: "newGroup", workspace: "home-lab" },
+    { kind: "renameGroup", workspace: "home-lab", groupId: "auth-group" },
+  ]);
+  await user.click(screen.getByRole("button", { name: "認証まわり を解除" }));
+  await waitFor(() => expect(removeGroup).toHaveBeenCalledWith("home-lab", "auth-group"));
+});

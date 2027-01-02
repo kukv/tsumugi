@@ -1,5 +1,5 @@
 import * as RadixPopover from "@radix-ui/react-popover";
-import type { LucideIcon } from "lucide-react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
 import { noDrag } from "./drag";
@@ -132,4 +132,34 @@ export function PopoverItem({ onSelect, icon: Icon, current = false, pressed, di
 
 export function PopoverSeparator() {
   return <div className="m-1.5 h-px shrink-0 bg-line" />;
+}
+
+// 押しても小窓を閉じず、下に中の項目を開く項目
+export function PopoverExpand({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-8 w-full shrink-0 items-center gap-2.5 rounded-control px-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent-ink"
+      >
+        <span aria-hidden="true" className="flex w-[22px] shrink-0 justify-center">
+          <Icon className="size-4 text-ink-sub" strokeWidth={1.8} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ChevronDown aria-hidden="true" className={cx("size-3.5 text-ink-sub", open && "rotate-180")} />
+      </button>
+      {open && <div className="flex flex-col pl-4">{children}</div>}
+    </>
+  );
 }
