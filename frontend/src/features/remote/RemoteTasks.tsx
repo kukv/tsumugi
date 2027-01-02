@@ -78,7 +78,7 @@ function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][numbe
   }
 
   return (
-    <li className="mt-1.5 flex shrink-0 flex-col border-t border-line pt-1.5">
+    <li className="mt-1.5 flex shrink-0 flex-col">
       {/* 名前は相手が決めた文字なので、長ければ切る */}
       <h3
         id={headingId}

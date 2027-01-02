@@ -297,6 +297,8 @@ export function Shell() {
           items={railItems}
           current={view}
           lowered={trafficLights}
+          // 一覧を閉じているときと重ねたときは、カードの枠と二重になるので引かない
+          divided={docked.list}
           onSelect={showList}
           onSettings={() => setSettingsPage({ kind: "general" })}
           remote={remote ? { connected, onOpen: () => openDialog({ kind: "remote" }) } : undefined}
@@ -366,10 +368,8 @@ export function Shell() {
           data-peek={peek === "list" || undefined}
           className={cx(
             "flex w-[300px] shrink-0 flex-col",
-            peek === "list"
-              ? "absolute top-1.5 bottom-1.5 left-[90px] z-30 rounded-pane border border-line bg-surface shadow-overlay"
-              : // 右の縦の線は、枠の余白の分だけ伸ばして上下の端まで引く
-                "-my-1.5 border-r border-line py-1.5",
+            peek === "list" &&
+              "absolute top-1.5 bottom-1.5 left-[90px] z-30 rounded-pane border border-line bg-surface shadow-overlay",
           )}
         >
           <TaskList

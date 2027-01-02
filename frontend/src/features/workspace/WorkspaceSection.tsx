@@ -52,8 +52,8 @@ export function WorkspaceSection(props: Props) {
   );
 
   return (
-    // ワークスペースどうしは、余白と横の区切り線で分ける
-    <li className="mt-1.5 flex flex-col gap-px border-t border-line pt-1.5 first:mt-0 first:border-t-0 first:pt-0">
+    // ワークスペースどうしは、前の余白だけで分ける
+    <li className="mt-1.5 flex flex-col gap-px first:mt-0">
       <div className="group/header relative flex h-8 shrink-0 items-center gap-1 rounded-control pr-1 hover:bg-hover">
         <button
           type="button"
