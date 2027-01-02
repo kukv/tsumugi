@@ -20,7 +20,7 @@ import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import type { Spawner } from "../src/infra/agent/claude/process";
 import { run, spawnGroup } from "../src/infra/proc/proc";
 import { beatCommand, plantBeat } from "./beat";
-import { realTempDir, removeTemps, Session } from "./claude-common";
+import { realTempDir, Session } from "./claude-common";
 import { fakeApi } from "./claude-import-probe-judge";
 
 const onWindows = process.platform === "win32";
@@ -304,7 +304,6 @@ async function main(): Promise<void> {
     } catch (e) {
       console.log(`一時フォルダを消せない: ${String(e)}`);
     }
-    removeTemps();
   }
 }
 
