@@ -29,7 +29,7 @@ export function createTempHome(): string {
   try {
     writeFileSync(path.join(home, "gitconfig"), "[user]\n  name = e2e\n  email = e2e@example.com\n");
     mkdirSync(path.join(home, "workspaces"));
-    createRepo(home);
+    createRepo(home, "app");
     return home;
   } catch (e) {
     removeTempHome(home);
@@ -47,15 +47,16 @@ export function removeTempHome(home: string): void {
   }
 }
 
-function createRepo(home: string): void {
+// 裸の origin を持ちコミットが 1 つあるリポ repos/<name> を作る
+export function createRepo(home: string, name: string): void {
   const options = { cwd: home, env: isolatedEnv(home), windowsHide: true };
   // もうどこかのリポの中とみなされるなら、このあとの git が利用者のリポに書いてしまう
   if (spawnSync("git", ["rev-parse", "--git-dir"], options).status === 0) {
     throw new Error(`${home} が、ほかのリポの中とみなされています`);
   }
   const git = (...args: string[]) => execFileSync("git", args, { ...options, stdio: "pipe" });
-  const origin = path.join(home, "origin.git");
-  const repo = path.join(home, "repos", "app");
+  const origin = path.join(home, `${name}.git`);
+  const repo = path.join(home, "repos", name);
   git("init", "--bare", "-b", "main", origin);
   git("init", "-b", "main", repo);
   git("-C", repo, "commit", "--allow-empty", "-m", "最初のコミット");

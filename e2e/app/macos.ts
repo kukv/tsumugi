@@ -103,6 +103,14 @@ function screenOf(pid: string): Screen {
   };
 }
 
+// 動かすアプリと偽のコマンドは e2e/dist/ にあり、アプリが起動したものは引数に home がある。ふだんのアプリには当たらない
+function running(home: string): string[] {
+  const ps = spawnSync("ps", ["-axww", "-o", "pid=,time=,command="], { encoding: "utf8" });
+  if (ps.error) return [`プロセスを調べられません: ${ps.error.message}`];
+  const marks = [`${bundle}/`, `${fakeCommands}/`, home];
+  return ps.stdout.split("\n").filter((line) => marks.some((mark) => line.includes(mark)));
+}
+
 export const macos: Platform = {
   prepare: async (home) => {
     checkPrepared();
@@ -138,13 +146,15 @@ export const macos: Platform = {
     };
   },
 
-  // 動かすアプリと偽のコマンドは、どちらも e2e/dist/ にある。ふだんのアプリには当たらない
-  killAll: () => {
-    const ps = spawnSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" });
-    if (ps.error) return `プロセスを調べられません: ${ps.error.message}`;
-    const left = ps.stdout
-      .split("\n")
-      .filter((line) => line.includes(`${bundle}/`) || line.includes(`${fakeCommands}/`));
+  places: (home) => ({
+    data: path.join(home, "Library", "Application Support", "dev.kukv.tsumugi"),
+    log: path.join(home, "Library", "Logs", "dev.kukv.tsumugi"),
+  }),
+
+  processes: (home) => running(home).join("\n"),
+
+  killAll: (home) => {
+    const left = running(home);
     for (const line of left) {
       try {
         process.kill(Number.parseInt(line, 10), "SIGKILL");

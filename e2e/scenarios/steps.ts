@@ -46,6 +46,9 @@ export async function createTask(screen: Screen, home: string): Promise<string> 
   return path.join(workspaces, "work", "tasks", "greet", "app");
 }
 
+// 偽の claude に、アプリの道具を呼ばせる文
+export const call = (tool: string, args: Record<string, string> = {}) => `道具 ${tool} ?${new URLSearchParams(args)}`;
+
 const composer = textbox("あなたとして リード に送信");
 
 // 会話の入力欄からリードに送り、受け付けられる(欄が空に戻る)まで待つ
