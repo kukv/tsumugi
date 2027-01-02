@@ -66,7 +66,7 @@ function ask(request: SDKControlRequest["request"]): Promise<Answer> {
 function onResponse({ response }: SDKControlResponse): void {
   const resolve = waiting.get(response.request_id);
   // 中断で待つのをやめた要求の答えは、遅れて届くことがあるので捨てる
-  if (resolve === undefined) return; //x
+  if (resolve === undefined) return;
   waiting.delete(response.request_id);
   if (response.subtype === "error") throw new Error(`アプリが要求を断りました: ${response.error}`);
   resolve(response.response ?? {});
