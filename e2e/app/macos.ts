@@ -128,6 +128,9 @@ export const macos: Platform = {
       quit: async () => {
         await runAx("press", pid, "menuitem", "tsumugi を終了");
       },
+      kill: async () => {
+        process.kill(Number(pid), "SIGKILL");
+      },
       record: async (dir) => {
         spawnSync("screencapture", ["-x", path.join(dir, "screen.png")], { timeout: 20_000 });
         writeFileSync(path.join(dir, "screen.txt"), await runAx("dump", pid));
