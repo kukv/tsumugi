@@ -53,6 +53,18 @@ async function waitForPort(home: string): Promise<void> {
   }
 }
 
+// 起動し直したときは、前の WebView2 が少しのあいだ残る。空かなければ、何が残っているかを出す
+async function waitForPortClosed(home: string): Promise<void> {
+  const started = Date.now();
+  try {
+    await expect.poll(isOpen, { message: `ポート ${port} が空く(ほかのアプリが使っていない)` }).toBe(false);
+    console.log(`ポート ${port} が空くまで ${((Date.now() - started) / 1000).toFixed(1)} 秒`);
+  } catch (e) {
+    console.log(`ポート ${port} が空かない\n${processes(home)}`);
+    throw e;
+  }
+}
+
 // 画面の読み込みが expect の既定の 15 秒より遅いことがあるので、ここで長めに待つ。
 // 出なくても投げない。投げると Connection が返らず、画面の写真と要素の一覧が残らない(シナリオの最初の確認が落とす)
 async function waitForScreen(page: Page, connected: number): Promise<void> {
@@ -114,9 +126,7 @@ function screenOf(page: Page): Screen {
 
 export const windows: Platform = {
   prepare: async (home) => {
-    // 起動し直したときは、前の WebView2 が少しのあいだ残る
-    const closed = expect.poll(isOpen, { message: `ポート ${port} が空く(ほかのアプリが使っていない)` });
-    await closed.toBe(false);
+    await waitForPortClosed(home);
     const dir = path.join(home, "app");
     if (!existsSync(dir)) extract(dir);
     const env = appEnv(home);
@@ -131,15 +141,18 @@ export const windows: Platform = {
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? (await context.waitForEvent("page"));
     await waitForScreen(page, connected);
+    const taskkill = async (...options: string[]) => {
+      // つないだままアプリが終わらないよう、先に切る(アプリの窓は開いたまま)
+      await browser.close();
+      // 窓を持つのは launcher が起こした bun
+      const query = `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} AND Name='bun.exe'").ProcessId`;
+      spawnSync("taskkill", [...options, "/PID", powershell(query).trim()], { windowsHide: true });
+    };
     return {
       screen: screenOf(page),
-      quit: async () => {
-        // つないだままアプリが終わらないよう、先に切る(アプリの窓は開いたまま)
-        await browser.close();
-        // 窓を持つのは launcher が起こした bun。/F を付けなければ、窓を閉じたのと同じ合図になる
-        const query = `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} AND Name='bun.exe'").ProcessId`;
-        spawnSync("taskkill", ["/PID", powershell(query).trim()], { windowsHide: true });
-      },
+      // /F を付けなければ、窓を閉じたのと同じ合図になる
+      quit: () => taskkill(),
+      kill: () => taskkill("/F"),
       record: async (dir) => {
         await page.screenshot({ path: path.join(dir, "screen.png") });
         writeFileSync(path.join(dir, "screen.txt"), await page.locator("body").ariaSnapshot());

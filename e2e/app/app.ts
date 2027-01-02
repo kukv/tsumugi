@@ -1,7 +1,7 @@
 // テストごとに、ビルドした本物のアプリを一時的なホームで起動し、終わったら片づける。
 // アプリの中身は変えず、環境変数だけで利用者の環境から切り離す。偽物は claude と ghq のコマンド(fakes/)だけ。
 import { test as base, type TestInfo } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createTempHome, removeTempHome } from "../temp-home";
 import { macos } from "./macos";
@@ -10,12 +10,15 @@ import { windows } from "./windows";
 
 // アプリの片づけの上限(10 秒)より長くする
 const stopTimeoutMs = 20_000;
+const late = "終わらない";
 
 // 動いているアプリの窓につないだもの
 export type Connection = {
   screen: Screen;
   // 利用者が終わらせるのと同じ合図を送る。終わるのは待たない
   quit(): Promise<void>;
+  // アプリの本体(launcher が起こした bun)だけを強制終了する。claude などは止めない
+  kill(): Promise<void>;
   // 失敗を調べるための記録(画面の写真と、見えている要素)を dir に残す
   record(dir: string): Promise<void>;
 };
@@ -37,6 +40,7 @@ const platform: Platform = process.platform === "win32" ? windows : macos;
 class App {
   readonly home: string;
   #connection: Connection | undefined;
+  #launcher: ChildProcess | undefined;
   #exited: Promise<number | null> = Promise.resolve(null);
   output = "";
 
@@ -61,6 +65,7 @@ class App {
   async start(): Promise<void> {
     const { file, env } = await platform.prepare(this.home);
     const launcher = spawn(file, { env, stdio: ["ignore", "pipe", "pipe"] });
+    this.#launcher = launcher;
     for (const stream of [launcher.stdout, launcher.stderr]) {
       stream.setEncoding("utf8").on("data", (text: string) => {
         this.output += text;
@@ -83,13 +88,26 @@ class App {
   async stop(): Promise<void> {
     await this.#connected().quit();
     this.#connection = undefined;
+    base.expect(await this.#exitCode(), "終わらせると、片づけて終了コード 0 で終わる").toBe(0);
+  }
+
+  // 片づけをさせずに落とす。開き直すには start を呼ぶ
+  async crash(): Promise<void> {
+    await this.#connected().kill();
+    this.#connection = undefined;
+    this.#launcher?.kill("SIGKILL");
+    base.expect(await this.#exitCode(), "強制終了すると、終わる").not.toBe(late);
+  }
+
+  // 起動したアプリが終わるまで待ち、終了コードを返す。終わらなければ late
+  async #exitCode(): Promise<number | null | typeof late> {
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<string>((resolve) => {
-      timer = setTimeout(() => resolve("終わらない"), stopTimeoutMs);
+    const timeout = new Promise<typeof late>((resolve) => {
+      timer = setTimeout(() => resolve(late), stopTimeoutMs);
     });
-    const code = await Promise.race([this.#exited, late]);
+    const code = await Promise.race([this.#exited, timeout]);
     clearTimeout(timer);
-    base.expect(code, "終わらせると、片づけて終了コード 0 で終わる").toBe(0);
+    return code;
   }
 
   async restart(): Promise<void> {

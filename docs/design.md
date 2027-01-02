@@ -556,7 +556,10 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | SmartScreen で止められない | Windows | 保証しない | OS の側の判定 |
 | 起動し、置き場所を決めてワークスペースとタスクを作り、会話する | 両方 | 確認済み | `setup.spec.ts`「初回の設定からタスクを作り、送った文に返事が出る」 |
 | 許可の確認に答える | 両方 | 確認済み | `permission.spec.ts`「許可の確認に答えると、続きが進む」 |
-| `ws_spawn`、`ws_msg`、`ws_branch` などを通しで動かす | 両方 | 自動(未) | E2E |
+| `ws_spawn` でエージェントを作り、`ws_msg` の報告がリードに届く | 両方 | 確認済み | `spawn.spec.ts`「リードがエージェントを作り、エージェントの報告がリードに届く」 |
+| `ws_branch` などほかの道具を通しで動かす | 両方 | 自動(未) | E2E |
+| アプリを強制終了して開き直すと、会話が残り、続きを送れる | 両方 | 確認済み | `restart.spec.ts`「返事の途中で強制終了して開き直しても、会話が残り、続きを送れる」 |
+| 会話の途中で claude だけが落ちると、エラーが出て、次の送信で続きから動く | 両方 | 確認済み | `crash.spec.ts`「会話の途中で claude が落ちると、エラーが出て、次の送信で続きから動く」 |
 | 止めたあとに claude とその子が残らない | 両方 | 確認済み | `claude-guard`「ターンの途中で強制で止めても、コマンドが残らない」。Windows は `claude/process.test.ts`「ProcessStopKillsJob」も |
 | フックが本物の Claude Code で呼ばれ、断れる | 両方 | 確認済み | `claude-guard`「フックが断った編集(担当の外)が動かない」「フックが失敗したら、コマンドが動かない」 |
 | 空白と日本語を含むパスで、フックと道具（`createSdkMcpServer`）が呼ばれる | Windows | 自動(未) | `claude-guard` |

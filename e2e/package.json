@@ -3,13 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "bun build --compile fakes/claude.ts --outfile=dist/bin/claude && bun build --compile fakes/ghq.ts --outfile=dist/bin/ghq && playwright test",
+    "e2e": "bun build --compile fakes/claude.ts --outfile=dist/bin/claude && bun build --compile fakes/ghq.ts --outfile=dist/bin/ghq && bun test fakes && playwright test",
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check"
   },
   "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.358",
     "@playwright/test": "1.66.1",
     "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
