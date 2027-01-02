@@ -53,6 +53,7 @@ jobs:
         id: plan
         working-directory: judge
         run: |
+          exit 1
           code=.
           if [ ! -f backend/scripts/evidence/plan.ts ]; then code=../pr; fi
           bun install --cwd "$code" --frozen-lockfile --ignore-scripts
