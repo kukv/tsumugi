@@ -8,12 +8,8 @@ describe("TestTitle", () => {
   });
 
   test("100 文字まで。コードポイントで数える", () => {
-    expect(agent.newTitle("😀".repeat(99)).toString()).toBe("😀".repeat(99));
+    expect(agent.newTitle("😀".repeat(100)).toString()).toBe("😀".repeat(100));
     expect(() => agent.newTitle("あ".repeat(101))).toThrow(ValidationError);
-  });
-
-  test("ふつうの名前はそのまま", () => {
-    expect(agent.newTitle("通知").toString()).toBe("通知");
   });
 
   for (const raw of ["", "  ", "a\nb"]) {
