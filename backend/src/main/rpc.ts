@@ -47,6 +47,7 @@ export function handlers(
   const s = service;
   return {
     tree: wrap(() => s.tree()),
+    currentWorks: wrap(() => s.currentWorks()),
     warnings: wrap(() => s.warnings()),
     repos: wrap(() => s.repos()),
     createWorkspace: wrap((p) => s.createWorkspace(p.name)),
@@ -69,6 +70,7 @@ export function handlers(
     pullRequest: wrap((p) => s.pullRequest(p.agentId, p.worktree)),
     requestPullRequest: wrap((p) => s.requestPullRequest(p.agentId, p.worktree)),
     renameTask: wrap((p) => s.renameTask(p.taskId, p.title)),
+    moveTask: wrap((p) => s.moveTask(p.taskId, p.groupId)),
     checkClose: wrap((p) => s.checkClose(p.taskId)),
     closeTask: wrap((p) => s.closeTask(p.taskId)),
     discardTask: wrap((p) => s.discardTask(p.taskId)),
@@ -86,6 +88,9 @@ export function handlers(
     setSpecReview: wrap((p) => s.setSpecReview(p.name, p.on)),
     setSandbox: wrap((p) => s.setSandbox(p.name, p.on)),
     renameWorkspace: wrap((p) => s.renameWorkspace(p.name, p.title)),
+    createGroup: wrap((p) => s.createGroup(p.name, p.title)),
+    renameGroup: wrap((p) => s.renameGroup(p.name, p.groupId, p.title)),
+    removeGroup: wrap((p) => s.removeGroup(p.name, p.groupId)),
     settings: wrap(() => s.settings()),
     saveLocations: wrap((p) => s.saveLocations(p.input)),
     saveAISettings: wrap((p) => s.saveAISettings(p.input)),

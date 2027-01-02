@@ -26,6 +26,51 @@ import {
   legacySolo,
 } from "./helpers.test";
 
+test("指定したグループでタスクを作り、移動すると保存後に通知する", async () => {
+  const e = newEnv();
+  const ws = await e.deps.workspaces.find(e.in.workspace);
+  const group = { id: workspace.newGroupID(), title: workspace.newGroupTitle("Login") };
+  spyOn(e.deps.workspaces, "find").mockResolvedValue(workspace.addGroup(ws, group));
+  const t = await e.svc.create({ ...e.in, group: group.id });
+  expect((await e.tasks.find(t.id)).group).toEqual(group.id);
+
+  e.pub.clear();
+  const publish = spyOn(e.pub, "publish");
+  const saved = e.pub.waitFor((event) => event.type === "TaskChanged" && event.task.equals(t.id), 1000);
+  await e.svc.move(t.id, undefined);
+  expect(await saved).toEqual({ type: "TaskChanged", task: t.id });
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(await e.tasks.find(t.id)).toEqual(t.with({ group: undefined }));
+
+  const boom = new Error("保存できません");
+  e.tasks.updateErr = boom;
+  await expect(e.svc.move(t.id, group.id)).rejects.toBe(boom);
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+test("タスクのワークスペースに無いグループへは移動できず、保存も通知もしない", async () => {
+  const e = newEnv();
+  const t = await createdTask(e);
+  const id = workspace.newGroupID();
+  const update = spyOn(e.tasks, "update");
+  const moving = e.svc.move(t.id, id);
+  await expect(moving).rejects.toBeInstanceOf(NotFoundError);
+  await expect(moving).rejects.toThrow(`見つかりません: グループ ${id.toString()}`);
+  expect(update).not.toHaveBeenCalled();
+  expect(e.pub.events()).toEqual([]);
+});
+
+test("グループが存在しない場合は worktree を作る前に断る", async () => {
+  const e = newEnv();
+  const id = workspace.newGroupID();
+  const creating = e.svc.create({ ...e.in, group: id });
+  await expect(creating).rejects.toBeInstanceOf(NotFoundError);
+  await expect(creating).rejects.toThrow(`見つかりません: グループ ${id.toString()}`);
+  expect(e.git.methods()).toEqual([]);
+  expect(e.tasks.items).toEqual([]);
+  expect(e.pub.events()).toEqual([]);
+});
+
 describe("TestCreateOneRepo", () => {
   test("CreateOneRepo", async () => {
     const e = newEnv();

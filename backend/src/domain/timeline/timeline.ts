@@ -1,6 +1,7 @@
 // 時系列のパッケージの窓口。他のパッケージはここだけを import する。
 // relayInput・decode.ts の読み出しはパッケージの中だけで使うので出さない。
 export { askText } from "./ask";
+export { advance, type CurrentWork, describe, noProgress, type Progress } from "./currentwork";
 export * from "./digest";
 export * from "./event";
 export {
@@ -27,5 +28,5 @@ export {
   toolWsSpawn,
   toolWsSpec,
 } from "./item";
-export * from "./question";
+export { answeredInput, denyMessage, type Option, parseQuestions, type Question } from "./question";
 export * from "./rewrite";

@@ -85,6 +85,10 @@ export class Session {
     return this.journal.status;
   }
 
+  get currentWork(): timeline.CurrentWork | undefined {
+    return agent.isIdle(this.status) ? undefined : this.journal.currentWork;
+  }
+
   // running は今のプロセスを返す。動いていなければ undefined。
   running(): Promise<Process | undefined> {
     return this.runner.running();

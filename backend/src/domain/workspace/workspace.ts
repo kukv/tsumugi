@@ -3,10 +3,23 @@ import { ConflictError, quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
 import { compare, equalFold, toLower } from "../strings";
+import type { Group } from "./group";
 import { newTitle, type Title } from "./title";
 
 // workspace.policy.section のように呼べるようにする
 export * as policy from "./policy";
+export {
+  addGroup,
+  type Group,
+  GroupID,
+  GroupTitle,
+  newGroupID,
+  newGroupTitle,
+  parseGroupID,
+  removeGroup,
+  renameGroup,
+  requireGroup,
+} from "./group";
 export { newTitle, Title } from "./title";
 
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
@@ -51,6 +64,7 @@ export type Workspace = {
   readonly specReview: boolean;
   readonly sandbox: boolean;
   readonly title: Title | undefined;
+  readonly groups: readonly Group[];
 };
 
 // 保存データが壊れていて読めないワークスペース。読み取れた文字列だけを、確かめずに持つ。
@@ -81,6 +95,7 @@ export function open(
   specReview = true,
   sandbox = true,
   title?: Title,
+  groups: readonly Group[] = [],
 ): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
@@ -90,7 +105,7 @@ export function open(
     const prev = sorted[i - 1];
     return prev === undefined || !p.equals(prev);
   });
-  return { name, dir, repos: unique, specReview, sandbox, title };
+  return { name, dir, repos: unique, specReview, sandbox, title, groups: [...groups] };
 }
 
 // spec の承認を求めるかを on にしたコピーを返す。

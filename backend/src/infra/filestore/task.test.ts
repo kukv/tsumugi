@@ -5,6 +5,7 @@ import * as agent from "../../domain/agent/agent";
 import { NotFoundError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import {
   abs,
@@ -24,6 +25,22 @@ import { parse } from "./schema";
 import { taskRow } from "./task";
 
 setup();
+
+test("タスクの所属を保存して読み戻し、未分類に戻すと行から省く", async () => {
+  const dir = abs(tempDir());
+  const r = open(dir).tasks();
+  const t = newLeadTask();
+  const group = workspace.newGroupID();
+  const read = () => readFileSync(path.join(dir.toString(), "state.json"), "utf8");
+
+  await r.save(t.with({ group }));
+  expect(read()).toContain(`"group": "${group.toString()}"`);
+  expect((await open(dir).tasks().find(t.id)).group).toEqual(group);
+
+  await r.update(t.id, (cur) => cur.moveTo(undefined));
+  expect(read()).not.toContain('"group"');
+  expect((await open(dir).tasks().find(t.id)).group).toBeUndefined();
+});
 
 // 前の版の version 1 の形(役割もタスクのブランチも無い)の見本。TS は移行を持たないので、
 // 同じ前段の形(役割もタスクのブランチも無い)のまま version 2 にしたものを読む。

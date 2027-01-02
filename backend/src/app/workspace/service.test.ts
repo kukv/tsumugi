@@ -18,6 +18,37 @@ function ready(): workspacetest.Settings {
   return new workspacetest.Settings({ value: new settings.Settings({ locations }) });
 }
 
+test("グループの作成・名前の変更・解除を保存し、所属するタスクを残す", async () => {
+  const w = dws.open(mustName("work"), mustAbs("/ws/work"), []);
+  const r = new workspacetest.Repository({ items: [w] });
+  const ts = new workspacetest.Tasks();
+  const svc = new Service({
+    repo: r,
+    dirs: new workspacetest.Dirs(),
+    repos: new workspacetest.RepoScanner(),
+    st: ready(),
+    ts,
+  });
+  const group = await svc.createGroup(w.name, dws.newGroupTitle("Login"));
+  expect((await r.find(w.name)).groups).toEqual([group]);
+  const t = new task.Task({
+    id: task.newID(),
+    workspace: w.name,
+    name: task.newName("ログインを直す"),
+    dir: mustAbs("/ws/work/tasks/login"),
+    mode: "solo",
+    group: group.id,
+  });
+  ts.items = [t];
+
+  const title = dws.newGroupTitle("認証");
+  await svc.renameGroup(w.name, group.id, title);
+  expect((await r.find(w.name)).groups).toEqual([{ ...group, title }]);
+  await svc.removeGroup(w.name, group.id);
+  expect((await r.find(w.name)).groups).toEqual([]);
+  expect(await ts.list()).toEqual([t]);
+});
+
 describe("TestImportOnce", () => {
   test("ImportOnce", async () => {
     const found = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);

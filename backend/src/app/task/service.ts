@@ -6,7 +6,7 @@ import { ConflictError, errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
-import type * as workspace from "../../domain/workspace/workspace";
+import * as workspace from "../../domain/workspace/workspace";
 import { runAll, undoThenThrow } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import * as addImpl from "./add";
@@ -23,6 +23,7 @@ export type CreateInput = {
   readonly workspace: workspace.Name;
   readonly name: task.Name;
   readonly repos: readonly RepoChoice[];
+  readonly group?: workspace.GroupID | undefined;
 };
 
 // Migration は migrateSolo の結果。migrated は移して保存したタスク、failed は保存に失敗したタスクの ID とそのエラー
@@ -85,6 +86,17 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
+  // 所属先があれば存在を確かめ、タスクに保存してから TaskChanged を発行する。
+  async move(id: task.ID, group: workspace.GroupID | undefined, signal?: AbortSignal): Promise<void> {
+    if (group !== undefined) {
+      const t = await this.deps.tasks.find(id, signal);
+      const ws = await this.deps.workspaces.find(t.workspace, signal);
+      workspace.requireGroup(ws, group);
+    }
+    await this.deps.tasks.update(id, (cur) => cur.moveTo(group), signal);
+    this.deps.publisher.publish({ type: "TaskChanged", task: id });
+  }
+
   // chooseModel は id のエージェント(かリード)だけの選択を変えて保存し、TaskChanged を発行する。
   // モデルが対応しないエフォートは既定に戻す。動いていれば、次にメッセージを渡すときに効く(session.Manager)。
   // 始まった会話の AI は変えられない(ConflictError)。確かめてから保存するまでに会話が始まらないよう、送信と重ねない。
@@ -126,6 +138,7 @@ export class Service {
   // 保存データが壊れて一覧に出ないタスクも、場所が分かれば同じに扱う。
   async create(input: CreateInput, signal?: AbortSignal): Promise<task.Task> {
     const ws = await this.deps.workspaces.find(input.workspace, signal);
+    if (input.group !== undefined) workspace.requireGroup(ws, input.group);
     const picks = await pick(this.deps, input.repos, signal);
     const taskDir = task.dirFor(ws, input.name);
     if (await this.deps.dirs.exists(taskDir, signal)) {
@@ -144,7 +157,7 @@ export class Service {
     try {
       // worktree が無いとタスクのディレクトリができないが、リードの作業場所なので要る
       if (cs.length === 0) await this.deps.dirs.mkdirAll(taskDir, signal);
-      return await this.createTask(ws, input.name, cs, signal);
+      return await this.createTask(ws, input, cs, signal);
     } catch (e) {
       // 片づけは取り消さない
       return undoThenThrow(e, () => this.cleanup(cs, taskDir));
@@ -179,13 +192,13 @@ export class Service {
   // createTask は設定の初期値を選んだタスクを組んで保存し、TaskListChanged を発行する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
   private async createTask(
     ws: workspace.Workspace,
-    name: task.Name,
+    { name, group }: CreateInput,
     cs: readonly task.Checkout[],
     signal?: AbortSignal,
   ): Promise<task.Task> {
     const { ai } = await this.deps.settings.load(signal);
     const o = agent.newLead(this.deps.newAgentID(), task.dirFor(ws, name)).withChoice(ai.lead);
-    const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs).chooseSpawn(ai.agent);
+    const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs).chooseSpawn(ai.agent).moveTo(group);
     await this.deps.tasks.save(t, signal);
     this.deps.publisher.publish({ type: "TaskListChanged" });
     return t;

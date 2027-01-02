@@ -103,6 +103,7 @@ export type TaskInit = {
   readonly spawnChoice?: model.SpawnChoice;
   readonly archived?: boolean;
   readonly retired?: readonly agent.Name[];
+  readonly group?: workspace.GroupID | undefined;
 };
 
 export class Task {
@@ -127,6 +128,7 @@ export class Task {
   readonly archived: boolean;
   // 消したエージェントの名前。新しいエージェントに使わない。
   readonly retired: readonly agent.Name[];
+  readonly group: workspace.GroupID | undefined;
 
   constructor(init: TaskInit) {
     this.id = init.id;
@@ -142,6 +144,7 @@ export class Task {
     this.spawnChoice = init.spawnChoice ?? model.defaultChoice;
     this.archived = init.archived ?? false;
     this.retired = init.retired ?? [];
+    this.group = init.group;
   }
 
   // changes のフィールドを差し替えたコピーを返す。元の Task は変えない。
@@ -160,6 +163,7 @@ export class Task {
       spawnChoice: this.spawnChoice,
       archived: this.archived,
       retired: this.retired,
+      group: this.group,
       ...changes,
     });
   }
@@ -167,6 +171,11 @@ export class Task {
   // 表示名を title にしたコピーを返す。undefined なら「付けていない」に戻る。
   rename(title: Title | undefined): Task {
     return this.with({ title });
+  }
+
+  // 所属するグループだけを変えたコピーを返す。undefined なら未分類に戻す。
+  moveTo(group: workspace.GroupID | undefined): Task {
+    return this.with({ group });
   }
 
   // id のメンバー(リードを含む)の選択を choice にしたコピーを返す。ほかのメンバーは変えない。なければ NotFoundError。

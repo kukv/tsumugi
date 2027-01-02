@@ -4,7 +4,7 @@ import { isSpace } from "../strings";
 import { readArray, readBoolean, readObject, readString } from "./decode";
 
 // 利用者に質問する道具の名前。許可確認として届くが、許可ではなく答えを返す。
-const askTool = "AskUserQuestion";
+export const askTool = "AskUserQuestion";
 // 許可確認を拒否したときに CLI へ返す理由。
 const denyText = "利用者が拒否しました";
 // 質問に答えないときに CLI へ返す理由(Agent SDK の文書の例と同じ文言)。

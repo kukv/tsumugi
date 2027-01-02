@@ -275,6 +275,7 @@ describe("TestServiceRejectsInvalidInput", () => {
       { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
       { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "" },
     ],
+    groupId: "",
     firstMessage: "",
   };
   // withRepo は 2 つ目のリポを差し替える(先頭だけでなく、どの項目も確かめることを示す)
@@ -316,6 +317,7 @@ describe("TestCreateInput", () => {
         { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
         { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "develop" },
       ],
+      groupId: "",
       firstMessage: "",
     });
     expect(got.workspace.toString()).toBe("alpha");
@@ -353,6 +355,7 @@ describe("TestServiceCreateTaskSendsFirstMessage", () => {
         workspace: "alpha",
         name: "feature/login",
         repos: tt.repos,
+        groupId: "",
         firstMessage: "直して",
       });
       const starts = e.cli.starts();

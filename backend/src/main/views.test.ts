@@ -163,6 +163,22 @@ describe("TestItemView", () => {
 });
 
 describe("TestTreeView", () => {
+  test("同じワークスペースに無いグループを指すタスクは未分類で返す", () => {
+    const { tk } = soloTask();
+    const group = { id: workspace.newGroupID(), title: workspace.newGroupTitle("Login") };
+    const alpha = workspace.open(tk.workspace, fspathtest.abs("/ws/alpha"), []);
+    const beta = workspace.addGroup(workspace.open(workspace.newName("beta"), fspathtest.abs("/ws/beta"), []), group);
+    const grouped = tk.moveTo(group.id);
+    const [before] = treeView([workspace.addGroup(alpha, group)], [grouped], stopped, []);
+    expect(before.groups).toEqual([{ id: group.id.toString(), title: "Login" }]);
+    expect(before.tasks[0]?.groupId).toBe(group.id.toString());
+
+    const [after] = treeView([alpha, beta], [grouped, grouped.with({ id: task.newID() }).archive()], stopped, []);
+    expect(after.groups).toEqual([]);
+    expect(after.tasks).toMatchObject([{ id: tk.id.toString(), groupId: "" }]);
+    expect(after.archivedTasks).toMatchObject([{ groupId: "" }]);
+  });
+
   test("TreeView", () => {
     const { tk, a } = soloTask();
     const alpha = workspace.open(tk.workspace, fspathtest.abs("/ws/alpha"), [a.repo]);
