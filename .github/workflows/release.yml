@@ -249,7 +249,7 @@ jobs:
     needs: manifest
     permissions:
       contents: read
-    uses: ./.github/workflows/scoop-check.yml
+    uses: $/.github/workflows/scoop-check.yml
     with:
       manifest: ${{ needs.manifest.outputs.manifest }}
 

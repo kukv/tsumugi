@@ -45,9 +45,9 @@ function Invoke-Scoop([string[]]$arguments) {
   try { Invoke-Checked (Join-Path $scoopDir 'shims\scoop.cmd') $arguments } finally { Write-Host '::endgroup::' }
 }
 
-# Scoop が入れた場所から動いているプロセス
+# Scoop が入れた場所から動いているプロセス。1 つも無いことがあるので、受け取る側で @() に入れる
 function Get-AppProcess {
-  return @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$appDir\", 'OrdinalIgnoreCase') })
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$appDir\", 'OrdinalIgnoreCase') }
 }
 
 # 入っている版が $version で、スタートメニューから開くと画面が出ることを確かめ、アプリを閉じる
@@ -61,15 +61,17 @@ function Assert-Opens([string]$version) {
   try {
     node (Join-Path $PSScriptRoot 'scoop-screen.mjs') $port (Join-Path $env:RECORDS "$version.png")
     if ($LASTEXITCODE -ne 0) { throw "$version の画面が出ません" }
-    if ((Get-AppProcess).Count -eq 0) { throw "$appDir から動いているプロセスがありません" }
+    # launcher.exe は current から動き、そこから起こされる bun.exe は版のフォルダから動く
+    $app = @(Get-AppProcess | Where-Object ExecutablePath -eq "$appDir\$version\bin\bun.exe")
+    if ($app.Count -eq 0) { throw "$version のアプリが動いていません" }
   } finally {
     Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'launcher.exe', 'bun.exe', 'msedgewebview2.exe' } |
       Select-Object ProcessId, ParentProcessId, Name, ExecutablePath | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
   }
 
   # 窓を閉じたのと同じ合図を送る(動いたままだと、scoop が更新を断る)
-  Get-AppProcess | Where-Object Name -eq 'bun.exe' | ForEach-Object { taskkill /PID $_.ProcessId | Out-Host }
-  for ($i = 0; (Get-AppProcess).Count -gt 0; $i++) {
+  $app | ForEach-Object { taskkill /PID $_.ProcessId | Out-Host }
+  for ($i = 0; @(Get-AppProcess).Count -gt 0; $i++) {
     if ($i -ge 60) { throw "$version が終わりません" }
     Start-Sleep -Seconds 1
   }
