@@ -17,3 +17,4 @@ test.each(["docs/design.md", "backend/src/domain/a.ts", "backend/scripts/release
     expect(isTestSide(path)).toBe(false);
   },
 );
+// 一時の変更
