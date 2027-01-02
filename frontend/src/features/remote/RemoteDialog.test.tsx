@@ -347,7 +347,7 @@ test("読み直しに失敗しても、出ている内容を消さない", async
   expect(screen.getByText(code)).toBeTruthy();
 });
 
-test("相手は、名前とは別の行に「接続中」と確認番号を出す。名前の文字はそのまま出す", async () => {
+test("相手は、名前の横に「接続中」を、下に小さく確認番号を出す。名前の文字はそのまま出す", async () => {
   // 状態に見える文を入れた名前
   const name = `<b>接続中 ${"long-pc-name-".repeat(4)}</b>`;
   open({
@@ -371,17 +371,14 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
     }),
   });
   const peers = within(await region("相手の PC"));
-  // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号、そのあとに操作
+  // 1 行目が名前と状態(名前は相手が決めた文字で、状態とは別の要素)、そのあとに確認番号と操作
   expect(peers.getAllByRole("listitem").map((li) => Array.from(li.children, (child) => child.textContent))).toEqual([
-    [
-      "windows-pc",
-      "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0",
-      "この PC への送信: 許可していません許可する",
-      "取り消す",
-    ],
-    [name, "接続中 確認番号 0000 1111 2222 3333 4444", "この PC への送信: 許可していません許可する", "取り消す"],
+    ["windows-pc接続中", "確認番号 a1b2 c3d4 e5f6 a7b8 c9d0", "この PC への送信: 許可していません許可する", "取り消す"],
+    [`${name}接続中`, "確認番号 0000 1111 2222 3333 4444", "この PC への送信: 許可していません許可する", "取り消す"],
   ]);
   expect(peers.getByText(name).getAttribute("title")).toBe(name);
+  // 確認番号は、状態より小さい字で出す
+  expect(peers.getAllByText(/^確認番号 /)[0]!.className.split(" ")).toContain("text-2xs");
   expect(peers.queryByText("覚えている PC はありません")).toBeNull();
 });
 
@@ -461,9 +458,23 @@ test("切れている相手は「切断中」と出し、理由があればそ�
   const problem = "相手の PC で取り消された可能性があります";
   open({ remoteStatus: async () => remembered(connectedPeer, { ...lostPeer, problem }) });
   const [first, second] = within(await region("相手の PC")).getAllByRole("listitem");
-  expect(within(second!).getByText("切断中 確認番号 0000 1111 2222 3333 4444")).toBeTruthy();
+  expect(within(second!).getByText("切断中")).toBeTruthy();
+  expect(within(second!).getByText("確認番号 0000 1111 2222 3333 4444")).toBeTruthy();
   expect(within(second!).getByText(problem)).toBeTruthy();
   expect(first!.textContent).not.toContain(problem);
+});
+
+test("状態は、接続中を緑、切断中を赤で、色だけでなく印と文言で出す", async () => {
+  open({ remoteStatus: async () => remembered(connectedPeer, lostPeer) });
+  const [first, second] = within(await region("相手の PC")).getAllByRole("listitem");
+  const on = within(first!).getByText("接続中");
+  const off = within(second!).getByText("切断中");
+  expect(on.className.split(" ")).toContain("text-connected");
+  expect(off.className.split(" ")).toContain("text-disconnected");
+  // 印は形が違い、読み上げない(文言が読み上げられる)
+  const marks = [on, off].map((state) => state.querySelector("svg"));
+  expect(marks.map((mark) => mark?.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+  expect(marks[0]!.innerHTML).not.toBe(marks[1]!.innerHTML);
 });
 
 test("待ち受けられない理由を出し、コードの作成と接続の欄は残す", async () => {
