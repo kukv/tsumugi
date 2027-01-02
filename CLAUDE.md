@@ -19,7 +19,7 @@
 |---|---|
 | `dev` | アプリを開発モードで起動する(先に画面を Electrobun 向けにビルドする)。データは、ふだん使うアプリと別の `dev.kukv.tsumugi.dev` に置く |
 | `build` | アプリをビルドする(出力先は `backend/build/`)。配る dmg と zip は、タグの push で `.github/workflows/release.yml` が作る |
-| `test` | バックエンドのテスト(`backend/` で `hutch test --parallel`) |
+| `test` | バックエンドのテスト(`backend/` で `hutch test` を 4 つに分けて同時に流す) |
 | `typecheck` | バックエンドの型検査 |
 | `lint` | バックエンドの Oxlint(型を使うルールを含む) |
 | `format` | バックエンドの整形。Oxfmt で書き換える。CI は `oxfmt --check` で確かめる |

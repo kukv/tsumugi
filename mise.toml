@@ -32,8 +32,24 @@ run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend &
 
 [tasks.test]
 description = "バックエンドのテストを流す"
-# ファイルごとに別のプロセスに分け、CPU の数だけ並べて流す
-run = "cd backend && hutch install && hutch test --parallel"
+# ファイルを 4 つに分けて、同時に流す。hutch test --parallel は使わない
+# (ワーカーの中で setImmediate が起こされないことがあり、テストが時間切れまで止まる。Bun 1.4.4 の CI で確かめた)
+depends = [
+  { task = "test:shard", args = ["1/4"] },
+  { task = "test:shard", args = ["2/4"] },
+  { task = "test:shard", args = ["3/4"] },
+  { task = "test:shard", args = ["4/4"] },
+]
+
+[tasks."test:shard"]
+description = "バックエンドのテストの一部を流す(例: mise run test:shard 1/4)"
+depends = ["test:install"]
+run = "cd backend && hutch test --shard"
+
+[tasks."test:install"]
+description = "バックエンドのテストの依存を入れる"
+hide = true
+run = "cd backend && hutch install"
 
 [tasks.typecheck]
 description = "バックエンドの型を検査する"
