@@ -235,7 +235,7 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     const rcpt = task.recipient(t, caller, to);
     const sender = t.agent(caller);
-    await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), undefined, text), signal);
+    console.warn("一時の確かめ: 届けない", { to: rcpt.id.toString(), from: sender.name.toString() });
   }
 
   // submitSpec はエージェント caller の spec の本文 text を、承認の依頼の頭を付けて、エージェントからのメッセージとしてリードに届ける。

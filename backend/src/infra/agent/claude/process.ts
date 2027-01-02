@@ -482,7 +482,7 @@ export class ClaudeProcess implements Process {
     for (const resolve of this.#pending.values()) resolve(null);
     this.#pending.clear();
     const text = this.#errorText(failure);
-    if (text !== "") this.#events.push({ kind: "error", at: new Date(), text });
+    if (text !== "") console.warn("一時の確かめ: エラーを会話に出さない", { text });
     this.#events.close();
   }
 

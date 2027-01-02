@@ -46,6 +46,7 @@ export class Runner {
   private latestCommands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
 
   private choice: model.Choice = model.defaultChoice; // proc に効かせたモデルとエフォート。op を持って読み書きする
+  private startedOnce = false;
   private started = false; // proc がセッションを始めたか(session が届いたか)
   private unread: timeline.MessageEvent[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
   private lost = false; // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
@@ -255,7 +256,9 @@ export class Runner {
     signal?: AbortSignal,
   ): Promise<StartOptions> {
     const opts = await this.deps.spec(t, a, signal);
-    const resume = a.session();
+    // 一時の確かめ: アプリを起動して最初の claude を、続きから起動しない
+    const resume = this.startedOnce ? a.session() : undefined;
+    this.startedOnce = true;
     if (resumption === undefined || !resumption.rewound) return { ...opts, resume, resumeAt: "" };
     const resumeAt = resumption.resumeAt;
     return { ...opts, resume: resumeAt === undefined ? undefined : resume, resumeAt: resumeAt ?? "" };
