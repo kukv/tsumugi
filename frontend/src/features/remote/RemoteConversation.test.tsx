@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { type JSX, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
   type Api,
   ApiError,
@@ -14,6 +14,7 @@ import {
 } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useAgentEvents } from "../../app/useAgentEvents";
+import { advance } from "../../testing/advance";
 import { fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleAgent, sampleRemoteTask, sampleRemoteTimeline } from "../../testing/samples";
@@ -23,6 +24,8 @@ import { clock } from "../conversation/itemParts";
 import { Markdown } from "../conversation/Markdown";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
 import { createRemoteDrafts } from "./remoteDrafts";
+
+afterEach(() => vi.useRealTimers());
 
 // 図を描いたかと、本文を整えた回数を見る(中身はそのまま)
 vi.mock("../conversation/diagram", { spy: true });
@@ -279,6 +282,7 @@ test("A、B、A と開くと、最初の返事の前でも 3 回呼ぶ", async (
 });
 
 test("遅い返事の間の知らせは、取り直し 1 回にまとめる。ほかの会話の知らせでは取り直さない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { remoteTimeline, resolves } = deferredTimeline();
   const { emit } = setup({ remoteTimeline });
   await waitFor(() => expect(remoteTimeline).toHaveBeenCalledTimes(1));
@@ -296,7 +300,7 @@ test("遅い返事の間の知らせは、取り直し 1 回にまとめる。�
 
   emit(changed(peer.id, member.id));
   emit(changed("other-peer"));
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(remoteTimeline).toHaveBeenCalledTimes(2);
 });
 

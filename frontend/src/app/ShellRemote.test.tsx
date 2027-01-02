@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteView, type RemoteWorkspaceView, type WorkspaceView } from "../api/client";
+import { advance } from "../testing/advance";
 import { fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import {
@@ -20,6 +21,7 @@ import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { Shell } from "./Shell";
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.useRealTimers());
 afterEach(() => vi.restoreAllMocks());
 
 type Peer = RemoteView["peers"][number];
@@ -386,12 +388,13 @@ const added = { ...sampleTask, id: "added", name: "added", title: "added", agent
 const withAdded: WorkspaceView[] = [{ ...sampleTree[0], tasks: [...sampleTree[0].tasks, added] }, sampleTree[1]];
 
 test("通知の会話がまだツリーに無ければ、相手の会話を出したままにし、出てから移る", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let tree = sampleTree;
   const { openRemote, emit, queryClient } = await start({ tree: async () => tree });
   await openRemote();
 
   emit({ type: "open", taskId: added.id, agentId: addedAgent.id, requestId: "req_01" });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(await footer()).toBeTruthy();
 
   tree = withAdded;
@@ -460,6 +463,7 @@ test.each<[string, RemoteWorkspaceView["tasks"][number]["agents"], string]>([
 });
 
 test("設定をオフにしたあとは、remoteStatus も remoteTasks も呼ばない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const remoteStatus = vi.fn<Api["remoteStatus"]>(async () => ({ ...sampleActiveRemote, peers: [peer] }));
   const { openRemote, turnOff, emit, remoteTasks } = await start({ remoteStatus });
   await openRemote();
@@ -469,17 +473,18 @@ test("設定をオフにしたあとは、remoteStatus も remoteTasks も呼ば
 
   emit({ type: "remote" });
   emit({ type: "remoteTasks", peerId: peer.id });
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
 
   expect([remoteStatus.mock.calls.length, remoteTasks.mock.calls.length]).toEqual(calls);
 });
 
 test("設定がオフの PC では、remoteStatus も remoteTasks も 1 度も呼ばない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const remoteStatus = vi.fn<Api["remoteStatus"]>(async () => ({ ...sampleActiveRemote, peers: [peer] }));
   const remoteTasks = vi.fn<Api["remoteTasks"]>(async () => remoteList);
   renderWithApi(<Shell />, { api: fakeApi({ remoteStatus, remoteTasks }) });
   await composer("warden-tf");
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(remoteStatus).not.toHaveBeenCalled();
   expect(remoteTasks).not.toHaveBeenCalled();

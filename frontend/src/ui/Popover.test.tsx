@@ -2,10 +2,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Ellipsis } from "lucide-react";
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { advance } from "../testing/advance";
 import { BarButton } from "./BarButton";
 import { Dialog } from "./Dialog";
 import { Popover, PopoverItem } from "./Popover";
+
+afterEach(() => vi.useRealTimers());
 
 test("項目を押すと閉じ、開いたボタンにフォーカスが戻ってから onSelect を呼ぶ", async () => {
   const user = userEvent.setup();
@@ -49,7 +52,8 @@ test("Esc で閉じると、フォーカスが戻り、onSelect は呼ばれな�
 });
 
 test("外を押すと閉じ、onSelect は呼ばれない", async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   const onSelect = vi.fn();
   render(
     <>
@@ -66,7 +70,7 @@ test("外を押すと閉じ、onSelect は呼ばれない", async () => {
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   // 閉じたあとの後片付け(setTimeout)が済んでも、押した先のフォーカスを奪わない
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await advance(20);
   expect(document.activeElement).toBe(outside);
   expect(onSelect).not.toHaveBeenCalled();
 });
@@ -130,7 +134,8 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
 });
 
 test("項目から出した入力欄は、フォーカスを持ち続ける", async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   function Harness() {
     const [renaming, setRenaming] = useState(false);
     return (
@@ -148,7 +153,7 @@ test("項目から出した入力欄は、フォーカスを持ち続ける", as
 
   const input = await screen.findByRole("textbox", { name: "名前" });
   // 後から走るフォーカスの戻し(setTimeout)があれば、ここで奪われる
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await advance(20);
   expect(document.activeElement).toBe(input);
 });
 

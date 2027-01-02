@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { advance } from "../testing/advance";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Popover, PopoverItem } from "./Popover";
+
+afterEach(() => vi.useRealTimers());
 
 type Props = { open?: boolean; holdFocus?: boolean; disabled?: boolean };
 
@@ -92,12 +95,13 @@ test("フォーカスのあるボタンが押せなくなったら、枠へ戻�
 });
 
 test("holdFocus の間はフォーカスを移さず、外れたら枠へ移す。閉じたら元の欄に戻す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { rerender } = render(<Blocking open={false} />);
   const input = screen.getByRole("textbox", { name: "後ろの欄" });
   act(() => input.focus());
   rerender(<Blocking holdFocus />);
   await screen.findByRole("alertdialog");
-  await act(() => new Promise((done) => setTimeout(done, 10)));
+  await advance(10);
   expect(document.activeElement).toBe(input);
   rerender(<Blocking />);
   expect(document.activeElement).toBe(frame());

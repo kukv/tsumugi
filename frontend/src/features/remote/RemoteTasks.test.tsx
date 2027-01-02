@@ -1,14 +1,17 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteAgentView, type RemoteView, type RemoteWorkspaceView } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useAgentEvents } from "../../app/useAgentEvents";
+import { advance } from "../../testing/advance";
 import { fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleRemote } from "../../testing/samples";
 import type { RemoteTarget } from "./OpenedRemote";
 import { RemoteTasks } from "./RemoteTasks";
+
+afterEach(() => vi.useRealTimers());
 
 type Peer = RemoteView["peers"][number];
 const peer: Peer = {
@@ -157,10 +160,11 @@ test("同じ ID が重なった一覧が替わっても、古い行は残らな�
 });
 
 test("相手がいなければ、見出しも出さず、問い合わせない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const remoteTasks = vi.fn(async () => workspaces());
   const { container, remoteStatus } = setup({ remoteTasks }, []);
   await waitFor(() => expect(remoteStatus).toHaveBeenCalled());
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
   expect(container.querySelector("ul")?.childElementCount).toBe(0);
   expect(remoteTasks).not.toHaveBeenCalled();
 });
@@ -213,12 +217,13 @@ function held() {
 }
 
 test("取り直しの途中に変わったら、何回でも、終わったあとの 1 回にまとめる", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { remoteTasks, answer } = held();
   const { emit } = setup({ remoteTasks });
   await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(1));
 
   for (let i = 0; i < 5; i++) emit({ type: "remoteTasks", peerId: peer.id });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(remoteTasks).toHaveBeenCalledTimes(1);
 
   // 進行中の取り直しは捨てないので、その結果が出る
@@ -228,7 +233,7 @@ test("取り直しの途中に変わったら、何回でも、終わったあ�
 
   await answer(workspaces(["新しい内容", "idle"]));
   expect(await screen.findByText("新しい内容")).toBeTruthy();
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(remoteTasks).toHaveBeenCalledTimes(2);
 
   // 落ち着いたあとの変化は、すぐに取り直す
@@ -237,11 +242,12 @@ test("取り直しの途中に変わったら、何回でも、終わったあ�
 });
 
 test("ほかの相手の変化では取り直さない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const remoteTasks = vi.fn(async () => workspaces(["在庫の集計", "idle"]));
   const { emit } = setup({ remoteTasks });
   await screen.findByText("在庫の集計");
   emit({ type: "remoteTasks", peerId: "peer-2" });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(remoteTasks).toHaveBeenCalledTimes(1);
 });
 
@@ -328,6 +334,7 @@ test("前の一覧が残る失敗でも「再試行」を出し、取り直し�
 });
 
 test("一覧が出たあとの取り直し中の変化も、終わったあとの 1 回にまとめる", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { remoteTasks, answer } = held();
   const { emit } = setup({ remoteTasks });
   await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(1));
@@ -337,7 +344,7 @@ test("一覧が出たあとの取り直し中の変化も、終わったあと�
   emit({ type: "remoteTasks", peerId: peer.id });
   await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(2));
   for (let i = 0; i < 5; i++) emit({ type: "remoteTasks", peerId: peer.id });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(remoteTasks).toHaveBeenCalledTimes(2);
 
   await answer(workspaces(["途中の内容", "idle"]));
@@ -345,7 +352,7 @@ test("一覧が出たあとの取り直し中の変化も、終わったあと�
   await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(3));
   await answer(workspaces(["新しい内容", "idle"]));
   expect(await screen.findByText("新しい内容")).toBeTruthy();
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
   expect(remoteTasks).toHaveBeenCalledTimes(3);
 });
 

@@ -1,6 +1,7 @@
 import { type MouseEvent, type ReactNode, useId, useRef, useState } from "react";
 import { errorMessage, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { ConnectionState } from "../../ui/ConnectionState";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
@@ -145,15 +146,17 @@ function PeerRow({
   };
   return (
     <li className="flex flex-col">
-      {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態と見間違えないよう、行を分ける */}
-      <span id={nameId} title={peer.name} className="min-w-0 truncate">
-        {peer.name}
-      </span>
-      <span className="text-xs text-ink-sub">
-        {peer.connected ? "接続中" : "切断中"} 確認番号 {peer.number}
-      </span>
+      {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態は名前の横に、色と印を付けて出す(名前の文字と見間違えないよう、幅を縮めない) */}
+      <div className="flex items-center gap-2">
+        <span id={nameId} title={peer.name} className="min-w-0 truncate">
+          {peer.name}
+        </span>
+        <ConnectionState connected={peer.connected} />
+      </div>
       {peer.address !== null && <span className="text-xs break-all text-ink-sub">アドレス {peer.address}</span>}
       {peer.problem && <span className="text-xs text-danger">{peer.problem}</span>}
+      {/* 確認番号は、つなぐときに相手と見比べるだけなので、小さくして下げる */}
+      <span className="text-2xs text-ink-sub">確認番号 {peer.number}</span>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <span className="text-xs text-ink-sub">
           この PC への送信: {peer.acceptsSend ? "許可しています" : "許可していません"}

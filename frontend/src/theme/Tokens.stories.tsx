@@ -26,6 +26,8 @@ const colors = [
   ["waiting", "対応待ち", "bg-waiting"],
   ["done", "完了", "bg-done"],
   ["idle", "待機と停止", "bg-idle"],
+  ["connected", "接続中", "bg-connected"],
+  ["disconnected", "切断中", "bg-disconnected"],
   ["waiting-soft", "許可確認の地", "bg-waiting-soft"],
   ["agent", "会話の相手", "bg-agent"],
   ["lead", "リード", "bg-lead"],
