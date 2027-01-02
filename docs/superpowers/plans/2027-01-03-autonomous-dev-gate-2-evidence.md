@@ -18,6 +18,7 @@
 | `.github/workflows/evidence.yml` | `plan`(ubuntu)→ `changed-tests`(macOS、Windows)→ `evidence`(ubuntu。最後の 1 つの合否) |
 | `backend/scripts/evidence/body.ts` | PR の本文から、種類と決まった書き出しの行を読む |
 | `backend/scripts/evidence/paths.ts` | テスト、人に聞く場所の見分け |
+| `backend/scripts/evidence/settings.ts` | テスト・型検査・lint・E2E の流し方を決める設定の変更の見分け |
 | `backend/scripts/evidence/bots.ts` | Renovate と Scoop の PR の見分け |
 | `backend/scripts/evidence/tests.ts` | テストの一覧を構文で読み、消えたものと緩んだものを見つける |
 | `backend/scripts/evidence/results.ts` | テストの結果を読み、証拠と安定を判定する |

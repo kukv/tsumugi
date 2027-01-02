@@ -213,6 +213,60 @@ describe("人に聞く場所", () => {
   });
 });
 
+describe("テストを流さなくする設定", () => {
+  const vite = (rest: string): string => `export default defineConfig({ base: "./", ${rest} });`;
+  const change = (path: string, old: string, now: string) =>
+    messages(plan(body("機能"), { [path]: old }, { [path]: now }));
+
+  test.each([
+    ["frontend/vite.config.ts", vite(`test: { environment: "jsdom" }`), vite(`test: { exclude: ["**"] }`)],
+    ["frontend/vite.config.ts", vite(`test: {}`), vite(`plugins: []`)],
+    // 値が別の所にあれば、そこで変えられるので当てる
+    ["frontend/vite.config.ts", vite(`test: {}`), `const t = {}; ${vite("test: t")}`],
+    ["frontend/vite.config.ts", vite(`test: {}`), vite(`test: {}, ...more`)],
+    ["frontend/package.json", `{"scripts":{"test":"vitest run"}}`, `{"scripts":{"test":"true"}}`],
+    ["frontend/package.json", `{"scripts":{"build":"tsc && vite build"}}`, `{"scripts":{"build":"vite build"}}`],
+    ["package.json", `{"workspaces":["backend","frontend"]}`, `{"workspaces":["backend"]}`],
+    ["mise.toml", `[tasks.lint]\nrun = "hutch run lint"`, `[tasks.lint]\nrun = "true"`],
+    ["mise.toml", `[tasks.web-test]\nrun = "bun run test"`, ""],
+    ["backend/hutch.config.ts", `lint: ["oxlint"]`, `lint: ["true"]`],
+    ["backend/tsconfig.json", `{"strict":true}`, `{"strict":false}`],
+    ["frontend/.oxlintrc.jsonc", `{"no-var":"error"}`, `{"no-var":"off"}`],
+    ["bunfig.toml", "", `[test]\npathIgnorePatterns = ["**"]`],
+    ["e2e/playwright.config.ts", "forbidOnly: true", "testIgnore: /./"],
+    ["frontend/src/testing/setup.ts", "1", "2"],
+    ["frontend/package.json", "{}", "{"],
+  ])("%s の変更を止める: %s → %s", (path, old, now) => {
+    expect(change(path, old, now)).toHaveLength(1);
+    expect(change(path, old, now)[0]).toStartWith(`判定の仕組みのファイルが変わった(${path})。`);
+  });
+
+  test("Vitest の設定を別のファイルで足すのを止める", () => {
+    expect(plan(body("機能"), {}, { "frontend/vitest.config.ts": "export default {};" }).failures).toHaveLength(1);
+  });
+
+  test.each([
+    ["frontend/vite.config.ts", vite(`test: {}`), vite(`plugins: [react()], test: {}`)],
+    [
+      "frontend/package.json",
+      `{"devDependencies":{"vitest":"5.1.2"}}`,
+      `{"devDependencies":{"vitest":"5.2.0","a":"1.0.0"}}`,
+    ],
+    ["frontend/package.json", `{"scripts":{"dev":"vite"}}`, `{"scripts":{"dev":"vite --open"}}`],
+    [
+      "e2e/package.json",
+      `{"devDependencies":{"@playwright/test":"1.66.1"}}`,
+      `{"devDependencies":{"@playwright/test":"1.67.0"}}`,
+    ],
+    ["mise.toml", `[tools]\nbun = "1.5.0"`, `[tools]\nbun = "1.6.0"`],
+    ["mise.toml", `[tasks.dev]\nrun = "a"`, `[tasks.dev]\nrun = "b"`],
+    ["mise.toml", `[tasks.test]\ndescription = "a"\nrun = "t"`, `[tasks.test]\ndescription = "b"\nrun = "t"`],
+    ["backend/hutch.config.ts", "// @hutch cli=0.31.0", "// @hutch cli=0.32.0"],
+  ])("%s でも、流し方が変わらなければ当てない: %s → %s", (path, old, now) => {
+    expect(change(path, old, now)).toEqual([]);
+  });
+});
+
 describe("テンプレートに沿わない PR", () => {
   const renovate = { author: "renovate[bot]", authorType: "Bot" };
   const manifest = "frontend/package.json";

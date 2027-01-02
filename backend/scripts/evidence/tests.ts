@@ -1,7 +1,7 @@
 // テストのファイルを構文で読み、PR の前と後を比べて、消えたテストと緩んだテストを見つける。
 import { parseSync } from "oxc-parser";
 
-interface Node {
+export interface Node {
   readonly type: string;
   readonly start: number;
   readonly end: number;
@@ -374,10 +374,10 @@ function nameOf(node: Node, text: (node: Node) => string): string {
   return node.type === "Literal" && typeof node["value"] === "string" ? node["value"] : text(node);
 }
 
-function nodes(value: unknown): Node[] {
+export function nodes(value: unknown): Node[] {
   return Array.isArray(value) ? value.filter(isNode) : [];
 }
 
-function isNode(value: unknown): value is Node {
+export function isNode(value: unknown): value is Node {
   return typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
 }

@@ -4,6 +4,7 @@ import { type Body, labels, readBody } from "./body";
 import { trustedBot } from "./bots";
 import { type Area, areaOf, isScenario, isUnitTest } from "./paths";
 import { type OsResults, proofOf, unstable } from "./results";
+import { changesChecks } from "./settings";
 import { compareTests, hasTests, type TestChange } from "./tests";
 
 export interface PullRequest {
@@ -131,8 +132,10 @@ function addAreas(
   notes: Finding[],
 ): void {
   const touched = new Map<Area, string[]>();
-  for (const { path } of changes) {
-    const area = areaOf(path);
+  for (const change of changes) {
+    const { path } = change;
+    const checks = changesChecks(change, sources);
+    const area = checks === undefined ? areaOf(path) : checks ? "判定の仕組み" : undefined;
     if (area !== undefined) {
       touched.set(area, [...(touched.get(area) ?? []), path]);
     }
