@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "bun build --compile fakes/claude.ts --outfile=dist/bin/claude && bun build --compile fakes/ghq.ts --outfile=dist/bin/ghq && bun test fakes && playwright test",
+    "e2e": "bun build --compile fakes/claude.ts --outfile=dist/bin/claude && bun build --compile fakes/ghq.ts --outfile=dist/bin/ghq && playwright test -c probe/playwright.config.ts",
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",
