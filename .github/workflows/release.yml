@@ -249,7 +249,8 @@ jobs:
     needs: manifest
     permissions:
       contents: read
-    uses: $/.github/workflows/scoop-check.yml
+    # zizmor は $/ の書き方を勧めるが、actionlint 1.7.12 がまだ読めない。job の uses は ./ でも同じコミットのものが使われる
+    uses: ./.github/workflows/scoop-check.yml # zizmor: ignore[self-repository]
     with:
       manifest: ${{ needs.manifest.outputs.manifest }}
 
