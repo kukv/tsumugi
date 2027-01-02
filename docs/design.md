@@ -481,7 +481,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - Windows は Scoop で配る置くだけの zip（利用者の判断）。Electrobun が出すセットアップの zip は配らない。CI が、更新の仕組み用の `backend/artifacts/stable-win-x64-tsumugi.tar.zst` に入っている展開したアプリの木を、`.github/scripts/pack-windows.ps1` で zip にかけ直す。zip の一番上のフォルダは `tsumugi\`、起動するのは `bin\launcher.exe`(実機で未確認)。
   - このリポジトリが Scoop の bucket を兼ね、定義は `bucket/tsumugi.json`（`extract_dir` は `tsumugi`、ショートカットは `bin\launcher.exe`）。
   - 更新の仕組み用のファイル（`*-update.json`、`*.tar.zst`、`*-checksum.json`）はリリースに置かない。
-- ふだんの CI（`ci.yml` の `ts` の job）は、Windows の zip（`tsumugi-0.0.1-windows-x64.zip`）と macOS の dmg を Actions の成果物に上げる（保存は 7 日）。
+- ふだんの CI（`ci.yml` の `ts-app` の job）は、Windows の zip（`tsumugi-0.0.1-windows-x64.zip`）と macOS の dmg を Actions の成果物に上げる（保存は 7 日）。
 - 版は `yyyy.MM.dd.NNN`（日本時間の日付と、日ごとに `001` から始める 3 桁の連番。利用者の判断）。タグは `mise run release` が `origin` のタグから次の番号を決め、`origin/main` の先頭に打つ。`backend/package.json` に置く版は連番が `000` で、リリースには使わない。画面はこの版を読み、連番が `000` なら `dev`、ほかはタグの表記で出す。
 - タグ `v*` を push すると、`.github/workflows/release.yml` が次を流す。版はタグから `v` を外して取り、`backend/package.json` に書いてからビルドする。
   - `check` の job: タグが版の形に合わなければ、ビルドの前に落とす。
