@@ -1,16 +1,24 @@
-// merge-ready の判定。同じ PR の同じコミットの検査が全部通ったかを、GitHub の API の答えから決める。
+// merge-ready の判定。同じ PR の同じコミットの検査が全部通り、申告が事実と合うかを、GitHub の API の答えから決める。
 // 分からないもの(落ちた、取り消された、飛ばされた、始まらない、名前が無い、読めない)は緑にしない。
 import { z } from "zod";
+import { declarationRows } from "./declaration";
+import { type Finding, item } from "./format";
+import { type Report, reportSchema } from "./judge";
 
 const pullSchema = z.object({
   number: z.number(),
   state: z.string(),
   body: z.string().nullable(),
+  user: z.object({ type: z.string() }),
+  labels: z.array(z.object({ name: z.string() })),
   head: z.object({ sha: z.string() }),
   base: z.object({ ref: z.string() }),
 });
 
-export const eventSchema = z.object({ pull_request: pullSchema });
+// イベントの中身のラベルと本文は、作った直後や流し直したときに古いので読まない
+export const eventSchema = z.object({
+  pull_request: pullSchema.pick({ number: true, head: true, base: true }),
+});
 
 const runSchema = z.object({
   id: z.number(),
@@ -32,6 +40,8 @@ const jobSchema = z.object({
   html_url: z.string().nullable(),
 });
 
+const artifactSchema = z.object({ id: z.number(), name: z.string(), expired: z.boolean(), size_in_bytes: z.number() });
+
 const issueEventSchema = z.object({ event: z.string(), created_at: z.string() });
 
 export type Pull = z.infer<typeof pullSchema>;
@@ -39,7 +49,7 @@ export type Run = z.infer<typeof runSchema>;
 export type Job = z.infer<typeof jobSchema>;
 export type IssueEvent = z.infer<typeof issueEventSchema>;
 
-// Checks はワークフローのファイル名ごとの、通っているべき job の名前。evidence.yml に置く
+// Checks はワークフローのファイル名ごとの、通っているべき job の名前。merge-ready.yml に置く
 export const checksSchema = z.record(z.string(), z.array(z.string()).min(1));
 
 export type Checks = z.infer<typeof checksSchema>;
@@ -47,12 +57,10 @@ export type Checks = z.infer<typeof checksSchema>;
 // Self は、判定している run と、それが始まったときの PR
 export interface Self {
   readonly runId: number;
-  readonly attempt: number;
-  readonly pull: Pull;
+  readonly pull: z.infer<typeof eventSchema>["pull_request"];
 }
 
 export interface Seen {
-  readonly ownJobs: readonly Job[];
   readonly runs: readonly Run[];
   // 終わった run の job。鍵は run の ID
   readonly jobs: ReadonlyMap<number, readonly Job[]>;
@@ -62,10 +70,13 @@ export interface Seen {
 export interface Row {
   readonly name: string;
   readonly state: "success" | "waiting" | "failure";
+  // detail と next には、PR から来た文字を入れない
   readonly detail: string;
   readonly url?: string | undefined;
   // 緑にするために、次にすること
-  readonly next?: string;
+  readonly next?: string | undefined;
+  // PR から来た文字を含みうるもの。逃がして出す
+  readonly findings?: readonly Finding[];
 }
 
 export type State = Row["state"];
@@ -77,33 +88,14 @@ export function stateOf(rows: readonly Row[]): State {
   return rows.length === 0 || rows.some(({ state }) => state === "waiting") ? "waiting" : "success";
 }
 
+const notStarted = "始まっていない";
+
 export function judge(self: Self, checks: Checks, seen: Seen): Row[] {
-  return [
-    evidenceRow(self, seen.ownJobs),
-    ...Object.keys(checks).flatMap((file) => workflowRows(self, file, checks[file] ?? [], seen)),
-  ];
+  return Object.keys(checks).flatMap((file) => workflowRows(self, file, checks[file] ?? [], seen));
 }
 
-function evidenceRow(self: Self, jobs: readonly Job[]): Row {
-  const job = jobs.find(({ name }) => name === "evidence");
-  if (job === undefined || job.status !== "completed") {
-    return { name: "evidence", state: "waiting", detail: "終わっていない", url: job?.html_url ?? undefined };
-  }
-  const url = job.html_url ?? undefined;
-  return job.conclusion === "success"
-    ? { name: "evidence", state: "success", detail: "success", url }
-    : {
-        name: "evidence",
-        state: "failure",
-        detail: job.conclusion ?? "不明",
-        url,
-        next:
-          "この実行の要約の「証拠の検査」にある「直すこと」を直す。本文なら編集、コードなら push で、自動で流れ直す。" +
-          `たまたま落ちたのなら ${rerun(self.runId)} で流し直す。`,
-      };
-}
-
-function workflowRows(self: Self, file: string, names: readonly string[], seen: Seen): Row[] {
+// latestRun は、この PR の今のコミットの、いちばん新しい run。使えるものが無ければ、その理由の行を返す
+export function latestRun(self: Self, file: string, seen: Pick<Seen, "runs" | "events">): Run | Row {
   const same = seen.runs.filter(
     (run) =>
       run.path === `.github/workflows/${file}` &&
@@ -113,32 +105,36 @@ function workflowRows(self: Self, file: string, names: readonly string[], seen: 
       run.pull_requests.some(({ number }) => number === self.pull.number),
   );
   if (same.some((run) => run.pull_requests.some(({ number }) => number !== self.pull.number))) {
-    return [
-      {
-        name: file,
-        state: "failure",
-        detail: "同じブランチから開いた PR が 2 つ以上あり、どの PR の結果か見分けられない",
-        next: "ほかの PR を閉じてから、この PR を閉じて開き直す。",
-      },
-    ];
+    return {
+      name: file,
+      state: "failure",
+      detail: "同じブランチから開いた PR が 2 つ以上あり、どの PR の結果か見分けられない",
+      next: "ほかの PR を閉じてから、この PR を閉じて開き直す。",
+    };
   }
 
   const since = restartedAt(seen.events);
   const run = same
     .filter(({ created_at }) => since === undefined || Date.parse(created_at) >= Date.parse(since.created_at))
     .toSorted((a, b) => b.id - a.id)[0];
-  if (run === undefined) {
-    // マージ先の変更では CI が流れない。このコミットの前の結果は、前のマージ先のもの
-    return since !== undefined && isBaseChange(since) && same.length > 0
-      ? [
-          {
-            name: file,
-            state: "failure",
-            detail: "マージ先を変えたあとに流れていない",
-            next: "PR を閉じて開き直すか、push する。",
-          },
-        ]
-      : [{ name: file, state: "waiting", detail: "始まっていない" }];
+  if (run !== undefined) {
+    return run;
+  }
+  // マージ先の変更では検査が流れない。このコミットの前の結果は、前のマージ先のもの
+  return since !== undefined && isBaseChange(since) && same.length > 0
+    ? {
+        name: file,
+        state: "failure",
+        detail: "マージ先を変えたあとに流れていない",
+        next: "PR を閉じて開き直すか、push する。",
+      }
+    : { name: file, state: "waiting", detail: notStarted };
+}
+
+function workflowRows(self: Self, file: string, names: readonly string[], seen: Seen): Row[] {
+  const run = latestRun(self, file, seen);
+  if ("state" in run) {
+    return [run];
   }
   if (run.status !== "completed") {
     return [{ name: file, state: "waiting", detail: "終わっていない", url: run.html_url }];
@@ -168,7 +164,7 @@ function jobRow(self: Self, file: string, run: Run, name: string, jobs: readonly
       state: "failure",
       detail: "この名前の job が無い",
       url: run.html_url,
-      next: `job の名前を変えたか消したなら、evidence.yml の CHECKS を ${file} に合わせる。`,
+      next: `job の名前を変えたか消したなら、merge-ready.yml の CHECKS を ${file} に合わせる。`,
     };
   }
   const bad = found.find(({ conclusion }) => conclusion !== "success");
@@ -191,7 +187,7 @@ function jobRow(self: Self, file: string, run: Run, name: string, jobs: readonly
 
 function retry(self: Self, run: Run): string {
   return (
-    "ログを見て、コードの不具合なら直して push する。たまたま落ちたか取り消されたのなら、" +
+    "要約とログを見て、コードの不具合なら直して push する。たまたま落ちたか取り消されたのなら、" +
     `${rerun(run.id)} で落ちた job を流し直し、続けて ${rerun(self.runId)} で merge-ready も流し直す` +
     "(merge-ready は自動では流れ直さない。流し直した job の終わりは merge-ready が待つ)。"
   );
@@ -213,15 +209,38 @@ function isBaseChange({ event }: IssueEvent): boolean {
   return event === "base_ref_changed" || event === "automatic_base_change_succeeded";
 }
 
-// outdated は、run が始まったあとに PR が変わっていれば、変わったものを返す。古い run の流し直しを緑にしないため
-export function outdated(before: Pull, now: Pull): string | undefined {
+// outdated は、run が始まったあとに PR が変わっていれば、変わったものを返す。古い run の流し直しを緑にしないため。
+// ラベルと本文は、いつも今のものを読むので比べない
+export function outdated(before: Self["pull"], now: Pull): string | undefined {
   const changed = [
     ...(before.head.sha === now.head.sha ? [] : ["コミット"]),
     ...(before.base.ref === now.base.ref ? [] : ["マージ先"]),
-    ...((before.body ?? "") === (now.body ?? "") ? [] : ["本文"]),
     ...(now.state === "open" ? [] : ["状態(閉じた)"]),
   ];
   return changed.length === 0 ? undefined : changed.join("、");
+}
+
+export const reportName = (attempt: number): string => `evidence-report-${attempt}`;
+
+// readReport は、成果物の中身が、合否を見た run の同じ回の、同じコミットの事実であることを確かめる。違えば undefined
+export function readReport(text: string, run: Run): Report | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const { data } = reportSchema.safeParse(json);
+  return data !== undefined && data.runId === run.id && data.attempt === run.run_attempt && data.head === run.head_sha
+    ? data
+    : undefined;
+}
+
+export interface Api {
+  // API のパスを読む。読めなければ投げる
+  readonly get: (path: string) => Promise<unknown>;
+  // 成果物の中の report.json を読む。取れなければ投げ、中身が壊れていれば空を返す
+  readonly report: (artifactId: number) => Promise<string>;
 }
 
 export interface Clock {
@@ -232,18 +251,18 @@ export interface Clock {
 // job の timeout-minutes より短くする。逆だと、理由を出す前に切られる
 export const limitMinutes = 45;
 
-// waitForChecks は、合否が決まるまで 30 秒ごとに見る。get は API のパスを読む。読めないあいだは待ち続ける。
-export async function waitForChecks(
-  self: Self,
-  checks: Checks,
-  get: (path: string) => Promise<unknown>,
-  clock: Clock,
-): Promise<Row[]> {
-  const finished = new Map<string, readonly Job[]>();
+const evidenceFile = "evidence.yml";
 
-  const readJobs = async (id: number, attempt: number): Promise<Job[]> =>
-    z.object({ jobs: z.array(jobSchema) }).parse(await get(`/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`))
-      .jobs;
+// waitForChecks は、合否が決まるまで 30 秒ごとに見る。API を読めないあいだは待ち続ける。
+export async function waitForChecks(self: Self, checks: Checks, api: Api, clock: Clock): Promise<Row[]> {
+  const { get } = api;
+  const finished = new Map<string, readonly Job[]>();
+  const reports = new Map<string, Report>();
+
+  const readJobs = async ({ id, run_attempt }: Run): Promise<Job[]> =>
+    z
+      .object({ jobs: z.array(jobSchema) })
+      .parse(await get(`/actions/runs/${id}/attempts/${run_attempt}/jobs?per_page=100`)).jobs;
 
   const readEvents = async (): Promise<IssueEvent[]> => {
     const events: IssueEvent[] = [];
@@ -258,54 +277,87 @@ export async function waitForChecks(
     }
   };
 
-  const look = async (events: readonly IssueEvent[]): Promise<Row[]> => {
+  const readPull = async (): Promise<Pull> => pullSchema.parse(await get(`/pulls/${self.pull.number}`));
+
+  // 合否を見たのと同じ run の、同じ回の成果物だけを読む
+  const reportOf = async (run: Run): Promise<Report | undefined> => {
+    const key = `${run.id}/${run.run_attempt}`;
+    const known = reports.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const name = reportName(run.run_attempt);
+    const { artifacts } = z
+      .object({ artifacts: z.array(artifactSchema) })
+      .parse(await get(`/actions/runs/${run.id}/artifacts?name=${name}&per_page=100`));
+    const [artifact, ...others] = artifacts.filter((found) => found.name === name && !found.expired);
+    if (artifact === undefined || others.length > 0 || artifact.size_in_bytes > 10_000_000) {
+      return undefined;
+    }
+    const report = readReport(await api.report(artifact.id), run);
+    if (report !== undefined) {
+      reports.set(key, report);
+    }
+    return report;
+  };
+
+  const look = async (pull: Pull, events: readonly IssueEvent[]): Promise<Row[]> => {
     const { workflow_runs: runs } = z
       .object({ workflow_runs: z.array(runSchema) })
       .parse(await get(`/actions/runs?event=pull_request&head_sha=${self.pull.head.sha}&per_page=100`));
     const jobs = new Map<number, readonly Job[]>();
-    for (const run of runs) {
-      if (run.status !== "completed" || !Object.keys(checks).some((file) => run.path.endsWith(`/${file}`))) {
+    for (const file of Object.keys(checks)) {
+      const run = latestRun(self, file, { runs, events });
+      if ("state" in run || run.status !== "completed") {
         continue;
       }
       const key = `${run.id}/${run.run_attempt}`;
-      const read = finished.get(key) ?? (await readJobs(run.id, run.run_attempt));
+      const read = finished.get(key) ?? (await readJobs(run));
       if (read.every(({ conclusion }) => conclusion !== null)) {
         finished.set(key, read);
       }
       jobs.set(run.id, read);
     }
-    return judge(self, checks, { ownJobs: await readJobs(self.runId, self.attempt), runs, jobs, events });
-  };
+    const seen: Seen = { runs, jobs, events };
+    const rows = judge(self, checks, seen);
 
-  const readPull = async (): Promise<Pull> => pullSchema.parse(await get(`/pulls/${self.pull.number}`));
+    const evidence = latestRun(self, evidenceFile, seen);
+    const passed = stateOf(workflowRows(self, evidenceFile, checks[evidenceFile] ?? [], seen)) === "success";
+    if ("state" in evidence || !passed) {
+      return [...declarationRows(pull, undefined), ...rows];
+    }
+    const report = await reportOf(evidence);
+    return report === undefined
+      ? [...declarationRows(pull, undefined), ...rows, noReportRow(evidence)]
+      : [...declarationRows(pull, report), ...rows];
+  };
 
   const deadline = clock.now() + limitMinutes * 60_000;
   let rows: Row[] = [];
-  let events: IssueEvent[] | undefined;
+  let first: { pull: Pull; events: IssueEvent[] } | undefined;
   let problem: string | undefined;
   while (clock.now() < deadline) {
     problem = undefined;
     try {
-      events ??= await readEvents();
-      rows = await look(events);
+      first ??= { pull: await readPull(), events: await readEvents() };
+      rows = await look(first.pull, first.events);
       if (stateOf(rows) === "success") {
         // 緑にする直前に、全部を読み直す
-        events = await readEvents();
-        rows = await look(events);
-        if (stateOf(rows) === "success") {
-          const changed = outdated(self.pull, await readPull());
-          return changed === undefined ? rows : [...rows, outdatedRow(changed)];
+        const events = await readEvents();
+        const pull = await readPull();
+        first = { pull, events };
+        rows = await look(pull, events);
+        const changed = outdated(self.pull, pull);
+        if (changed !== undefined) {
+          return [...rows, outdatedRow(changed)];
         }
       }
-      if (stateOf(rows) === "failure") {
+      if (stateOf(rows) !== "waiting") {
         return rows;
       }
       // 閉じた PR の run には PR の番号が付かず、いつまでも見つからない
-      if (rows.some(({ url, name }) => url === undefined && name !== "evidence")) {
-        const pull = await readPull();
-        if (pull.state !== "open") {
-          return [...rows, outdatedRow("状態(閉じた)")];
-        }
+      if (rows.some(({ detail }) => detail === notStarted) && (await readPull()).state !== "open") {
+        return [...rows, outdatedRow("状態(閉じた)")];
       }
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
@@ -317,12 +369,21 @@ export async function waitForChecks(
     {
       name: "merge-ready",
       state: "failure",
-      detail:
-        `${limitMinutes} 分待っても合否が決まらなかった` +
-        (problem === undefined ? "" : `(最後は GitHub の API を読めなかった: ${problem})`),
+      detail: `${limitMinutes} 分待っても合否が決まらなかった${problem === undefined ? "" : "(最後は GitHub の API を読めなかった)"}`,
       next: `終わっていない検査が終わるか始まるのを確かめてから、${rerun(self.runId)} で merge-ready を流し直す。始まらないなら、PR を閉じて開き直す。`,
+      ...(problem === undefined ? {} : { findings: [{ message: problem }] }),
     },
   ];
+}
+
+function noReportRow(run: Run): Row {
+  return {
+    name: "evidence の事実",
+    state: "failure",
+    detail: "合否を見た回の成果物が無いか、形かコミットが合わない",
+    url: run.html_url,
+    next: `\`gh run rerun ${run.id}\`(画面では Re-run all jobs)で evidence を全部流し直し、終わってから merge-ready を流し直す。`,
+  };
 }
 
 function outdatedRow(changed: string): Row {
@@ -330,7 +391,7 @@ function outdatedRow(changed: string): Row {
     name: "merge-ready",
     state: "failure",
     detail: `この実行が始まったあとに、PR の${changed}が変わった`,
-    next: "この実行は流し直さず、変えたあとに始まった新しい evidence の実行を見る。",
+    next: "この実行は流し直さず、変えたあとに始まった新しい merge-ready の実行を見る。",
   };
 }
 
@@ -339,16 +400,20 @@ export function summary(rows: readonly Row[]): string {
   const todo = [
     ...new Set(rows.flatMap(({ state: s, next }) => (s === "failure" && next !== undefined ? [next] : []))),
   ];
+  const failures = rows.flatMap((row) => (row.state === "failure" ? (row.findings ?? []) : []));
+  const notes = rows.flatMap((row) => (row.state === "failure" ? [] : (row.findings ?? [])));
   const result = (row: Row): string =>
     `${row.state === "success" ? "✅" : row.state === "failure" ? "❌" : "⏳"} ${row.detail.replace(/[|\r\n]+/g, " ")}`;
   return [
     `## merge-ready: ${state === "success" ? "合格" : "不合格"}`,
     ...(todo.length === 0 ? [] : ["### 緑にするには", todo.map((next) => `- ${next}`).join("\n")]),
+    ...(failures.length === 0 ? [] : ["### 止めた所", failures.map(item).join("\n")]),
     [
       "| 検査 | 結果 |",
       "|---|---|",
       ...rows.map((row) => `| ${row.url === undefined ? row.name : `[${row.name}](${row.url})`} | ${result(row)} |`),
     ].join("\n"),
+    ...(notes.length === 0 ? [] : ["### 記録", notes.map(item).join("\n")]),
     "",
   ].join("\n\n");
 }

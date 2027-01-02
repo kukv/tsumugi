@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -14,15 +14,33 @@ import {
   type Row,
   type Run,
   type Seen,
+  readReport,
   type Self,
   stateOf,
   summary,
   waitForChecks,
 } from "./checks";
+import type { Report } from "./judge";
+import { headings } from "./sections";
 
-const checks: Checks = { "ci.yml": ["web", "ts (macos-latest)"], "security.yml": ["sca"] };
-const pull: Pull = { number: 7, state: "open", body: "本文", head: { sha: "aaa" }, base: { ref: "main" } };
-const self: Self = { runId: 100, attempt: 1, pull };
+const checks: Checks = {
+  "ci.yml": ["web", "ts (macos-latest)"],
+  "evidence.yml": ["evidence"],
+  "security.yml": ["sca"],
+};
+const body = Object.keys(headings)
+  .map((heading) => `## ${heading}\n\n書いた\n`)
+  .join("\n");
+const pull: Pull = {
+  number: 7,
+  state: "open",
+  body,
+  user: { type: "User" },
+  labels: [{ name: "Kind: Feature" }],
+  head: { sha: "aaa" },
+  base: { ref: "main" },
+};
+const self: Self = { runId: 100, pull };
 
 const job = (name: string, conclusion: string | null = "success"): Job => ({
   name,
@@ -46,20 +64,32 @@ const run = (file: string, id: number, more: Partial<Run> = {}): Run => ({
 });
 
 const ciJobs = [job("web"), job("ts (macos-latest)")];
+const evidenceJobs = [job("plan"), job("changed-tests", "skipped"), job("evidence")];
 const good: Seen = {
-  ownJobs: [job("plan"), job("changed-tests", "skipped"), job("evidence"), job("merge-ready", null)],
-  runs: [run("ci.yml", 1), run("security.yml", 2)],
+  runs: [run("ci.yml", 1), run("security.yml", 2), run("evidence.yml", 3)],
   jobs: new Map([
     [1, ciJobs],
     [2, [job("sca")]],
+    [3, evidenceJobs],
   ]),
   events: [],
+};
+const report: Report = {
+  runId: 3,
+  attempt: 1,
+  head: "aaa",
+  facts: { fork: false, files: [], tests: [], areas: [] },
+  proof: { evidence: [], reason: "" },
 };
 
 const withCi = (ci: Partial<Run>, jobs: readonly Job[] = ciJobs): Seen => ({
   ...good,
-  runs: [run("ci.yml", 1, ci), run("security.yml", 2)],
+  runs: [run("ci.yml", 1, ci), run("security.yml", 2), run("evidence.yml", 3)],
   jobs: new Map([...good.jobs, [1, jobs]]),
+});
+const withEvidence = (conclusion: string): Seen => ({
+  ...good,
+  jobs: new Map([...good.jobs, [3, [job("evidence", conclusion)]]]),
 });
 const event = (name: string, time: string): IssueEvent => ({ event: name, created_at: `2027-01-03T${time}Z` });
 const details = (rows: readonly Row[], state: Row["state"]): string[] =>
@@ -70,9 +100,9 @@ test("全部通れば緑にする。単体のテストを変えないときに�
 });
 
 const red: readonly (readonly [string, Seen, string])[] = [
-  ["evidence が落ちた", { ...good, ownJobs: [job("evidence", "failure")] }, "evidence: failure"],
-  ["evidence が取り消された", { ...good, ownJobs: [job("evidence", "cancelled")] }, "evidence: cancelled"],
-  ["evidence が飛ばされた", { ...good, ownJobs: [job("evidence", "skipped")] }, "evidence: skipped"],
+  ["evidence が落ちた", withEvidence("failure"), "evidence.yml の evidence: failure"],
+  ["evidence が取り消された", withEvidence("cancelled"), "evidence.yml の evidence: cancelled"],
+  ["evidence が飛ばされた", withEvidence("skipped"), "evidence.yml の evidence: skipped"],
   [
     "CI の job が落ちた",
     withCi({ conclusion: "failure" }, [job("web", "failure"), job("ts (macos-latest)")]),
@@ -123,8 +153,7 @@ for (const [name, seen, detail] of red) {
 }
 
 const waiting: readonly (readonly [string, Seen, string])[] = [
-  ["evidence がまだ無い", { ...good, ownJobs: [job("plan", null)] }, "evidence: 終わっていない"],
-  ["CI が始まっていない", { ...good, runs: [run("security.yml", 2)] }, "ci.yml: 始まっていない"],
+  ["CI が始まっていない", { ...good, runs: good.runs.slice(1) }, "ci.yml: 始まっていない"],
   ["CI が流れている", withCi({ status: "in_progress", conclusion: null }), "ci.yml: 終わっていない"],
   ["別のコミットの CI しか無い", withCi({ head_sha: "bbb" }), "ci.yml: 始まっていない"],
   ["別の PR の CI しか無い", withCi({ pull_requests: [{ number: 8 }] }), "ci.yml: 始まっていない"],
@@ -150,7 +179,7 @@ for (const [name, seen, detail] of waiting) {
 test("前の run が通っていても、いちばん新しい run を見る", () => {
   const seen: Seen = {
     ...good,
-    runs: [run("ci.yml", 1), run("ci.yml", 3, { status: "queued", conclusion: null }), run("security.yml", 2)],
+    runs: [...good.runs, run("ci.yml", 4, { status: "queued", conclusion: null })],
   };
   expect(details(judge(self, checks, seen), "waiting")).toEqual(["ci.yml: 終わっていない"]);
 });
@@ -170,33 +199,78 @@ test("CI が落ちたら、CI と merge-ready の両方の流し直し方を出�
   expect(text).toContain("gh run rerun 100 --failed");
 });
 
-test("run が始まったあとの PR の変更を見つける", () => {
-  expect(outdated(pull, pull)).toBeUndefined();
-  expect(outdated({ ...pull, body: null }, { ...pull, body: "" })).toBeUndefined();
-  expect(outdated(pull, { ...pull, state: "closed", body: "別", head: { sha: "bbb" }, base: { ref: "other" } })).toBe(
-    "コミット、マージ先、本文、状態(閉じた)",
+test("run が始まったあとの PR の変更を見つける。ラベルと本文は今のものを読むので比べない", () => {
+  expect(outdated(pull, { ...pull, body: "別", labels: [] })).toBeUndefined();
+  expect(outdated(pull, { ...pull, state: "closed", head: { sha: "bbb" }, base: { ref: "other" } })).toBe(
+    "コミット、マージ先、状態(閉じた)",
   );
 });
 
-// GitHub の API の偽物。見るたびに seen(何回目か)の状態を返す
-function github(seen: (look: number) => Seen, now: Pull = pull) {
-  let looks = -1;
+describe("evidence の事実", () => {
+  const evidence = run("evidence.yml", 3);
+
+  test("同じ回の、同じコミットのものだけを読む", () => {
+    expect(readReport(JSON.stringify(report), evidence)).toEqual(report);
+  });
+
+  test.each([
+    ["別の run", { ...report, runId: 4 }],
+    ["別の回", { ...report, attempt: 2 }],
+    ["別のコミット", { ...report, head: "bbb" }],
+    ["足りない項目", { ...report, proof: undefined }],
+    ["知らない項目", { ...report, facts: { ...report.facts, ok: true } }],
+    ["知らない場所", { ...report, facts: { ...report.facts, areas: [{ area: "別", paths: ["a"] }] } }],
+  ])("%sなら読まない", (_, other) => {
+    expect(readReport(JSON.stringify(other), evidence)).toBeUndefined();
+  });
+
+  test.each(["", "{", "null"])("壊れた中身(%p)なら読まない", (text) => {
+    expect(readReport(text, evidence)).toBeUndefined();
+  });
+});
+
+test("PR から来た文字を、Markdown として読まれないように要約に出す", () => {
+  const text = summary([
+    { name: "a", state: "failure", detail: "b", findings: [{ message: "<img src=x>\n| [x](http://y) `z`" }] },
+  ]);
+  expect(text).toContain("- &#60;img src=x&#62; &#124; &#91;x&#93;(http://y) &#96;z&#96;");
+});
+
+interface Fake {
+  // 見るたびに、何回目かを受けて PR の状態を返す
+  readonly seen?: (look: number) => Seen;
+  readonly pull?: (look: number) => Pull;
+  readonly artifacts?: readonly { name: string; expired: boolean }[];
+  readonly report?: unknown;
+}
+
+// GitHub の API の偽物
+function github({
+  seen = () => good,
+  pull: now = () => pull,
+  artifacts = [{ name: "evidence-report-1", expired: false }],
+  report: text = report,
+}: Fake = {}) {
+  let looks = 0;
   let time = 0;
+  const get = async (url: string): Promise<unknown> => {
+    if (url.startsWith("/actions/runs?")) {
+      looks++;
+      return { workflow_runs: seen(looks - 1).runs };
+    }
+    if (url.startsWith("/pulls/")) {
+      return now(looks);
+    }
+    if (url.startsWith("/issues/")) {
+      return seen(looks).events;
+    }
+    if (url.includes("/artifacts?")) {
+      return { artifacts: artifacts.map((artifact, id) => ({ ...artifact, id, size_in_bytes: 1 })) };
+    }
+    return { jobs: seen(looks - 1).jobs.get(Number(url.split("/")[3])) };
+  };
   return {
-    get: async (url: string): Promise<unknown> => {
-      if (url.startsWith("/actions/runs?")) {
-        looks++;
-        return { workflow_runs: seen(looks).runs };
-      }
-      if (url.startsWith("/pulls/")) {
-        return now;
-      }
-      if (url.startsWith("/issues/")) {
-        return seen(Math.max(looks, 0)).events;
-      }
-      const id = Number(url.split("/")[3]);
-      return { jobs: id === self.runId ? seen(looks).ownJobs : seen(looks).jobs.get(id) };
-    },
+    api: { get, report: async () => JSON.stringify(text) },
     clock: {
       now: () => time,
       sleep: async (ms: number) => {
@@ -208,55 +282,105 @@ function github(seen: (look: number) => Seen, now: Pull = pull) {
 }
 
 test("CI が終わるまで待ってから緑にする", async () => {
-  const api = github((look) => (look < 5 ? withCi({ status: "in_progress", conclusion: null }) : good));
-  expect(stateOf(await waitForChecks(self, checks, api.get, api.clock))).toBe("success");
-  expect(api.minutes()).toBe(2.5);
+  const fake = github({ seen: (look) => (look < 5 ? withCi({ status: "in_progress", conclusion: null }) : good) });
+  expect(stateOf(await waitForChecks(self, checks, fake.api, fake.clock))).toBe("success");
+  expect(fake.minutes()).toBe(2.5);
 });
 
 test("緑にする直前に読み直し、CI が流し直されていれば待つ", async () => {
-  const api = github((look) => (look === 1 ? withCi({ status: "queued", conclusion: null, run_attempt: 2 }) : good));
-  expect(stateOf(await waitForChecks(self, checks, api.get, api.clock))).toBe("success");
-  expect(api.minutes()).toBe(0.5);
+  const fake = github({
+    seen: (look) => (look === 1 ? withCi({ status: "queued", conclusion: null, run_attempt: 2 }) : good),
+  });
+  expect(stateOf(await waitForChecks(self, checks, fake.api, fake.clock))).toBe("success");
+  expect(fake.minutes()).toBe(0.5);
 });
 
-test("古い run を流し直しても、本文が変わっていれば赤にする", async () => {
-  const api = github(() => good, { ...pull, body: "直した本文" });
-  const rows = await waitForChecks(self, checks, api.get, api.clock);
-  expect(details(rows, "failure")).toEqual(["merge-ready: この実行が始まったあとに、PR の本文が変わった"]);
+test("緑にする直前にラベルを読み直し、外れていれば赤にする", async () => {
+  const fake = github({ pull: (look) => (look === 0 ? pull : { ...pull, labels: [] }) });
+  const rows = await waitForChecks(self, checks, fake.api, fake.clock);
+  expect(details(rows, "failure")).toEqual(["種類のラベル: `Kind:` のラベルが無い"]);
+});
+
+test("ラベルが無ければ、CI の終わりを待たずに赤にする", async () => {
+  const fake = github({
+    seen: () => withCi({ status: "in_progress", conclusion: null }),
+    pull: () => ({ ...pull, labels: [{ name: "Priority: Low" }] }),
+  });
+  expect(stateOf(await waitForChecks(self, checks, fake.api, fake.clock))).toBe("failure");
+  expect(fake.minutes()).toBe(0);
+});
+
+test("古い run を流し直しても、コミットが変わっていれば赤にする", async () => {
+  const fake = github({ pull: () => ({ ...pull, head: { sha: "bbb" } }) });
+  const rows = await waitForChecks(self, checks, fake.api, fake.clock);
+  expect(details(rows, "failure")).toEqual(["merge-ready: この実行が始まったあとに、PR のコミットが変わった"]);
+});
+
+test.each<[string, Fake]>([
+  ["無い", { artifacts: [] }],
+  ["前の回のものしか無い", { artifacts: [{ name: "evidence-report-2", expired: false }] }],
+  ["期限が切れた", { artifacts: [{ name: "evidence-report-1", expired: true }] }],
+  [
+    "2 つある",
+    {
+      artifacts: [
+        { name: "evidence-report-1", expired: false },
+        { name: "evidence-report-1", expired: false },
+      ],
+    },
+  ],
+  ["別のコミットのもの", { report: { ...report, head: "bbb" } }],
+])("evidence の成果物が%sなら赤にする", async (_, seen) => {
+  const fake = github(seen);
+  const rows = await waitForChecks(self, checks, fake.api, fake.clock);
+  expect(details(rows, "failure")).toEqual(["evidence の事実: 合否を見た回の成果物が無いか、形かコミットが合わない"]);
+});
+
+test("evidence の事実と合わない申告を赤にする", async () => {
+  const facts: Report["facts"] = { ...report.facts, areas: [{ area: "守り", paths: ["a.ts"] }] };
+  const fake = github({ report: { ...report, facts } });
+  expect(details(await waitForChecks(self, checks, fake.api, fake.clock), "failure")).toEqual([
+    "人に聞く場所: 守りのファイルが変わった",
+  ]);
 });
 
 test("API を一時的に読めなくても、読めるようになれば緑にする", async () => {
-  const api = github(() => good);
+  const fake = github();
   let failures = 3;
   const get = async (url: string): Promise<unknown> => {
     if (failures-- > 0) {
       throw new Error("403 rate limit");
     }
-    return api.get(url);
+    return fake.api.get(url);
   };
-  expect(stateOf(await waitForChecks(self, checks, get, api.clock))).toBe("success");
+  expect(stateOf(await waitForChecks(self, checks, { ...fake.api, get }, fake.clock))).toBe("success");
 });
 
 test("API を読めないまま上限に達したら赤にし、読めなかったことを書く", async () => {
-  const api = github(() => good);
-  const rows = await waitForChecks(self, checks, () => Promise.reject(new Error("502 /x")), api.clock);
+  const fake = github();
+  const rows = await waitForChecks(
+    self,
+    checks,
+    { ...fake.api, get: () => Promise.reject(new Error("502 /x")) },
+    fake.clock,
+  );
   expect(details(rows, "failure")).toEqual([
-    "merge-ready: 45 分待っても合否が決まらなかった(最後は GitHub の API を読めなかった: 502 /x)",
+    "merge-ready: 45 分待っても合否が決まらなかった(最後は GitHub の API を読めなかった)",
   ]);
 });
 
 test("CI が始まらないまま上限に達したら赤にし、どれが始まらないかを残す", async () => {
-  const api = github(() => ({ ...good, runs: [run("security.yml", 2)] }));
-  const rows = await waitForChecks(self, checks, api.get, api.clock);
+  const fake = github({ seen: () => ({ ...good, runs: good.runs.slice(1) }) });
+  const rows = await waitForChecks(self, checks, fake.api, fake.clock);
   expect(stateOf(rows)).toBe("failure");
   expect(details(rows, "waiting")).toEqual(["ci.yml: 始まっていない"]);
-  expect(api.minutes()).toBe(limitMinutes);
+  expect(fake.minutes()).toBe(limitMinutes);
 });
 
 test("待っているあいだに PR が閉じたら、上限まで待たずに終える", async () => {
-  const api = github(() => withCi({ pull_requests: [] }), { ...pull, state: "closed" });
-  expect(stateOf(await waitForChecks(self, checks, api.get, api.clock))).toBe("failure");
-  expect(api.minutes()).toBe(0);
+  const fake = github({ seen: () => withCi({ pull_requests: [] }), pull: () => ({ ...pull, state: "closed" }) });
+  expect(stateOf(await waitForChecks(self, checks, fake.api, fake.clock))).toBe("failure");
+  expect(fake.minutes()).toBe(0);
 });
 
 const workflowSchema = z.object({
@@ -276,8 +400,8 @@ function workflow(file: string) {
   return workflowSchema.parse(Bun.YAML.parse(text)).jobs;
 }
 
-test("evidence.yml の一覧が、ci.yml と security.yml の job と合う", () => {
-  const listed = (workflow("evidence.yml")["merge-ready"]?.steps ?? []).flatMap(({ env }) => env?.["CHECKS"] ?? []);
+test("merge-ready.yml の一覧が、ci.yml と security.yml の job と合う", () => {
+  const listed = (workflow("merge-ready.yml")["merge-ready"]?.steps ?? []).flatMap(({ env }) => env?.["CHECKS"] ?? []);
   const names = (file: string): string[] =>
     Object.entries(workflow(file)).flatMap(([id, { name, strategy }]) =>
       strategy === undefined
@@ -285,10 +409,13 @@ test("evidence.yml の一覧が、ci.yml と security.yml の job と合う", ()
         : strategy.matrix.os.map((os) => name?.replace("${{ matrix.os }}", os) ?? `${id} (${os})`),
     );
   expect(listed.map((text) => checksSchema.parse(JSON.parse(text)))).toEqual([
-    { "ci.yml": names("ci.yml"), "security.yml": names("security.yml") },
+    { "ci.yml": names("ci.yml"), "evidence.yml": ["evidence"], "security.yml": names("security.yml") },
   ]);
+  expect(names("evidence.yml")).toContain("evidence");
+  // 同じ名前の検査が 2 つあると、どちらが本当か分からない
+  expect(names("evidence.yml")).not.toContain("merge-ready");
 });
 
 test("job の時間切れより先に、理由を出して終わる", () => {
-  expect(workflow("evidence.yml")["merge-ready"]?.["timeout-minutes"]).toBeGreaterThan(limitMinutes + 1);
+  expect(workflow("merge-ready.yml")["merge-ready"]?.["timeout-minutes"]).toBeGreaterThan(limitMinutes + 1);
 });

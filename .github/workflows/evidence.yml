@@ -1,22 +1,20 @@
 name: evidence
 
-# PR の証拠の検査(docs/superpowers/specs/2027-01-03-autonomous-dev-gate-design.md)。evidence の job が、4 つを 1 つの合否にする。
-# merge-ready の job は、それと CI、security の結果を 1 つにまとめる。緑なら、機械の検査は全部通っている。
-#
-# - 修正の証拠: 修正の PR で変わったテストが、修正前のコードで落ちるか
-# - 消えたテスト: 消したか緩めたテストに、理由が書いてあるか
+# PR の証拠の検査(docs/superpowers/specs/2027-01-03-autonomous-dev-gate-design.md)。コードから分かる事実だけを調べる。
+# - 修正の証拠: 変わったテストが、修正前のコードで落ちるか
+# - 消えたテスト: テストを消したか緩めたか
 # - テストの安定: 足したか変えたテストが、3 回続けて通るか(E2E のシナリオは ci.yml の ts-app の job)
-# - 人に聞く場所: 保存データ、守り、判定の仕組みの変更に、決めたことか理由が書いてあるか
+# - 人に聞く場所: 保存データ、守り、判定の仕組みに触れたか
+# evidence の job は、不安定なテストと、終わらなかった job だけを不合格にする。ほかの事実は成果物に残し、merge-ready.yml が
+# PR のラベルと照らす。種類もラベルで決まるので、ここでは読まない。だから、ラベルと本文の変更では流れ直さない。
 #
-# PR の本文とコードは信用しない。権限は読むだけで、登録した鍵は使わない。本文はスクリプトがイベントのファイルから読み、シェルに渡さない。
-# 合否を決める plan と evidence と merge-ready の job は、main の checkout(judge/)の中で、main の道具の版、依存、設定で動かす。PR の中で
+# PR のコードは信用しない。権限は読むだけで、登録した鍵は使わない。
+# plan と evidence の job は、main の checkout(judge/)の中で、main の道具の版、依存、設定で動かす。PR の中で
 # 書き換えても、その PR の判定には効かない。PR は隣の pr/ に置く(mise は親のフォルダの mise.toml も読むので、中に置かない)。
 # changed-tests の job だけは PR のテストを動かすので、PR の設定で動く。
 
 on:
   pull_request:
-    # edited: 本文の直しと、マージ先の変更
-    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -56,14 +54,14 @@ jobs:
         working-directory: judge
         run: |
           code=.
-          if [ ! -f backend/scripts/evidence/plan.ts ]; then code=../pr; fi
+          if [ ! -f backend/scripts/evidence/facts.ts ]; then code=../pr; fi
           bun install --cwd "$code" --frozen-lockfile --ignore-scripts
-          bun "$code/backend/scripts/evidence/plan.ts" ../pr "$RUNNER_TEMP/plan.json"
+          bun "$code/backend/scripts/evidence/facts.ts" ../pr "$RUNNER_TEMP/facts.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence-plan
-          path: ${{ runner.temp }}/plan.json
+          path: ${{ runner.temp }}/facts.json
           if-no-files-found: error
           retention-days: 7
 
@@ -117,12 +115,12 @@ jobs:
         shell: bash
         run: |
           judge=.judge
-          if [ ! -f "$judge/backend/scripts/evidence/run.ts" ]; then
+          if [ ! -f "$judge/backend/scripts/evidence/run-tests.ts" ]; then
             judge="$RUNNER_TEMP/judge"
             mkdir -p "$judge/backend/scripts"
             cp -R backend/scripts/evidence "$judge/backend/scripts/"
           fi
-          bun "$judge/backend/scripts/evidence/run.ts" "$RUNNER_TEMP/plan/plan.json" "$RUNNER_TEMP/results"
+          bun "$judge/backend/scripts/evidence/run-tests.ts" "$RUNNER_TEMP/plan/facts.json" "$RUNNER_TEMP/results"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -156,7 +154,7 @@ jobs:
           working_directory: judge
 
       # pattern でまとめて取ると、当たった成果物が 1 つのときだけ直下に展開される。名前と置き場所を 1 つずつ決めて取る。
-      # 取れなかったものは、どれが足りないかを verdict.ts が不合格の文に出す
+      # 取れなかったものは、どれが足りないかを evidence.ts が不合格の文に出す
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.plan.result == 'success'
         with:
@@ -184,61 +182,15 @@ jobs:
           TESTS_RESULT: ${{ needs.changed-tests.result }}
         run: |
           code=.
-          if [ ! -f backend/scripts/evidence/verdict.ts ]; then code=../pr; fi
+          if [ ! -f backend/scripts/evidence/evidence.ts ]; then code=../pr; fi
           bun install --cwd "$code" --frozen-lockfile --ignore-scripts
-          bun "$code/backend/scripts/evidence/verdict.ts" "$RUNNER_TEMP/evidence/evidence-plan/plan.json" "$RUNNER_TEMP/evidence"
+          bun "$code/backend/scripts/evidence/evidence.ts" "$RUNNER_TEMP/evidence/evidence-plan/facts.json" "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/report.json"
 
-  merge-ready:
-    # needs も if も付けず、ほかの job と同時に始めて待つ。needs で後から始めると、本文の編集のあと、前の緑がしばらく残る。
-    # if で飛ばすと、飛ばされた job は必須の検査で成功として扱われる
-    runs-on: ubuntu-latest
-    # スクリプトの上限(checks.ts の limitMinutes)より長くする。逆だと、理由の要約が出ずに切られる
-    timeout-minutes: 50
-    permissions:
-      contents: read
-      # CI と security の結果
-      actions: read
-      # PR の今の本文とマージ先、開き直しとマージ先の変更の時刻
-      pull-requests: read
-    steps:
-      # main にまだ判定が無いあいだだけ使う
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      # merge-ready が、合否を見た回の事実だけを読めるよう、名前に回の番号を入れる。
+      # ラベルはあとからも変わるので、長めに残す
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: pr
-          persist-credentials: false
-
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: judge
-          persist-credentials: false
-
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          install_args: bun
-          working_directory: judge
-
-      - name: Wait for checks
-        working-directory: judge
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # 通っているべき job の名前。ci.yml と security.yml の job を足すか改名したら、ここも直す(checks.test.ts が見る)。
-          # main のスクリプトに置くと、改名する PR が通らなくなる
-          CHECKS: |
-            {
-              "ci.yml": [
-                "web",
-                "ts-test (macos-latest)", "ts-test (windows-latest)",
-                "ts-app (macos-latest)", "ts-app (windows-latest)",
-                "web-windows",
-                "ts (macos-latest)", "ts (windows-latest)",
-                "codex-guard (macos-latest)", "codex-guard (windows-latest)",
-                "claude-guard (macos-latest)", "claude-guard (windows-latest)"
-              ],
-              "security.yml": ["hidden-content", "secrets", "sca", "workflow-audit", "actionlint"]
-            }
-        run: |
-          code=.
-          if [ ! -f backend/scripts/evidence/merge-ready.ts ]; then code=../pr; fi
-          bun install --cwd "$code" --frozen-lockfile --ignore-scripts
-          bun "$code/backend/scripts/evidence/merge-ready.ts"
+          name: evidence-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+          retention-days: 30
