@@ -4,7 +4,7 @@
 
 **Goal:** 全ワークスペースのタスクとエージェントの動きを 1 つの一覧で見渡せ、左端の列に機能を足していける画面にする。今ある機能は 1 つも減らさない。
 
-**Architecture:** バックエンドには、グループ（ワークスペースの記録に一覧、タスクの記録に ID）と、会話の記録から畳み込む「今やっていること」を足す。画面は、シェルを「機能の列、一覧、会話か設定、右のパネル」に組み直す。並べ方、絞り込み、幅の決まりは純粋な関数に出し、部品は描くだけにする。
+**Architecture:** バックエンドには、グループ（ワークスペースの記録に一覧、タスクの記録に ID）と、会話の記録から畳み込む「今やっていること」を足す。画面は、シェルを「機能の列、一覧、会話、右のパネル」に組み直し、設定はその手前に出すポップアップにする。並べ方、絞り込み、幅の決まりは純粋な関数に出し、部品は描くだけにする。
 
 **Tech Stack:** TypeScript、Bun、Electrobun RPC、zod、React、TanStack Query、Radix UI、Tailwind CSS v4、Vitest、bun:test
 
@@ -24,16 +24,16 @@
 
 - **前の版のデータ**: グループの項目が無い `state.json` を開いても、全タスクが未分類で出る（Task 3 のテスト）
 - **消えたグループを指すタスク**: 一覧から消えず、未分類に出る（Task 3、Task 6 のテスト）
-- **設定を開いている間に終わった作業**: 通知が出て、完了の印が残る（Task 7 のテスト）
+- **設定に変更を残したまま押した通知**: 設定と入力が残り、後ろの会話だけが替わる（Task 2 のテスト）
 - **絞り込み中にたたんであるワークスペース**: 中の当たったタスクが見え、消すと元のたたみ方に戻る（Task 6 のテスト）
-- **書きかけの発言の編集**: 設定を開いて戻っても文が残る（Task 7 のテスト）
+- **設定に重なるダイアログ**: Esc で手前の 1 枚だけが閉じ、フォーカスが設定の元のボタンへ戻る（Task 2 のテスト）
 
 ## PR の分け方
 
 | PR | Task | 前提 |
 |---|---|---|
 | A. モデルの指定 | 1 | なし |
-| B. 設定の画面 | 2 | なし |
+| B. 設定のポップアップ | 2 | なし |
 | C. グループと今やっていること（バックエンド） | 3、4 | なし |
 | D. 機能の列と一覧 | 5、6、7、8 | A、B、C のマージ |
 | E. 対応表の確かめと文書 | 9 | D のマージ |
@@ -54,32 +54,32 @@ A、B、C は触るファイルが重ならないので並べて進められる�
 - [ ] **Step 4: Story を足す** — 「長いモデル名」（`Opus 5.6（1M context）・最高` を両方のボタンに出す）。幅 480px と 780px で「…」が出ないことを目で確かめる。
 - [ ] **Step 5: テストが通ることを確かめてコミットする** — `feat: モデルの指定を入力欄の下の行に移し、名前を省略せずに出す`
 
-### Task 2: 設定の画面
+### Task 2: 設定のポップアップ
 
 **Files:**
-- Create: `frontend/src/features/settings/SettingsView.tsx`（枠と分類、移るときの確かめ）、`GeneralPage.tsx`、`LocationsPage.tsx`、`AIPage.tsx`、`RemotePage.tsx`、`WorkspacePage.tsx`（すべて同じディレクトリ。それぞれに Story）
-- Modify: `frontend/src/app/Shell.tsx`、`frontend/src/app/useShellDialog.ts`（`settings` を外す）、`frontend/src/app/ShellDialogs.tsx`、`frontend/src/features/workspace/WorkspaceMenu.tsx`（「ワークスペースの設定」を足す）
-- Delete: `frontend/src/features/settings/SettingsDialog.tsx` とそのテスト・Story（テストの中身は各ページへ移す）
-- Test: `SettingsView.test.tsx`、`AIPage.test.tsx`、`WorkspacePage.test.tsx`、`frontend/src/app/Shell.test.tsx`
+- Rewrite: `frontend/src/features/settings/SettingsDialog.tsx`（ポップアップの枠と分類、閉じるときと移るときの確かめ。前のテストの中身は各ページへ移す）
+- Create: `frontend/src/features/settings/GeneralPage.tsx`、`LocationsPage.tsx`、`AIPage.tsx`、`RemotePage.tsx`、`WorkspacePage.tsx`（すべて同じディレクトリ。それぞれに Story）
+- Modify: `frontend/src/ui/Dialog.tsx`（大きさの選択肢 `large`）、`frontend/src/app/Shell.tsx`、`frontend/src/app/useShellDialog.ts`（`settings` を外す）、`frontend/src/app/ShellDialogs.tsx`、`frontend/src/features/workspace/WorkspaceMenu.tsx`（「ワークスペースの設定」を足す）
+- Test: `SettingsDialog.test.tsx`、`AIPage.test.tsx`、`WorkspacePage.test.tsx`、`frontend/src/app/Shell.test.tsx`
 
 **Interfaces:**
 - Produces:
   - `type SettingsPage = { kind: "general" | "locations" | "ai" | "remote" } | { kind: "workspace"; name: string }`
-  - `SettingsView(props: { page: SettingsPage; onPage: (p: SettingsPage) => void; workspaces: WorkspaceView[]; onDirtyChange: (dirty: boolean) => void; onOpenDialog: (t: DialogTarget) => void; onOpenPolicy: (name: string) => void })`
-  - 各ページは `onDirtyChange: (dirty: boolean) => void` を受ける。未保存のまま離れてよいかを聞くのは `DiscardDialog`（題「変更を破棄」、ボタン「キャンセル」「破棄」）で、`SettingsView` の分類の移動と、Shell の画面の移動の両方が使う
+  - `SettingsDialog(props: { page: SettingsPage; onPage: (p: SettingsPage) => void; workspaces: WorkspaceView[]; onClose: () => void; onOpenDialog: (t: DialogTarget) => void; onOpenPolicy: (name: string) => void })`
+  - 各ページは `onDirtyChange: (dirty: boolean) => void` を受ける。未保存のまま離れてよいかを聞くのは `DiscardDialog`（題「変更を破棄」、ボタン「キャンセル」「破棄」）で、`SettingsDialog` が、閉じるときと分類の移動の両方で使う
 
 - [ ] **Step 1: 失敗するテストを書く**
-  - `SettingsView`: 「分類に全般、置き場所、AI とモデル、リモート接続と、ワークスペースの名前が並ぶ」「変更したまま別の分類を押すと確かめ、キャンセルで値が残り、破棄で移る」
+  - `SettingsDialog`: 「分類に全般、置き場所、AI とモデル、リモート接続と、ワークスペースの名前が並ぶ」「変更したまま別の分類を押すと確かめ、キャンセルで値が残り、破棄で移る」「『閉じる』、Esc、外側のクリックで閉じ、変更があれば確かめる」「確かめを Esc で閉じると、確かめだけが閉じて、押したボタンへフォーカスが戻る」
   - `AIPage`: 今の `SettingsDialog.test.tsx` の AI のテストを全部移す（使えない AI の保存の失敗、動いている会話があるときの確かめ、閾値の範囲、Windows の理由）
   - `WorkspacePage`: 「spec の承認を押すと `setSpecReview("home-lab", false)` を呼ぶ」「Windows ではサンドボックスを押せず『サンドボックスなし』と出る」「方針を開くで `openPolicy`、方針を編集で `editPolicy`、名前を変更で `renameWorkspace`、削除で `closeWorkspace` のダイアログを開く」
   - 置き場所、残す数、リモート接続のオンオフのテストも、今の `SettingsDialog.test.tsx` から対応するページへ移す
-  - `Shell`: 「設定を開いて戻ると、発言の編集の欄に打ちかけた文が残る」
+  - `Shell`: 「設定から開いたダイアログは手前に出て、Esc でそれだけが閉じ、元のボタンへフォーカスが戻る」「変更を残したまま通知から開くと、設定と入力は残り、後ろの会話だけが替わる」「設定の間はショートカットが効かない」
 - [ ] **Step 2: 落ちることを確かめる** — `cd frontend && bun run test src/features/settings src/app/Shell.test.tsx`
 - [ ] **Step 3: ページを実装する** — `LocationsFields` と `AIFields` はそのまま使う。保存はページごとの「保存」。リモート接続のオンオフは「保存」、spec の承認とサンドボックスは押したらすぐ保存する。1 回の保存が 1 種類になるので、`SettingsDialog` にあった保存の順番の決まりは要らない。リモート接続のページには「リモート接続を開く」（オフなら押せない）を置く。グループの欄は Task 6 で足す。
-- [ ] **Step 4: Shell につなぐ** — `const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)`。null でないとき、サイドバーと会話と右のパネルを `hidden` で隠したまま（外さない）、設定の画面を出す。起動時の警告の帯は、設定の上にも出す。Task 7 までの間は、分類の上に「戻る」のボタンを置く。
-- [ ] **Step 5: 見ていない扱いにする** — `useViewing` に `hidden: boolean` を渡し、`true` の間は `setViewing("")` を呼び、`viewingTaskId` を null にする。通知から会話を開いたら設定を閉じる（未保存なら先に確かめる）。設定の間は `useShortcuts` の `busy` を `true` にする。
+- [ ] **Step 4: Shell につなぐ** — `const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)`。null でないとき、ポップアップを出す。中から開くダイアログは `useShellDialog` が別に持ち、手前に重ねる。
+- [ ] **Step 5: ほかのダイアログと同じに扱う** — 設定の間は `useShortcuts` の `busy` と会話の `dialogOpen` を `true` にする。会話は見ている扱いのままにし、`useViewing` は変えない。通知から会話を開いても設定を閉じない。
 - [ ] **Step 6: ワークスペースのメニューに「ワークスペースの設定」を足す** — 今ある項目は残す（外すのは Task 8）。
-- [ ] **Step 7: テスト、`web-lint`、`bunx tsc` を通してコミットする** — `feat: 設定を、分類して選べる画面にする`
+- [ ] **Step 7: テスト、`web-lint`、`bunx tsc` を通してコミットする** — `feat: 設定を、会話の手前に出すポップアップにする`
 
 ### Task 3: グループの保存と操作
 
@@ -201,20 +201,19 @@ A、B、C は触るファイルが重ならないので並べて進められる�
 - Test: `Rail.test.tsx`、`WaitingList.test.tsx`、`Shell.test.tsx`、`ShellRemote.test.tsx`
 
 **Interfaces:**
-- Consumes: `TaskList`、`SettingsView`、`fitLayout`
-- Produces: `type RailView = "tasks" | "waiting" | "settings"`、`type RailItem = { view: RailView; label: string; icon: LucideIcon; badge?: number }`、`Rail(props: { items: RailItem[]; current: RailView; onSelect: (v: RailView) => void; remote?: { connected: number; onOpen: () => void } })`
+- Consumes: `TaskList`、`SettingsDialog`、`fitLayout`
+- Produces: `type RailView = "tasks" | "waiting"`、`type RailItem = { view: RailView; label: string; icon: LucideIcon; badge?: number }`、`Rail(props: { items: RailItem[]; current: RailView; onSelect: (v: RailView) => void; onSettings: () => void; remote?: { connected: number; onOpen: () => void } })`。「設定」は `RailView` に入れず、`onSettings` で Task 2 のポップアップを開くだけにする
 
 - [ ] **Step 1: 失敗するテストを書く**
   - 「対応待ちを押すと一覧が対応待ちに替わり、会話は替わらない。行を押すと会話が替わり、入力欄にフォーカスが移る」
   - 「一覧を閉じて対応待ちを押すと、一覧が開く」
-  - 「設定を開いている間に作業が終わると、完了の印が残り、`setViewing` は空文字で呼ばれている」
-  - 「設定で書きかけたまま『タスク』を押すと確かめる」「OS の通知から開くと、設定が閉じて会話が出る」
+  - 「『設定』を押すと設定のポップアップが開き、一覧は替わらない。閉じると『設定』のボタンへフォーカスが戻る」
   - 「⌘O で一覧が開き、絞り込みにフォーカスが移る」「⌘2 で 2 番目のワークスペースの、最後に見ていたエージェントの会話が開き、たたんであれば開く」「設定の間は ⌘2 が効かない」
   - 「空のワークスペースの名前を押すと空の画面が出て、上端の新しいタスクはそのワークスペースを選んだ状態で開く」「ワークスペースを作ると、そこへ移る」
   - 「一覧を閉じると、会話の見出しに、開閉、新しいタスク、ワークスペースのアイコンが出て、アイコンから切り替えられる」
   - 「幅 1100px では右のパネルが隠れ、開閉のボタンを押すと重ねて出て、外を押すと閉じる。幅を戻すと元の選択に戻る」
   - 「リモート接続がオフなら『リモート』を出さない。1 台つながっていれば読み上げの名前が『リモート接続 接続中』になる」
-- [ ] **Step 2: 落ちることを確かめ、実装する** — 一覧と会話は外さずに `hidden` で隠す。重ねて出すものは `layers.ts` の決まりに合わせ、ダイアログの後ろに置く。窓をつかむ場所は、一覧の上端、見出し、右のパネルの上端の空き。信号ボタンの余白は、今の `lead` の条件（全画面と Windows で詰める）を、機能の列の上端と、一覧を閉じたときの見出しに使う。Task 2 の「戻る」を外す。空の画面の文の「左上の鉛筆のボタン」を「一覧の上のボタン」に直す。
+- [ ] **Step 2: 落ちることを確かめ、実装する** — 一覧は外さずに `hidden` で隠す。重ねて出すものは `layers.ts` の決まりに合わせ、ダイアログの後ろに置く。窓をつかむ場所は、一覧の上端、見出し、右のパネルの上端の空き。信号ボタンの余白は、今の `lead` の条件（全画面と Windows で詰める）を、機能の列の上端と、一覧を閉じたときの見出しに使う。空の画面の文の「左上の鉛筆のボタン」を「一覧の上のボタン」に直す。
 - [ ] **Step 3: テスト、`web-lint`、`bunx tsc`、Storybook のビルドを通してコミットする** — `feat: 左端の列で機能を切り替える画面にする`
 
 ### Task 8: 使わなくなったものの片付けと E2E
