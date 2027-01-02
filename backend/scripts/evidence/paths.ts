@@ -22,7 +22,9 @@ export function isTestSide(path: string): boolean {
 }
 
 // 人に聞く変更が起きうる場所(設計書の「人に聞く変更」の 2、3、5)
-export type Area = "保存データ" | "守り" | "判定の仕組み";
+export const areaNames = ["保存データ", "守り", "判定の仕組み"] as const;
+
+export type Area = (typeof areaNames)[number];
 
 const areas: Readonly<Record<Area, readonly RegExp[]>> = {
   保存データ: [/^backend\/src\/infra\/filestore\//],

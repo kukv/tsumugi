@@ -30,6 +30,11 @@
 | `release` | 次の版(`yyyy.MM.dd.NNN`)のタグを `origin/main` に打って push する。確認のあと、リリースが始まる |
 | `storybook` | Storybook を起動する |
 
+## PR
+
+- 種類と例外は、本文でなくラベルで付ける。CI の `merge-ready` が読む。付け忘れると不合格になり、付けると自動で流れ直す。例: `gh pr create --label "Kind: Feature"`、`gh pr edit <番号> --add-label "Decision: Not needed"`。
+- 本文は `.github/pull_request_template.md` の見出しに合わせる。付けるラベルの一覧もそこにある。意味は `docs/autonomous-dev.md` の「ラベル」。
+
 ## rules の書き方
 
 - `.claude/rules/*.md` は、先頭の `paths:` のあとに `## Rule`(`###` の小見出しごとに短い箇条)、`## Why`、`## How to apply`、`## 関連` の順で書く。

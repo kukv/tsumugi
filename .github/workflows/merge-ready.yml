@@ -1,0 +1,78 @@
+name: merge-ready
+
+# 機械の検査の、1 つの合否(docs/superpowers/specs/2027-01-03-autonomous-dev-gate-design.md)。緑なら、次の 3 つがそろっている。
+# - CI、security、evidence が、この PR の今のコミットで全部通った
+# - evidence の事実に、合うラベルが付いている。ラベルの意味は docs/autonomous-dev.md
+# - 本文が .github/pull_request_template.md の見出しに沿い、中身が書いてある
+#
+# PR の本文とコードは信用しない。権限は読むだけで、登録した鍵は使わない。ラベルと本文はスクリプトが API で読み、シェルに渡さない。
+# 判定は main の checkout(judge/)の中で動かす。PR の中で書き換えても、その PR の判定には効かない。
+
+on:
+  pull_request:
+    # ラベルと本文が変わるたびに判定し直す。検査そのものは流し直さず、済んだ結果を読む
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  merge-ready:
+    # if で飛ばさない。飛ばされた job は必須の検査で成功として扱われ、関係の無いラベルで前の赤が隠れる
+    runs-on: ubuntu-latest
+    # スクリプトの上限(checks.ts の limitMinutes)より長くする。逆だと、理由の要約が出ずに切られる
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      # CI と security と evidence の結果、evidence の成果物
+      actions: read
+      # PR の今のラベル、本文、マージ先と、開き直しとマージ先の変更の時刻
+      pull-requests: read
+    steps:
+      # main にまだ判定が無いあいだだけ使う
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          path: pr
+          persist-credentials: false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: judge
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+          working_directory: judge
+
+      - name: Wait for checks
+        working-directory: judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 通っているべき job の名前。ci.yml と security.yml の job を足すか改名したら、ここも直す(checks.test.ts が見る)。
+          # changed-tests は飛ぶことがあるので、evidence が判定する。
+          # main のスクリプトに置くと、改名する PR が通らなくなる
+          CHECKS: |
+            {
+              "ci.yml": [
+                "web",
+                "ts-test (macos-latest)", "ts-test (windows-latest)",
+                "ts-app (macos-latest)", "ts-app (windows-latest)",
+                "web-windows",
+                "ts (macos-latest)", "ts (windows-latest)",
+                "codex-guard (macos-latest)", "codex-guard (windows-latest)",
+                "claude-guard (macos-latest)", "claude-guard (windows-latest)"
+              ],
+              "evidence.yml": ["evidence"],
+              "security.yml": ["hidden-content", "secrets", "sca", "workflow-audit", "actionlint"]
+            }
+        run: |
+          code=.
+          if [ ! -f backend/scripts/evidence/gate.ts ]; then code=../pr; fi
+          bun install --cwd "$code" --frozen-lockfile --ignore-scripts
+          bun "$code/backend/scripts/evidence/gate.ts"
