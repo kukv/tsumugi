@@ -18,6 +18,7 @@ import type {
   CommandView,
   ContextUsageView,
   CreateTaskInput,
+  CurrentWorkView,
   GroupView,
   ItemView,
   LocationView,
@@ -62,6 +63,7 @@ export type TsumugiRPC = {
     // 名前は画面の Api のメソッドと同じ。params は引数をまとめたもので、引数が無ければ undefined
     requests: {
       tree: Request<undefined, WorkspaceView[]>;
+      currentWorks: Request<undefined, CurrentWorkView[]>;
       warnings: Request<undefined, string[]>;
       repos: Request<undefined, RepoOptionView[]>;
       createWorkspace: Request<{ name: string }, void>;

@@ -7,6 +7,7 @@ import { renderWithApi } from "../testing/render";
 import { sampleChanges, samplePullRequest, sampleTimeline, sampleTree } from "../testing/samples";
 import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { useApp } from "./AppProviders";
+import { queryKeys } from "./queryKeys";
 import { useAgentEvents } from "./useAgentEvents";
 
 // 偽の ConnectAgentEvents。emit で購読者にイベントを流す
@@ -34,6 +35,7 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["pull-request", "a1", "w"], queryFn: () => api.pullRequest("a1", "w") });
   useQuery({ queryKey: ["pull-request", "a2", "w"], queryFn: () => api.pullRequest("a2", "w") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
+  useQuery({ queryKey: queryKeys.currentWorks, queryFn: () => api.currentWorks() });
   useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
   useQuery({
     queryKey: ["applied-model", "a1", "", ""],
@@ -54,6 +56,7 @@ function setup() {
   const planUsage = vi.fn(fakeApi().planUsage);
   const contextUsage = vi.fn(fakeApi().contextUsage);
   const activities = vi.fn(fakeApi().activities);
+  const currentWorks = vi.fn(async () => []);
   const appliedModel = vi.fn(fakeApi().appliedModel);
   const remoteStatus = vi.fn(fakeApi().remoteStatus);
   const { events, emit } = fakeEvents();
@@ -68,6 +71,7 @@ function setup() {
       planUsage,
       contextUsage,
       activities,
+      currentWorks,
       appliedModel,
       remoteStatus,
     }),
@@ -84,6 +88,7 @@ function setup() {
     planUsage,
     contextCalls,
     activities,
+    currentWorks,
     appliedModel,
     remoteStatus,
     subscribe,
@@ -120,6 +125,30 @@ test("activities と、止まったときに、動かしているものを取り
 
   emit({ type: "status", agentId: "a1", status: "stopped" });
   await waitFor(() => expect(activities).toHaveBeenCalledTimes(3));
+});
+
+test("event が 3 つ続いても作業の要約は 1 回だけ取り直す", async () => {
+  const { emit, currentWorks } = setup();
+  await waitFor(() => expect(currentWorks).toHaveBeenCalledTimes(1));
+  vi.useFakeTimers();
+  try {
+    emit({ type: "event", agentId: "a1", kind: "tool_use" });
+    emit({ type: "event", agentId: "a2", kind: "tool_result" });
+    emit({ type: "event", agentId: "a1", kind: "message" });
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(currentWorks).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("状態と activities が変わるたびに作業の要約を取り直す", async () => {
+  const { emit, currentWorks } = setup();
+  await waitFor(() => expect(currentWorks).toHaveBeenCalledTimes(1));
+  emit({ type: "status", agentId: "a1", status: "stopped" });
+  await waitFor(() => expect(currentWorks).toHaveBeenCalledTimes(2));
+  emit({ type: "activities", agentId: "a2" });
+  await waitFor(() => expect(currentWorks).toHaveBeenCalledTimes(3));
 });
 
 test("remote でリモート接続の状態を取り直し、ほかは取り直さない", async () => {

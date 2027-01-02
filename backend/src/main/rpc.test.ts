@@ -57,6 +57,7 @@ const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
 // 型が同じ要求(closeTask と discardTask など)の取り違えは型検査では見つからないので、ここで確かめる
 const wiring: { [K in keyof Requests]: Case<K> } = {
   tree: { params: undefined, args: [] },
+  currentWorks: { params: undefined, args: [] },
   warnings: { params: undefined, args: [] },
   repos: { params: undefined, args: [] },
   createWorkspace: { params: { name: "name" }, args: ["name"] },

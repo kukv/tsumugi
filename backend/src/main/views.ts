@@ -30,6 +30,7 @@ import type {
   ChoiceView,
   CommandView,
   ContextUsageView,
+  CurrentWorkView,
   GroupView,
   ItemView,
   ModelView,
@@ -80,6 +81,10 @@ export function treeView(
 
 export function groupView(g: workspace.Group): GroupView {
   return { id: g.id.toString(), title: g.title.toString() };
+}
+
+export function currentWorkViews(works: ReadonlyMap<string, timeline.CurrentWork>): CurrentWorkView[] {
+  return Array.from(works, ([agentId, { text, detail }]) => ({ agentId, text, detail }));
 }
 
 function choiceView(c: model.Choice): ChoiceView {

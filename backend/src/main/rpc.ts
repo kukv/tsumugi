@@ -47,6 +47,7 @@ export function handlers(
   const s = service;
   return {
     tree: wrap(() => s.tree()),
+    currentWorks: wrap(() => s.currentWorks()),
     warnings: wrap(() => s.warnings()),
     repos: wrap(() => s.repos()),
     createWorkspace: wrap((p) => s.createWorkspace(p.name)),

@@ -4,6 +4,7 @@ import type { AI, SpawnChoiceView } from "../api/client";
 // バックエンドの変化で古くなるキーを足したら、useAgentEvents.ts にも足す
 export const queryKeys = {
   tree: ["tree"],
+  currentWorks: ["current-works"],
   settings: ["settings"],
   remote: ["remote"],
   repos: ["repos"],

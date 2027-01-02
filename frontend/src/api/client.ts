@@ -16,6 +16,7 @@ export type SpawnChoiceView = rpc.SpawnChoiceView;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
+export type CurrentWorkView = rpc.CurrentWorkView;
 export type GroupView = rpc.GroupView;
 export type SettingsView = rpc.SettingsView;
 export type RemoteTimelineView = rpc.RemoteTimelineView;
@@ -96,6 +97,7 @@ export function errorMessage(e: unknown): string {
 
 export interface Api {
   tree(): Promise<WorkspaceView[]>;
+  currentWorks(): Promise<CurrentWorkView[]>;
   warnings(): Promise<string[]>;
   // リポジトリの置き場所の下で見つかったリポジトリ。選べないものも problem に理由を入れて返す
   repos(): Promise<RepoOptionView[]>;

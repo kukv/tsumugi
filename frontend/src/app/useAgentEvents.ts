@@ -11,24 +11,27 @@ const coalesceMs = 150;
 // イベントごとに無効にするクエリのキー。バックエンドの変更で古くなるクエリを足したらここにも足す
 function keysFor(e: Exclude<AgentEvent, { type: "open" | "remoteTasks" | "remoteTimeline" }>): string[][] {
   switch (e.type) {
-    case "event":
+    case "event": {
+      const keys = [queryKeys.timeline(e.agentId), queryKeys.currentWorks];
       // 差分と PR はターンの中で変わるので、行ごとではなくターンの終わりに取り直す
       return e.kind === "turn_end"
-        ? [queryKeys.timeline(e.agentId), queryKeys.changesOf(e.agentId), queryKeys.pullRequestsOf(e.agentId)]
-        : [queryKeys.timeline(e.agentId)];
+        ? [...keys, queryKeys.changesOf(e.agentId), queryKeys.pullRequestsOf(e.agentId)]
+        : keys;
+    }
     case "status":
       // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す。
       // コンテキストの使用率はそのエージェントのターンで増える
       // 実際のモデルは、起動したときと、選び直して次の文を渡したときに変わる
       return [
         queryKeys.tree,
+        queryKeys.currentWorks,
         queryKeys.appliedModelsOf(e.agentId),
         // プロセスが止まると、動かしていたものも無くなる(activities のイベントは来ない)
         queryKeys.activities(e.agentId),
         ...(e.status === "idle" ? [queryKeys.planUsage, queryKeys.contextUsage(e.agentId)] : []),
       ];
     case "activities":
-      return [queryKeys.activities(e.agentId)];
+      return [queryKeys.activities(e.agentId), queryKeys.currentWorks];
     case "task":
       return [queryKeys.tree];
     case "remote":

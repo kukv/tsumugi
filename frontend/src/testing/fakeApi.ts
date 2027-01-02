@@ -40,6 +40,7 @@ export const failing = (): Promise<never> => Promise.reject(new ApiError("intern
 export function fakeApi(overrides: Partial<Api> = {}): Api {
   const base: Api = {
     tree: async () => sampleTree,
+    currentWorks: async () => [],
     warnings: async () => [],
     repos: async () => sampleRepos,
     createWorkspace: async () => {},

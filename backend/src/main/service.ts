@@ -42,6 +42,7 @@ import type {
   CommandView,
   ContextUsageView,
   CreateTaskInput,
+  CurrentWorkView,
   GroupView,
   ItemView,
   LocationsInput,
@@ -73,6 +74,7 @@ import {
   changesView,
   commandViews,
   contextUsageView,
+  currentWorkViews,
   groupView,
   itemViews,
   modelViews,
@@ -140,6 +142,11 @@ export class Service {
     const ts = await this.d.tasks.list();
     const roots = await this.repoRoots();
     return treeView(ws, ts, (id) => this.d.sessions.status(id), roots);
+  }
+
+  // 起動中・作業中・対応待ちの手元のセッションを要約して返す。
+  currentWorks(): CurrentWorkView[] {
+    return currentWorkViews(this.d.sessions.currentWorks());
   }
 
   // repoRoots は今の設定のリポジトリの置き場所を返す(見出しに使う。置き場所を変えても古い見出しが残らないよう毎回読む)。

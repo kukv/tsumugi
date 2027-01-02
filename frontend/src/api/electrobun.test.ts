@@ -83,6 +83,11 @@ const wiring: { [K in keyof Api]: Case<K> } = {
       },
     ],
   },
+  currentWorks: {
+    args: [],
+    params: undefined,
+    value: [{ agentId: "agent", text: "Bash: bun test", detail: "bun test" }],
+  },
   warnings: { args: [], params: undefined, value: ["warning"] },
   repos: { args: [], params: undefined, value: [{ path: "path", name: "name", label: "label", problem: "" }] },
   createWorkspace: { args: ["name"], params: { name: "name" }, value: undefined },

@@ -1,7 +1,7 @@
 // エージェント 1 体の記録と状態。保存してから発行する順を、ここで守る。
 import type * as agent from "../../domain/agent/agent";
 import type * as task from "../../domain/task/task";
-import type * as timeline from "../../domain/timeline/timeline";
+import * as timeline from "../../domain/timeline/timeline";
 import { Serial } from "../internal/serial";
 import type { Deps } from "./deps";
 
@@ -11,6 +11,7 @@ export class Journal {
   readonly id: agent.ID;
   readonly mu = new Serial();
   private current: agent.Status = "stopped";
+  private progress: timeline.Progress = timeline.noProgress;
   private readonly deps: Deps;
 
   constructor(deps: Deps, id: agent.ID) {
@@ -20,6 +21,10 @@ export class Journal {
 
   get status(): agent.Status {
     return this.current;
+  }
+
+  get currentWork(): timeline.CurrentWork {
+    return timeline.describe(this.progress);
   }
 
   async find(signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Member }> {
@@ -45,9 +50,10 @@ export class Journal {
     this.publishLocked(ev);
   }
 
-  // publishLocked は保存した記録を発行する。mu を持って呼ぶ。
+  // publishLocked は保存した記録で作業の要約を更新してから発行する。mu を持って呼ぶ。
   // 保存と発行のあいだに待ちを出し入れする Runner の handle だけが、recordLocked を使わずに直に呼ぶ。
   publishLocked(ev: timeline.Event): void {
+    this.progress = timeline.advance(this.progress, ev);
     this.deps.publisher.publish({ type: "AgentEventAppended", agent: this.id, event: ev });
   }
 
@@ -63,6 +69,7 @@ export class Journal {
   setStatusLocked(st: agent.Status): void {
     if (st === this.current) return;
     this.current = st;
+    if (st === "stopped") this.progress = timeline.noProgress;
     this.deps.publisher.publish({ type: "AgentStatusChanged", agent: this.id, status: st });
   }
 }

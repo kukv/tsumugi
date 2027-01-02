@@ -35,6 +35,7 @@ async function call<M extends keyof Requests>(
 export function createElectrobunApi(request: Request): Api {
   return {
     tree: () => call(request, "tree", undefined),
+    currentWorks: () => call(request, "currentWorks", undefined),
     warnings: () => call(request, "warnings", undefined),
     repos: () => call(request, "repos", undefined),
     createWorkspace: (name) => call(request, "createWorkspace", { name }),

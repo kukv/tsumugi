@@ -76,6 +76,9 @@ export type OutcomeView = {
 
 export type GroupView = { id: string; title: string };
 
+// 起動中・作業中・対応待ちのエージェントの要約。detail が空なら補足は無い。
+export type CurrentWorkView = { agentId: string; text: string; detail: string };
+
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
