@@ -392,6 +392,8 @@ export function killPosixTree(root: number, list: () => string = posixList): boo
 // killWindowsTree は taskkill /T /F で root を木ごと止める。taskkill を起動できなければ false。
 // Git Bash がコマンドを起こすと、あいだのプロセスが先に終わって Windows の親子が切れ、taskkill はその先をたどれない。
 // gitBash があれば、止める前に Git Bash の一覧を控え、その親子でたどれる子孫も止める。調べられなければ、taskkill だけで終える。
+// 限界: bash が子を作る途中で止めると、作りかけの bash.exe が残ることがある。一覧にまだ載らないので、ここでは止められない。
+// 測った限りでは、残ったものが利用者のコマンドを実行し続けることはない。作業場所のフォルダを数分消せないことがある。
 function killWindowsTree(root: number, gitBash: string | undefined): boolean {
   let list: string | undefined;
   if (gitBash !== undefined) {

@@ -360,11 +360,3 @@ jobs:
       - name: Guard smoke
         working-directory: backend
         run: bun scripts/claude-guard-smoke.ts
-
-      # 一時的なもの。子を作る瞬間に止めたときに残るものを見る
-      - name: Fork race (temporary)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        continue-on-error: true
-        timeout-minutes: 12
-        working-directory: backend
-        run: bun scripts/fork-race.ts
