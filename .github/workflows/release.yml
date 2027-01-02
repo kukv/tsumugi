@@ -1,7 +1,8 @@
 name: Release
 
 # タグ v* の push で、TS 版の macOS の dmg と Windows の置くだけの zip を GitHub Releases に置き、
-# Scoop の定義(bucket/tsumugi.json)を更新する PR を出す。
+# Scoop の定義(bucket/tsumugi.json)を更新する PR を出す。PR の前に、その定義で入れて開けることを確かめる(scoop-check.yml)。
+# 確かめを飛ばす仕組みは無い。Scoop が長く壊れていて急ぐときは、manifest の job のログにある定義で、人が PR を出す。
 # 版はタグから v を外して取り、backend/package.json に書いてからビルドする。
 # 版は yyyy.MM.dd.NNN(日本時間の日付と、日ごとに 001 から始める 3 桁の連番)。タグは mise run release で打つ。
 # 更新の仕組み用のファイル(*-update.json、*.tar.zst、*-checksum.json)とセットアップの zip は置かない。
@@ -185,13 +186,16 @@ jobs:
           fi
           gh release upload "$TAG" "dist/${ASSET}" --clobber
 
-  bucket:
+  # Scoop の定義を作る。App の鍵は渡さない
+  manifest:
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # GITHUB_TOKEN はリリースの添付を落とすのにだけ使う。書くのは App のトークン
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+      manifest: ${{ steps.manifest.outputs.manifest }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -216,11 +220,12 @@ jobs:
 
       # extract_dir は zip の一番上のフォルダ(pack-windows.ps1 が tsumugi/ にする)
       - name: Write manifest
+        id: manifest
         env:
           HASH: ${{ steps.hash.outputs.hash }}
         run: |
           set -euo pipefail
-          jq -n --arg version "$VERSION" --arg hash "$HASH" '{
+          manifest=$(jq -n --arg version "$VERSION" --arg hash "$HASH" '{
             version: $version,
             description: "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ",
             homepage: "https://github.com/kukv/tsumugi",
@@ -230,9 +235,35 @@ jobs:
             hash: $hash,
             extract_dir: "tsumugi",
             shortcuts: [["bin\\launcher.exe", "tsumugi"]]
-          }' > "${RUNNER_TEMP}/tsumugi.json"
-          cat "${RUNNER_TEMP}/tsumugi.json"
+          }')
+          echo "$manifest"
+          {
+            echo "version=${VERSION}"
+            echo "manifest<<MANIFEST_END"
+            echo "$manifest"
+            echo "MANIFEST_END"
+          } >> "$GITHUB_OUTPUT"
 
+  # 新しい定義で入れて開けることを、PR を出す前に確かめる。一時的な失敗なら、失敗した job だけを流し直せば続きから進む
+  scoop:
+    needs: manifest
+    permissions:
+      contents: read
+    # zizmor は $/ の書き方を勧めるが、actionlint 1.7.12 がまだ読めない。job の uses は ./ でも同じコミットのものが使われる
+    uses: ./.github/workflows/scoop-check.yml # zizmor: ignore[self-repository]
+    with:
+      manifest: ${{ needs.manifest.outputs.manifest }}
+
+  bucket:
+    needs: [manifest, scoop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 書くのは App のトークンだけ
+    permissions: {}
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.manifest.outputs.version }}
+    steps:
       # トークンはこのリポジトリの Contents と Pull requests の書き込みだけに絞る
       - name: Create app token
         id: app-token
@@ -248,10 +279,12 @@ jobs:
       - name: Open pull request
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MANIFEST: ${{ needs.manifest.outputs.manifest }}
         run: |
           set -euo pipefail
           branch="bucket/v${VERSION}"
           manifest="${RUNNER_TEMP}/tsumugi.json"
+          printf '%s\n' "$MANIFEST" > "$manifest"
 
           if ! gh api "repos/${GH_REPO}/git/ref/heads/${branch}" >/dev/null 2>&1; then
             base=$(gh api "repos/${GH_REPO}/git/ref/heads/main" --jq .object.sha)
