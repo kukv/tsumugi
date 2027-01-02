@@ -32,13 +32,13 @@ test("最後に始めた道具を表示し、結果が届いたら前の実行�
   expect(summary(bash, edit, result("b"), result("e"))).toEqual(composing);
 });
 
-test.each([{ path: "C:\\work\\src\\callback.ts" }, { notebook_path: "notes/callback.ts", text: "表示しない" }])(
-  "パスの入力ではファイル名を出す %j",
-  (input) => {
-    const detail = Object.values(input)[0];
-    expect(summary(use("read", "Read", input))).toEqual({ text: "Read: callback.ts", detail });
-  },
-);
+const pathInputs: { input: Record<string, string>; detail: string }[] = [
+  { input: { path: "C:\\work\\src\\callback.ts" }, detail: "C:\\work\\src\\callback.ts" },
+  { input: { notebook_path: "notes/callback.ts", text: "表示しない" }, detail: "notes/callback.ts" },
+];
+test.each(pathInputs)("パスの入力ではファイル名を出す %j", ({ input, detail }) => {
+  expect(summary(use("read", "Read", input))).toEqual({ text: "Read: callback.ts", detail });
+});
 
 test("1 行目の 80 文字までを表示し、コマンド全文を詳細に残す", () => {
   const first = "あ".repeat(80);
