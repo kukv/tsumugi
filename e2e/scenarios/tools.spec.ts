@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "../app/app";
-import { button, navigation } from "../app/screen";
+import { button } from "../app/screen";
 import { createRepo, isolatedEnv } from "../temp-home";
 import { call, createTask, seeReply, send } from "./steps";
 
@@ -24,8 +24,7 @@ test("リードがエージェントの spec を承認し、閉じ、開き直�
   // 承認の知らせに答え終わって、報告を返してくるまで待つ。作業中は閉じられない
   await send(screen, call("ws_msg", { to: "app", text: call("ws_msg", { to: "lead", text: "実装しました" }) }));
   await seeReply(screen, "受け取りました: ［app より］実装しました");
-  const status = async () => (await screen.read(navigation())).join("").split(title).at(-1);
-  await expect.poll(status, { message: "エージェントが待機中になる" }).toContain("待機中");
+  await screen.see(button(`${title} app 待機中`));
   await send(screen, call("ws_ls"));
   await seeReply(screen, `道具の結果: app: 表示名「${title}」`);
 
@@ -44,9 +43,10 @@ test("リードがエージェントの spec を承認し、閉じ、開き直�
   createRepo(home, "lib");
   await send(screen, call("ws_add", { repo: "lib" }));
   await seeReply(screen, "道具の結果: lib を足しました");
-  await send(screen, call("ws_branch", { name: "add-lib", worktree: "lib" }));
-  await seeReply(screen, "ブランチ add-lib を切りました");
+  // ブランチ名はタスクで 1 つに決まっている
+  await send(screen, call("ws_branch", { name: "fix-greeting", worktree: "lib" }));
+  await seeReply(screen, "ブランチ fix-greeting を切りました");
   const options = { env: isolatedEnv(home), encoding: "utf8", windowsHide: true } as const;
   const lib = path.join(path.dirname(worktree), "lib");
-  expect(execFileSync("git", ["-C", lib, "branch", "--show-current"], options).trim()).toBe("add-lib");
+  expect(execFileSync("git", ["-C", lib, "branch", "--show-current"], options).trim()).toBe("fix-greeting");
 });
