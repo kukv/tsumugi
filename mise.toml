@@ -32,7 +32,7 @@ run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend &
 
 [tasks.test]
 description = "バックエンドのテストを流す"
-run = "cd backend && hutch install"
+run = "cd backend && hutch install && hutch test"
 
 [tasks.typecheck]
 description = "バックエンドの型を検査する"
