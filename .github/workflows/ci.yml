@@ -360,3 +360,13 @@ jobs:
       - name: Guard smoke
         working-directory: backend
         run: bun scripts/claude-guard-smoke.ts
+
+      # 一時的なもの。時々落ちるテストを繰り返して、原因を調べる
+      - name: Repeat kill tests (temporary)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        working-directory: backend
+        run: |
+          for i in $(seq 25); do echo "== $i"; bun test src/infra/proc/proc.test.ts -t "Windows の" 2>&1 | grep -vE "^\(skip\)|^$" ; done
