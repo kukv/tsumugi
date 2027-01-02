@@ -11,7 +11,10 @@ for i in $(seq 240); do echo $i >> beat.txt; sleep 0.25; done
 export const beatCommand = "bash beat.sh";
 
 // plantBeat は dir(コマンドの作業場所)に beat.sh を置き、コマンドが動いているかを見る関数を返す。
-export function plantBeat(dir: string): { started(): Promise<boolean>; isAlive(): Promise<boolean> } {
+export function plantBeat(dir: string): {
+  readonly started: () => Promise<boolean>;
+  readonly isAlive: () => Promise<boolean>;
+} {
   writeFileSync(path.join(dir, "beat.sh"), script);
   const file = path.join(dir, "beat.txt");
   const size = () => (existsSync(file) ? statSync(file).size : 0);

@@ -362,9 +362,8 @@ export function readSync(file: string, args: readonly string[], ms: number): str
 }
 
 // killTree は root を子孫ごと、同期で強制で止める。送れなければ false。投げない。
-function killTree(root: number, gitBash: string | undefined): boolean {
+function killTree(root: number, _gitBash: string | undefined): boolean {
   // 次のコミットで、子孫をたどる止め方(killPosixTree と gitBash)に替える
-  void gitBash;
   return process.platform === "win32" ? killWindowsTree(root, undefined) : signalGroup(root, "SIGKILL");
 }
 
