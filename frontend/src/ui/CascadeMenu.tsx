@@ -15,7 +15,7 @@ type Props = {
 };
 
 const panel =
-  "z-50 flex max-h-[70vh] max-w-[260px] min-w-[150px] flex-col overflow-y-auto rounded-card border border-edge bg-surface-3 p-1.5 text-ui text-ink shadow-overlay outline-none motion-safe:animate-pop";
+  "z-50 flex max-h-[70vh] max-w-[min(360px,100vw-16px)] min-w-[150px] flex-col overflow-y-auto rounded-card border border-edge bg-surface-3 p-1.5 text-ui text-ink shadow-overlay outline-none motion-safe:animate-pop";
 
 // 答えるまで閉じられないダイアログが手前に出たときは、閉じない(Popover と同じ)
 const keepUnderBlocking = (e: { target: EventTarget | null; preventDefault: () => void }) => {
@@ -78,7 +78,7 @@ function Label({ icon, current = false, note, children }: RowProps) {
       <Check aria-hidden="true" className={cx("size-3.5 shrink-0", !current && "invisible")} strokeWidth={2} />
       {icon}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{children}</span>
+        <span className="wrap-anywhere">{children}</span>
         {note && <span className="text-2xs text-ink-sub">{note}</span>}
       </span>
     </>

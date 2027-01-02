@@ -165,7 +165,6 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
           {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
           {send.isError && <ErrorText size="2xs">{errorMessage(send.error)}</ErrorText>}
         </div>
-        <ModelPicker agent={agent} task={task} />
         {active && (
           <button
             type="button"
@@ -195,6 +194,13 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
             )}
           </button>
         )}
+      </div>
+      <div
+        role="group"
+        aria-label="モデルの指定"
+        className="flex flex-wrap items-center gap-1 border-t border-line pt-1"
+      >
+        <ModelPicker agent={agent} task={task} />
       </div>
     </form>
   );

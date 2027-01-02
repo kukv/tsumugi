@@ -190,11 +190,11 @@ const Trigger = forwardRef<HTMLButtonElement, TriggerProps>(function Trigger(
       type="button"
       aria-label={text}
       title={text}
-      className="flex h-[26px] max-w-[240px] min-w-0 items-center gap-1.5 rounded-control px-2 text-xs text-ink-sub outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent-ink disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-sub"
+      className="flex min-h-[26px] max-w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-left text-xs text-ink-sub outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent-ink disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-sub"
     >
       {caption && <span className="shrink-0">{label}</span>}
       {ai !== undefined && <AIIcon ai={ai} />}
-      <span className="truncate">{value}</span>
+      <span className="min-w-0 wrap-anywhere">{value}</span>
       <ChevronDown aria-hidden="true" className="size-3 shrink-0" strokeWidth={2} />
     </button>
   );
