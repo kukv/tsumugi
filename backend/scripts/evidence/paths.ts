@@ -30,8 +30,10 @@ const areas: Readonly<Record<Area, readonly RegExp[]>> = {
     /^backend\/src\/domain\/(?:guard|sandbox|exec)\//,
     /^backend\/src\/infra\/agent\/(?:guard|sandbox)\.ts$/,
     /^backend\/src\/infra\/agent\/claude\/(?:adapter|hook|sandbox|options)\.ts$/,
-    /^backend\/src\/infra\/agent\/codex\/(?:adapter|launch|guard|profile|rules|shell|exec|patch)\.ts$/,
+    /^backend\/src\/infra\/agent\/codex\/(?:adapter|launch|protocol|guard|profile|rules|shell|exec|patch)\.ts$/,
     /^backend\/src\/infra\/(?:configroot|claudesettings)\//,
+    // 起動のときに渡すガードとサンドボックスの範囲
+    /^backend\/src\/main\/spec\.ts$/,
     // サンドボックスの外で動かす道具の、許可と拒否
     /^backend\/src\/app\/(?:launch|exec)\/service\.ts$/,
     // 別の PC との通信の、相手の確かめと上限

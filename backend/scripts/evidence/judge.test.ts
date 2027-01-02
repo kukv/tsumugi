@@ -169,6 +169,8 @@ describe("人に聞く場所", () => {
     [guard, "守り"],
     ["backend/src/infra/agent/codex/profile.ts", "守り"],
     ["backend/src/infra/agent/codex/launch.ts", "守り"],
+    ["backend/src/infra/agent/codex/protocol.ts", "守り"],
+    ["backend/src/main/spec.ts", "守り"],
     ["backend/src/infra/agent/codex/adapter.ts", "守り"],
     ["backend/src/infra/agent/claude/adapter.ts", "守り"],
     ["backend/src/app/launch/service.ts", "守り"],
