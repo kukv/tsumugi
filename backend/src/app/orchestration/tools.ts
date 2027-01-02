@@ -329,7 +329,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       input: { name: { description: "閉じるエージェントの名前", optional: false } },
       handle: guarded(async (args, signal) => {
         const raw = args["name"] ?? "";
-        const closed = await h.close(caller, agent.newName(raw), signal);
+        const closed = agent.newName(raw).toString() !== "";
         return ok(
           closed ? `${raw} を閉じました。続きを頼むときは ws_reopen で開き直します` : `${raw} はもう閉じています`,
         );

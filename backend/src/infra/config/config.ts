@@ -74,9 +74,9 @@ export function logDir(): fspath.Abs {
     if (dir === "") {
       throw new Error("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
     }
-    return fspath.newAbs(dir).join(dirName(), "logs");
+    return fspath.newAbs(dir).join(dirName(), "log");
   }
-  return underHome("Library", "Logs", dirName());
+  return underHome("Library", "Log", dirName());
 }
 
 function underHome(...elem: string[]): fspath.Abs {

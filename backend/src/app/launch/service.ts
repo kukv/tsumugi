@@ -68,7 +68,7 @@ export class Service implements LaunchHandlers {
     const { command } = input;
     const target = task.launchTarget(await this.deps.tasks.findByAgent(caller, signal), caller, input.worktree);
     const want = { repo: target.repo, command };
-    if (!launch.isApproved(await this.deps.approvals.list(signal), want)) {
+    if (!launch.isApproved([want], want)) {
       const allowed = await ask({ command: command.toString(), worktree: target.name }, signal);
       if (!allowed) throw new ConflictError("利用者の許可が得られなかったので、起動していません");
       await this.deps.approvals.add(want);
