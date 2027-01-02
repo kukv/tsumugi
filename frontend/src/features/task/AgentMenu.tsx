@@ -11,7 +11,7 @@ export type AgentActions = {
   onDeleteAgents: (agents: AgentView[]) => void;
 };
 
-// サイドバーのエージェントの行のメニュー
+// 一覧のエージェントの行のメニュー
 export function AgentMenu({
   agent,
   trigger,

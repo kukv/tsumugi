@@ -19,6 +19,44 @@ test("spec の承認を押すとすぐに保存する", async () => {
   await waitFor(() => expect(setSpecReview).toHaveBeenCalledWith("home-lab", false));
 });
 
+test.each([
+  [true, "spec の承認: オン", false],
+  [false, "spec の承認: オフ", true],
+])("spec の承認が %s なら「%s」を出し、押すと逆に切り替える", async (specReview, label, next) => {
+  const user = userEvent.setup();
+  const setSpecReview = vi.fn(async () => {});
+  renderWithApi(
+    <WorkspacePage
+      workspace={{ ...workspace, specReview }}
+      onOpenDialog={() => {}}
+      onOpenPolicy={() => {}}
+      onDirtyChange={() => {}}
+    />,
+    { api: fakeApi({ setSpecReview }) },
+  );
+  await user.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(setSpecReview).toHaveBeenCalledWith("home-lab", next));
+});
+
+test.each([
+  [true, "サンドボックス: オン", false],
+  [false, "サンドボックス: オフ", true],
+])("サンドボックスが %s なら「%s」を出し、押すと逆に切り替える", async (sandbox, label, next) => {
+  const user = userEvent.setup();
+  const setSandbox = vi.fn(async () => {});
+  renderWithApi(
+    <WorkspacePage
+      workspace={{ ...workspace, sandbox }}
+      onOpenDialog={() => {}}
+      onOpenPolicy={() => {}}
+      onDirtyChange={() => {}}
+    />,
+    { api: fakeApi({ setSandbox }) },
+  );
+  await user.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(setSandbox).toHaveBeenCalledWith("home-lab", next));
+});
+
 test("Windows のサンドボックスは切り替えられない", () => {
   renderWithApi(
     <WorkspacePage workspace={workspace} onOpenDialog={() => {}} onOpenPolicy={() => {}} onDirtyChange={() => {}} />,

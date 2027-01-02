@@ -2,7 +2,7 @@ import { Ellipsis } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import { cx } from "../../ui/cx";
 
-// サイドバーの行。手元のタスクと相手のタスクで使う
+// 一覧の行。手元のタスクと相手のタスクで使う
 
 export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 

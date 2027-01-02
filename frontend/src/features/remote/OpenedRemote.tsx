@@ -6,7 +6,7 @@ import type { RemoteDrafts } from "./remoteDrafts";
 import { useRemoteStatus } from "./useRemote";
 import { useDropGoneRemoteTasks, useRemoteTasks } from "./useRemoteTasks";
 
-// サイドバーから開いている相手の会話。ID はどれも相手の PC のもの
+// 一覧から開いている相手の会話。ID はどれも相手の PC のもの
 export type RemoteTarget = {
   peerId: string;
   // 相手が覚えた相手から消えても、切れたことを名前で出せるように持つ
@@ -22,7 +22,7 @@ function useRemoteTarget({ peerId, peerName, taskId, agentId }: RemoteTarget) {
   const status = useRemoteStatus({ enabled });
   // 設定がオフなら、残っている状態は使わない
   const peers = enabled ? status.data?.peers : [];
-  // サイドバーを閉じていても、切れた相手の一覧は捨てる
+  // 一覧を閉じていても、切れた相手の一覧は捨てる
   useDropGoneRemoteTasks(peers);
   const peer = peers?.find((p) => p.id === peerId);
   const listed = !!peer?.connected && peer.canListTasks;

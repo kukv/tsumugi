@@ -4,7 +4,7 @@ import { expect, test } from "../app/app";
 import { article, button, dialog, navigation, region, type Screen } from "../app/screen";
 import { createTask, seeReply, seeText, send } from "./steps";
 
-// サイドバーの greet の行のメニュー。行があるかどうかも、これで見る
+// 一覧の greet の行のメニュー。行があるかどうかも、これで見る
 const rowMenu = button("greet のメニュー");
 const archived = button("アーカイブ済み 1");
 

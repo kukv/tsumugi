@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import type { GroupView, TaskView } from "../../api/client";
 import { Popover, PopoverExpand, PopoverItem, PopoverSeparator } from "../../ui/Popover";
 
-// タスクのメニューの操作。見出しのメニューと、サイドバーの行のメニューで同じ
+// タスクのメニューの操作。見出しのメニューと、一覧の行のメニューで同じ
 export type TaskActions = {
   onRename: (task: TaskView) => void;
   onArchive: (task: TaskView) => void;

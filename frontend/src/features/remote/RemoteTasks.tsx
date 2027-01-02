@@ -24,7 +24,7 @@ type Props = {
   onMatch?: (peerId: string, matched: boolean) => void;
 };
 
-// つないだ相手の PC のタスク。サイドバーのタスクの一覧(ul)の中に、相手ごとの li を並べる。行を押すと会話が開くだけで、相手への操作は無い
+// つないだ相手の PC のタスク。一覧のタスクの一覧(ul)の中に、相手ごとの li を並べる。行を押すと会話が開くだけで、相手への操作は無い
 export function RemoteTasks(props: Props) {
   const peers = useRemoteStatus().data?.peers;
   useDropGoneRemoteTasks(peers);
