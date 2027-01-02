@@ -45,6 +45,20 @@ test("失敗したやり取り(送れなかった、作れなかった)は、作
   expect(screen.getByText("エージェントは 5 体までです")).toBeTruthy();
 });
 
+test("ガードが断った編集は、開くと断った理由が出る", async () => {
+  const user = userEvent.setup();
+  const reason = "tsumugi: 担当の worktree（/w/api）の外のファイルは編集できません。";
+  render(
+    <WorkGroup
+      tools={[
+        tool({ name: "Write", label: "Write", input: '{"file_path":"/w/web/a"}', output: reason, isError: true }),
+      ]}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /作業 1 件/ }));
+  expect(screen.getByText(reason)).toBeTruthy();
+});
+
 test("やり取りがすべてうまくいっていれば、失敗の印は出ない", () => {
   render(<WorkGroup tools={[tool({ peer: "aurora", text: "直して" })]} />);
   expect(screen.queryByText(/失敗/)).toBeNull();

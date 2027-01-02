@@ -78,7 +78,7 @@ const decoders: Record<string, (b: Uint8Array) => Uint8Array> = {
 };
 
 // decode は content-encoding を後ろから解く。解けなければ、解けた所までを返す。
-function decode(raw: Uint8Array, encoding: string): { data: Uint8Array; ok: boolean } {
+export function decode(raw: Uint8Array, encoding: string): { data: Uint8Array; ok: boolean } {
   let data = raw;
   const names = encoding.split(",").map((s) => s.trim().toLowerCase());
   for (const name of names.filter((s) => s !== "").reverse()) {
@@ -104,7 +104,7 @@ type Body = {
 const blocks = (content: unknown): Block[] =>
   Array.isArray(content) ? (content as Block[]) : [{ type: "text", text: content }];
 
-function toolResults(body: Body): { id: string; block: Block }[] {
+export function toolResults(body: Body): { id: string; block: Block }[] {
   return (body.messages ?? []).flatMap((m) =>
     blocks(m.content).flatMap((block) =>
       block.type === "tool_result" && typeof block.tool_use_id === "string" ? [{ id: block.tool_use_id, block }] : [],
