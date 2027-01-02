@@ -698,10 +698,21 @@ describe("強制で止める", () => {
           await done;
           expect(await waitFor(() => !target.got.some(alive), 5000)).toBe(true);
           expect([...other.got, stranger.pid].map(alive)).toEqual([true, true]);
+          const otherDone = exited(other.p);
           other.p.killSync();
+          await otherDone;
         } finally {
           killLeft(all);
-          rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+          // 止めたものが作業場所を放すまで、フォルダは消せない(EBUSY)。短い sleep が終わるのも待つ
+          const remove = () => {
+            try {
+              rmSync(dir, { recursive: true, force: true });
+              return true;
+            } catch {
+              return false;
+            }
+          };
+          expect(await waitFor(remove, 10000)).toBe(true);
         }
       },
       30000,
