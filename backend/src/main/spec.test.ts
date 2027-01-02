@@ -280,6 +280,13 @@ describe("Codex", () => {
     expect(got.env).toEqual([]);
   });
 
+  test("リポの AGENTS.md は読み込まれないので、リードにもエージェントにも自分で読むよう伝える", async () => {
+    const { tk, lead, a } = env();
+    for (const m of [lead, a]) {
+      expect((await build(tk, m)).systemPrompt).toContain("`AGENTS.md` があれば、読んで従ってください。");
+    }
+  });
+
   test("承認の要らないワークスペースでも承認の道具を渡し、使わないよう伝え、呼ばれたら断る", async () => {
     const { tk, lead, a } = env();
     for (const [m, name] of [

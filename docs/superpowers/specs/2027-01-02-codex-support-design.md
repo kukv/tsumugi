@@ -101,7 +101,7 @@
 - 会話は `thread/start`、再開は `thread/resume`、送信は `turn/start`（作業中なら `turn/steer`）、中断は `turn/interrupt` を使う。
 - 役割の指示は `developerInstructions` で渡す。同梱のスキルは `skills/extraRoots/set` で足す。スキルの呼び名が Claude と違うので、指示の文は AI ごとに組む。
 - Claude だけの話は、Codex に渡すスキルに入れない。サンドボックスの外でコマンドを動かす方法は Claude と違うので、スキルでなく役割の指示で伝える（4.7 の `ws_exec`）。
-- Codex が読むリポの `.codex/` は使わない。担当の worktree を `untrusted` として渡す（利用者が了承。エージェントが書き換えたフックや設定が、守りの外で動くのを防ぐ）。`AGENTS.md` は今までどおり読まれる。
+- Codex が読むリポの `.codex/` は使わない。担当の worktree を `untrusted` として渡す（利用者が了承。エージェントが書き換えたフックや設定が、守りの外で動くのを防ぐ）。信頼しないリポでは `AGENTS.md` も読み込まれない（0.180.0 の macOS で、`codex debug prompt-input` で確かめた。利用者の `~/.codex/AGENTS.md` は読み込まれる）ので、作業の前に自分で読むよう、役割の指示に書く。
 - `dynamicTools` は再開のときに渡し直せない。役割の道具を最初に全部渡し、今使えない道具は呼ばれたときに断る。
 - 再開のときは、モデルを必ず渡す。モデルかエフォートを選んでいる会話では、選んだものを渡す。「既定」の会話では、そのときの利用者の設定のモデル（`config/read`。無ければ `model/list` の初期のモデル）を渡す。渡さないと、会話に残ったモデルのままになり、選んだモデルから「既定」に戻せない。
 - 発言の書き直しは `thread/revert`（`beforeTurnId`）で、最初の送信の直前に行う。`thread/fork` は会話の ID が変わり、それより前の発言を書き直せなくなるので使わない。Codex はターンの途中に戻れないので、作業中に送った発言は書き直せない。
