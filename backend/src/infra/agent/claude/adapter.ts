@@ -25,7 +25,8 @@ const probeTimeout = 30_000;
 const probeStopTimeout = 2000;
 
 // 既定の起動。claude を子孫ごと止められるように起動する(env は SDK が渡す環境変数の全部)。
-const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
+const defaultSpawn: Spawner = (o) =>
+  spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, gitBash: o.env[gitBashEnv] });
 
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。

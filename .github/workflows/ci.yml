@@ -301,14 +301,6 @@ jobs:
         working-directory: backend
         run: bun scripts/codex-guard-smoke.ts
 
-      # 一時的なもの。止めたあとにコマンドが残るかを見るだけで、落ちても守りの確かめの結果を変えない
-      - name: Orphan probe (temporary)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 14
-        working-directory: backend
-        run: bun scripts/orphan-probe.ts codex
-
   claude-guard:
     # Claude の守り(backend/src/infra/agent/claude/)を本物の Claude Code に渡して確かめる。
     # 接続先は手元の偽の API なので、ログインも利用枠も要らない。
@@ -368,11 +360,3 @@ jobs:
       - name: Guard smoke
         working-directory: backend
         run: bun scripts/claude-guard-smoke.ts
-
-      # 一時的なもの。止めたあとにコマンドが残るかを見るだけで、落ちても守りの確かめの結果を変えない
-      - name: Orphan probe (temporary)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 14
-        working-directory: backend
-        run: bun scripts/orphan-probe.ts claude

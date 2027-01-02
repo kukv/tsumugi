@@ -6,6 +6,7 @@ import { ConflictError, errorText } from "../../../domain/errors";
 import { trimSpace } from "../../../domain/strings";
 import { type GroupOptions, mergeEnv, run, withTimeout } from "../../proc/proc";
 import { envOf } from "../claude/options";
+import { gitBash } from "../gitbash";
 import type { HookInfo, LaunchGuard, OpenGuard } from "./guard";
 import { arr, obj, str } from "./json";
 import { AppServer, type Spawned } from "./server";
@@ -42,8 +43,12 @@ export async function launch(
 ): Promise<Launched> {
   signal?.throwIfAborted();
   const projects = await untrusted(opts.cwd.toString(), signal);
+  // Windows のコマンドは Git Bash で動く(shell.ts)ので、止めるときにその中の子孫も止めさせる
+  const bash = process.platform === "win32" ? gitBash() : undefined;
   const guard = await openGuard(opts, signal);
-  const open = (args: readonly string[]) => openServer(exe, spawn, [...projects, ...args], opts, onSpawn, signal);
+  const spawnWithBash: Spawner = (cmd, args, o) => spawn(cmd, args, { ...o, gitBash: bash });
+  const open = (args: readonly string[]) =>
+    openServer(exe, spawnWithBash, [...projects, ...args], opts, onSpawn, signal);
   let server: AppServer | undefined;
   try {
     server = await open(guard.args);

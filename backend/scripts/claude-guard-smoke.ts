@@ -5,6 +5,7 @@
 // - 守りのせいで、担当の中のふつうのコマンドや編集まで止まる
 // - フックが断ったコマンドや編集が動く(フックが渡っていない)
 // - フックが失敗したときに、止まらずに動く(onFailure: "block" が渡っていない)
+// - 強制で止めたあとに、動いていたコマンドが残る(Claude Code のコマンドの起こし方が変わった)
 // - macOS: フックでは分からない、担当の外への書き込みや鍵の読み取りが動く(サンドボックスが渡っていない)
 // 何を断るかの判断の中身は見ない(それは src の隣のテストが見る)。Windows ではサンドボックスを渡さないので、フックだけを見る。
 // 接続先は手元の偽の API だけで、鍵も偽の文字列なので、ログインも利用枠も使わない。ホームと Claude の設定の置き場所は一時フォルダに向ける。
@@ -17,7 +18,8 @@ import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import type { Spawner } from "../src/infra/agent/claude/process";
-import { run, spawnGroup } from "../src/infra/proc/proc";
+import { findOwnLine, run, spawnGroup } from "../src/infra/proc/proc";
+import { beatCommand, plantBeat } from "./beat";
 import { realTempDir, removeTemps, Session } from "./claude-common";
 import { fakeApi } from "./claude-import-probe-judge";
 
@@ -125,6 +127,38 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   const r = await run("git", ["-C", cwd, ...args]);
   if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
+}
+
+// probeKill は、ターンの途中で強制で止めても、動いていたコマンドが残らないことを確かめる。
+async function probeKill(opts: StartOptions): Promise<void> {
+  const api = fakeApi({
+    key: fakeKey,
+    marks: [],
+    steps: [[{ id: "toolu_beat", name: "Bash", input: { command: beatCommand } }]],
+  });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => api.handle(req) });
+  try {
+    const { started, isAlive } = plantBeat(opts.cwd.toString());
+    const adapter = new ClaudeAdapter();
+    const env = [...opts.env, `ANTHROPIC_BASE_URL=http://127.0.0.1:${server.port}`];
+    const p = await adapter.start(await adapter.prepare({ ...opts, env }));
+    const turn = new Session(p).turn("probe", () => ({ allow: true }), AbortSignal.timeout(limitMs)).catch(() => {}); // 止めるので、途中で終わる
+    try {
+      const isStarted = await started();
+      await findOwnLine();
+      p.kill();
+      check(
+        "ターンの途中で強制で止めても、コマンドが残らない",
+        isStarted && !(await isAlive()),
+        isStarted ? "コマンドが動き続けている" : "コマンドが始まらない",
+      );
+      await turn;
+    } finally {
+      p.kill();
+    }
+  } finally {
+    await server.stop(true);
+  }
 }
 
 async function main(): Promise<void> {
@@ -261,6 +295,7 @@ async function main(): Promise<void> {
         (out) => answered("sandbox-read", "pass") && !out.includes("tsumugi: ") && !out.includes("probe-secret"),
       );
     }
+    await probeKill(opts);
     console.log(`フックの答え: ${[...answers].map(([k, v]) => `${k}=${v}`).join(" ")}`);
   } finally {
     await server.stop(true);
