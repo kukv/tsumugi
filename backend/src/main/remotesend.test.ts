@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import type { Transport } from "../app/remote/transport";
 import { gitT, hasGit, isolate, setup, timeout } from "../infra/git/helpers.test";
 import * as timelinetest from "../timelinetest/timelinetest";
 import {
@@ -59,7 +60,80 @@ async function arrived(pc: PC, agentId: string) {
   return got.value.filter((i) => i.text === text);
 }
 
+// 受ける側の接続が、届いた 1 行を渡す先を集める
+function tapping(t: Transport, receivers: ((line: string) => void)[]): Transport {
+  const listen = t.listen.bind(t);
+  t.listen = (identity, onConn) =>
+    listen(identity, (c) => {
+      const start = c.start.bind(c);
+      c.start = (onLine) => {
+        receivers.push(onLine);
+        start(onLine);
+      };
+      onConn(c);
+    });
+  return t;
+}
+
+// 1 体目のエージェントに本物の worktree を作る。無いと、送っても起動しない
+async function addWorktree(sa: Seeded) {
+  const m = sa.shown.agents[0];
+  if (m === undefined) throw new Error("エージェントがいない");
+  const repoDir = m.repoDir.toString();
+  mkdirSync(repoDir, { recursive: true });
+  await gitT(repoDir, "init", "-b", "main");
+  await gitT(repoDir, "commit", "--allow-empty", "-m", "init");
+  await gitT(repoDir, "update-ref", "refs/remotes/origin/main", "HEAD");
+  mkdirSync(path.dirname(m.worktree.toString()), { recursive: true });
+  await gitT(repoDir, "worktree", "add", "-b", "feature/sso", m.worktree.toString());
+}
+
 function flows(open: () => Promise<Net>) {
+  test.skipIf(!hasGit).each<[string, (a: PC, bId: string) => Promise<unknown>]>([
+    ["取り消し", (a, bId) => a.c.handlers.revokeRemote({ id: bId })],
+    ["鍵の再作成", (a) => a.c.handlers.renewRemoteKey(undefined)],
+    ["許可をやめること", (a, bId) => a.c.handlers.setRemoteSend({ id: bId, allow: false })],
+  ])(
+    "%sを始めた直後に届いた文は、記録せず、エージェントを起こさず、リードへ写さない",
+    async (_, forget) => {
+      isolate();
+      const n = await open();
+      const receivers: ((line: string) => void)[] = [];
+      const { a, b, sa, bId, fromB } = await connected({ ...n, a: tapping(n.a, receivers) }, {}, addWorktree);
+      const member = sa.shown.agents[0]?.id.toString() ?? "";
+      const line = (id: number, agent: string, body: string) =>
+        JSON.stringify({ type: "request", id, operation: "send", agent, text: body, sendId: `raw-${id}` });
+      expect(await a.c.handlers.setRemoteSend({ id: bId, allow: true })).toMatchObject({ ok: true });
+
+      // 許可がある間は、同じ作りの行が記録される
+      const conn = fromB.conns.at(-1);
+      conn?.send(line(901, leadOf(sa.shown), text));
+      await a.messages.until("届いた文の記録", async () => (await arrived(a, leadOf(sa.shown))).length === 1);
+      // 次の頼みに答えられるまで間をあける
+      await Bun.sleep(700);
+      const started = a.cli.processes().length;
+      const copied = () => a.cli.processes().flatMap((p) => p.sent());
+      const before = copied();
+
+      const done = forget(a, bId);
+      const late = line(902, member, reply);
+      conn?.send(late);
+      // 切れる前に受け取り終えていた行と同じに、受ける側へ直にも渡す
+      receivers.at(-1)?.(late);
+      expect(await done).toMatchObject({ ok: true });
+      receivers.at(-1)?.(line(903, member, reply));
+      // 記録するなら終わる時間を待つ
+      await Bun.sleep(1000);
+
+      const got = await a.c.handlers.timeline({ agentId: member });
+      if (!got.ok) throw new Error(got.error.message);
+      expect(got.value.filter((i) => i.text === reply)).toEqual([]);
+      expect(a.cli.processes()).toHaveLength(started);
+      expect(copied()).toEqual(before);
+    },
+    30_000,
+  );
+
   test("許可すると 1 通送れて、相手の会話に 1 つ入り、送った PC が付く。許可する前とやめたあとは送れない", async () => {
     const n = await open();
     const { a, b, sa, aId, bId, lines } = await connected(n);
@@ -180,17 +254,7 @@ describe.skipIf(!hasGit)("受信の途中でクローズして削除する", () 
   // 宛先のエージェントに本物の worktree を作り、送信を許してつなぐ
   async function deletable() {
     isolate();
-    const k = await connected(await memory(), {}, async (sa) => {
-      const m = sa.shown.agents[0];
-      if (m === undefined) throw new Error("エージェントがいない");
-      const repoDir = m.repoDir.toString();
-      mkdirSync(repoDir, { recursive: true });
-      await gitT(repoDir, "init", "-b", "main");
-      await gitT(repoDir, "commit", "--allow-empty", "-m", "init");
-      await gitT(repoDir, "update-ref", "refs/remotes/origin/main", "HEAD");
-      mkdirSync(path.dirname(m.worktree.toString()), { recursive: true });
-      await gitT(repoDir, "worktree", "add", "-b", "feature/sso", m.worktree.toString());
-    });
+    const k = await connected(await memory(), {}, addWorktree);
     const member = k.sa.shown.agents[0];
     if (member === undefined) throw new Error("エージェントがいない");
     const agentId = member.id.toString();

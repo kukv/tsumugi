@@ -4818,6 +4818,29 @@ describe("相手に 1 通送る", () => {
     expect(canSend(a)).toEqual([false]);
   });
 
+  test("知らない理由で断られたら受け付けられなかったと出し、同じ接続で次の送信ができる", async () => {
+    const a = pc("a", "a の名前", { operations: withSend });
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: withSend });
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    const requests = () => messages(peer.received).filter((m) => m.type === "request");
+    const send = (sendId: string) => a.service.send(peerOf(a).fingerprint, "x", "文", sendId);
+
+    const first = send("s1").catch((e: unknown) => e);
+    await settle();
+    await peer.send({ type: "refused", id: requests()[0]?.id, reason: "まだ知らない理由" });
+    expect(await first).toMatchObject({ message: "いまの状態ではできません: 相手の PC で受け付けられませんでした" });
+
+    const second = send("s2");
+    await clock.advance(1000);
+    await peer.send({ type: "response", id: requests()[1]?.id, body: "{}", last: true });
+    expect(await second).toBe("sent");
+    expect(peer.conn.isClosed).toBe(false);
+  });
+
   test.each<[string, string, string, string]>([
     ["エージェントの ID", "", "文", "id"],
     ["文", "x", " ", "id"],
