@@ -102,7 +102,7 @@ Invoke-Scoop @('bucket', 'add', 'tsumugi', "file:///$($bucket -replace '\\', '/'
 Invoke-Scoop @('install', 'tsumugi/tsumugi')
 Assert-Opens (Get-Version $old)
 
-$new = $new -replace '"hash": "[0-9a-f]{64}"', ('"hash": "' + '0' * 64 + '"')
+$new = $new.Replace('"extract_dir": "tsumugi"', '"extract_dir": "none"')
 Publish-Manifest $new
 Invoke-Scoop @('update')
 Invoke-Scoop @('update', 'tsumugi')
