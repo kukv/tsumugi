@@ -4,48 +4,50 @@ import { userEvent, within } from "storybook/test";
 import { failing, pending } from "../../testing/fakeApi";
 import { sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
-import { SettingsView } from "./SettingsView";
+import { SettingsDialog } from "./SettingsDialog";
 
-function Settings(args: ComponentProps<typeof SettingsView>) {
+function Settings(args: ComponentProps<typeof SettingsDialog>) {
   const [page, setPage] = useState(args.page);
-  return (
-    <main className="flex h-svh flex-col bg-surface text-ink">
-      <header className="shrink-0 border-b border-line px-4 py-3">
-        <h1 className="m-0 text-ui font-semibold">設定</h1>
-      </header>
-      <SettingsView {...args} page={page} onPage={setPage} />
-    </main>
-  );
+  return <SettingsDialog {...args} page={page} onPage={setPage} />;
 }
 
-const meta: Meta<typeof SettingsView> = {
-  title: "features/SettingsView",
-  component: SettingsView,
+const meta: Meta<typeof SettingsDialog> = {
+  title: "features/SettingsDialog",
+  component: SettingsDialog,
   render: (args) => <Settings key={args.page.kind} {...args} />,
   parameters: { layout: "fullscreen" },
   args: {
     page: { kind: "general" },
     workspaces: sampleTree,
     onPage: () => {},
-    onDirtyChange: () => {},
+    onClose: () => {},
     onOpenDialog: () => {},
     onOpenPolicy: () => {},
   },
 };
 export default meta;
 
-type Story = StoryObj<typeof SettingsView>;
+type Story = StoryObj<typeof SettingsDialog>;
 export const 通常: Story = { decorators: [withApi()] };
+// 中身がいちばん長いページで、分類と中身が別々に送れることも見る
+export const 狭い窓: Story = {
+  args: { page: { kind: "ai" } },
+  decorators: [withApi()],
+  parameters: {
+    viewport: { options: { narrow: { name: "狭い窓", styles: { width: "520px", height: "420px" } } } },
+  },
+  globals: { viewport: { value: "narrow" } },
+};
 export const ワークスペースが空: Story = { args: { workspaces: [] }, decorators: [withApi()] };
 export const 読み込み中: Story = { decorators: [withApi({ settings: pending })] };
 export const 読み込み失敗: Story = { decorators: [withApi({ settings: failing })] };
 export const 変更を破棄する確かめ: Story = {
   decorators: [withApi()],
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const field = await canvas.findByRole("spinbutton", { name: "クローズ済みのエージェントを残す数" });
+    const body = within(canvasElement.ownerDocument.body);
+    const field = await body.findByRole("spinbutton", { name: "クローズ済みのエージェントを残す数" });
     await userEvent.clear(field);
     await userEvent.type(field, "20");
-    await userEvent.click(canvas.getByRole("button", { name: "置き場所" }));
+    await userEvent.click(body.getByRole("button", { name: "置き場所" }));
   },
 };

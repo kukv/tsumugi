@@ -4,6 +4,7 @@ import { useApp } from "../../app/AppProviders";
 import type { DialogTarget } from "../../app/useShellDialog";
 import { Button } from "../../ui/Button";
 import { useWorkspaceActions } from "../workspace/useWorkspaceActions";
+import { useKeepFocus } from "./useKeepFocus";
 
 type Props = {
   workspace: WorkspaceView;
@@ -19,6 +20,7 @@ export function WorkspacePage({ workspace, onDirtyChange, onOpenDialog, onOpenPo
   const { name, title, dir, specReview, sandbox } = workspace;
   const noSandbox = platform === "windows";
 
+  useKeepFocus();
   useLayoutEffect(() => onDirtyChange(false), [onDirtyChange]);
 
   const dialogButton = (kind: "renameWorkspace" | "editPolicy" | "closeWorkspace", label: string) => (

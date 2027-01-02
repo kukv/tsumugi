@@ -14,6 +14,8 @@ import type { OpenDialog } from "./useShellDialog";
 type Props = {
   dialog: OpenDialog | null;
   onClose: () => void;
+  onTaskCreated: (task: TaskView) => void;
+  // ワークスペースを削除するシートから、止まるタスクを開く
   onOpenTask: (task: TaskView) => void;
   onArchiveTask: (task: TaskView) => void;
   onCloseAgent: (agent: AgentView) => void;
@@ -25,6 +27,7 @@ type Props = {
 export function ShellDialogs({
   dialog,
   onClose,
+  onTaskCreated,
   onOpenTask,
   onArchiveTask,
   onCloseAgent,
@@ -43,7 +46,7 @@ export function ShellDialogs({
           onOpenChange={onOpenChange}
           workspace={dialog.workspace.name}
           workspaceTitle={dialog.workspace.title}
-          onCreated={onOpenTask}
+          onCreated={onTaskCreated}
         />
       );
     case "newWorkspace":

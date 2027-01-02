@@ -4,6 +4,7 @@ import { Button } from "../../ui/Button";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
+import { useKeepFocus } from "./useKeepFocus";
 import type { useSettings } from "./useSettings";
 
 type Props = {
@@ -31,6 +32,7 @@ export function SettingsForm({
 }: Props) {
   const heading = useId();
   useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useKeepFocus();
   const canSave = dirty && !pending && !disabled;
   return (
     <section aria-labelledby={heading}>
@@ -48,7 +50,14 @@ export function SettingsForm({
           {children}
           {error && <ErrorText>{errorMessage(error)}</ErrorText>}
           <div className="flex justify-end border-t border-line pt-4">
-            <Button variant="primary" type="submit" disabled={!canSave} loading={pending}>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={!canSave}
+              loading={pending}
+              // macOS の WebKit は押してもフォーカスを当てない。保存の前の確かめから戻れるように当てておく
+              onClick={(e) => e.currentTarget.focus()}
+            >
               保存
             </Button>
           </div>
