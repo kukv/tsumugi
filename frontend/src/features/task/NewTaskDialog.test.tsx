@@ -79,6 +79,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
     workspace: "home-lab",
     name: "fix-warden-login",
     repos: [{ repo: warden.path, base: "" }],
+    groupId: "",
     firstMessage: "",
   });
   const row = selectedRow(dialog, warden);
@@ -97,6 +98,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
     workspace: "home-lab",
     name: "fix-warden-login",
     repos: [{ repo: warden.path, base: "develop" }],
+    groupId: "",
     firstMessage: "",
   });
 });
@@ -115,6 +117,7 @@ test("題名は「<ワークスペース> に新しいタスク」で、欄は�
     workspace: "home-lab",
     name: "fix-warden-login",
     repos: [{ repo: warden.path, base: "" }],
+    groupId: "",
     firstMessage: "",
   });
 });
@@ -130,6 +133,7 @@ test("リポジトリを選ばなくても、タスク名だけで作れる", as
     workspace: "home-lab",
     name: "fix-warden-login",
     repos: [],
+    groupId: "",
     firstMessage: "",
   });
 });
@@ -246,6 +250,7 @@ test("取得できなかったリポを外して作り直す", async () => {
     workspace: "home-lab",
     name: "fix-warden-login",
     repos: [{ repo: warden.path, base: "" }],
+    groupId: "",
     firstMessage: "",
   });
   expect(within(dialog).queryByRole("button", { name: `${cluster.label} を外す` })).toBeNull();

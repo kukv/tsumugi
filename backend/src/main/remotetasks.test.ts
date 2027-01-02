@@ -147,7 +147,7 @@ function flows(open: () => Promise<Net>) {
       aId,
       () =>
         a.c.handlers.createTask({
-          input: { workspace: sa.ws.name.toString(), name: "added", repos: [], firstMessage: "" },
+          input: { workspace: sa.ws.name.toString(), name: "added", repos: [], groupId: "", firstMessage: "" },
         }),
       (v) => titles(v).includes("added"),
     );
@@ -242,7 +242,9 @@ describe("偽の Transport", () => {
     const a = await boot(dir, n.a);
     const ok = async (got: Promise<{ ok: boolean }>) => expect(await got).toMatchObject({ ok: true });
     const create = async (name: string, firstMessage: string) => {
-      const got = await a.c.handlers.createTask({ input: { workspace: "work", name, repos: [], firstMessage } });
+      const got = await a.c.handlers.createTask({
+        input: { workspace: "work", name, repos: [], groupId: "", firstMessage },
+      });
       if (!got.ok) throw new Error(got.error.message);
       return got.value.id;
     };

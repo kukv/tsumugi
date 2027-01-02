@@ -82,6 +82,7 @@ export const taskRow = z.preprocess(
     ai: schema.optionalText, // 無ければ claude
     retired: schema.optionalList(schema.text), // 消したエージェントの名前
     spawnAuto: schema.onlyTrue, // これから作るエージェントの AI を自動で選ぶ。そのとき model と effort と ai は既定にし、前の版でも読めるようにする
+    group: schema.optionalText,
   }),
 );
 type TaskRow = z.infer<typeof taskRow>;
@@ -107,6 +108,7 @@ function newTaskRow(t: task.Task): TaskRow {
     ai: spawn.ai === "claude" ? undefined : spawn.ai,
     retired: schema.unlessEmpty(t.retired.map((n) => n.toString())),
     spawnAuto: auto || undefined,
+    group: t.group?.toString(),
   };
 }
 
@@ -192,6 +194,7 @@ function taskToDomain(r: TaskRow): task.Task {
     spawnChoice: r.spawnAuto ? "auto" : spawn,
     archived: r.archived ?? false,
     retired: (r.retired ?? []).map(agent.newName),
+    group: r.group === undefined ? undefined : workspace.parseGroupID(r.group),
   });
 }
 

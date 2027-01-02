@@ -22,6 +22,7 @@ const emptyWs: WorkspaceView = {
   repos: [],
   specReview: true,
   sandbox: true,
+  groups: [],
   tasks: [],
   archivedTasks: [],
 };

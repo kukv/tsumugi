@@ -8,6 +8,7 @@ const renovate: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
+  groupId: "",
   spawnChoice: defaultChoice,
   agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "aurora", status: "working" }],
   outcomes: [],

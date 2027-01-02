@@ -83,6 +83,7 @@ describe("resolveSeen", () => {
       repos: [],
       specReview: true,
       sandbox: true,
+      groups: [],
       tasks: [],
       archivedTasks: [],
     };
