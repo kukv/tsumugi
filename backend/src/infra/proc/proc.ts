@@ -1,4 +1,4 @@
-// 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する。infra はこれだけを通してコマンドを流す。
+// 外のコマンド(git・gh・ghq・ログインシェル・claude・codex)を起動する。infra はこれだけを通してコマンドを流す。
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
@@ -440,7 +440,7 @@ function gitBashPs(bash: string): string {
   throw new Error(`ps.exe がありません: ${bash}`);
 }
 
-// claude を、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
+// claude や codex などを、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
 // POSIX は detached で起動して新しいプロセスグループの長にする。
 // Windows は Job Object を使わず、止めるときに taskkill /T /F で木ごと止める(アプリが落ちたときは孫が残りうる)。
 // Git Bash の中の子孫も止めるなら opts.gitBash を渡す。
