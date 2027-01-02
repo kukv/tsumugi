@@ -34,7 +34,8 @@ export function AllowSendDialog({ peer, onClose }: Props) {
         {/* 名前は相手が決めた文字で、切れ目が無いこともあるので、途中で折り返す */}
         <p className="m-0 break-words">
           <span className="font-semibold">{peer.name}</span> からこの PC
-          のエージェントに指示を送れるようにします。エージェントを通じて、この PC でコマンドを動かせます。自分の PC
+          のエージェントに指示を送れるようにします。エージェントを通じて、この PC
+          でコマンドを動かせます。コマンドは、この PC で確認を出さずに動くことがあります。自分の PC
           だけを許可してください
         </p>
         {change.isError && <ErrorText>{errorMessage(change.error)}</ErrorText>}

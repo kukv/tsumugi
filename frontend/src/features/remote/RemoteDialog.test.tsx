@@ -1058,7 +1058,7 @@ test.each([
   expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可していません");
   await askAllow(user);
   expect(allowConfirm().textContent).toContain(
-    `${peer.name} からこの PC のエージェントに指示を送れるようにします。エージェントを通じて、この PC でコマンドを動かせます。自分の PC だけを許可してください`,
+    `${peer.name} からこの PC のエージェントに指示を送れるようにします。エージェントを通じて、この PC でコマンドを動かせます。コマンドは、この PC で確認を出さずに動くことがあります。自分の PC だけを許可してください`,
   );
   await user.click(inAllow("キャンセル"));
   await waitFor(() => expect(allowShown()).toBeNull());
