@@ -14,6 +14,8 @@ static class P {
   [StructLayout(LayoutKind.Explicit)] struct U { [FieldOffset(0)] public MI mi; [FieldOffset(0)] public KI ki; }
   [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public U u; }
   [StructLayout(LayoutKind.Sequential)] struct TBX { public int size; public RECT bar; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 6)] public uint[] state; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 6)] public RECT[] rects; }
+  [StructLayout(LayoutKind.Sequential)] struct GUI { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT rc; }
+  [DllImport("user32")] static extern bool GetGUIThreadInfo(uint t, ref GUI g);
   delegate bool Enum(IntPtr h, IntPtr l);
   [DllImport("user32", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
   [DllImport("user32")] static extern bool EnumWindows(Enum e, IntPtr l);
@@ -103,6 +105,13 @@ static class P {
         foreach (InputLanguage l in InputLanguage.InstalledInputLanguages) Out(l.Culture.Name + " " + l.LayoutName + " " + l.Handle.ToString("X"));
         return 0;
       case "lang": { var h = Main_(pid); var k = LoadKeyboardLayout(a[2], 1); Out("layout " + k.ToString("X") + " post " + PostMessage(h, 0x50, IntPtr.Zero, k)); Thread.Sleep(500); int p; Out("now " + GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), out p)).ToString("X")); return 0; }
+      case "focus": case "langall": {
+        if (a[0] == "langall") { var k = LoadKeyboardLayout(a[2], 1); foreach (var h in Tops(pid)) { PostMessage(h, 0x50, IntPtr.Zero, k); EnumChildWindows(h, (c, _) => { PostMessage(c, 0x50, IntPtr.Zero, k); return true; }, IntPtr.Zero); } Thread.Sleep(500); }
+        var g = new GUI { size = Marshal.SizeOf(typeof(GUI)) };
+        GetGUIThreadInfo(0, ref g); int p;
+        uint tid = GetWindowThreadProcessId(g.focus, out p);
+        Out("focus " + Describe(g.focus) + " pid " + p + " layout " + GetKeyboardLayout(tid).ToString("X")); return 0;
+      }
       case "dialog": { // dialog <pid> <path>: ダイアログの欄に入れて決める
         foreach (var h in Tops(pid)) if (Cls(h) == "#32770") {
           IntPtr edit = IntPtr.Zero, ok = IntPtr.Zero;

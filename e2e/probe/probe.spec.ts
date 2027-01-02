@@ -1,6 +1,6 @@
 // 一時の試し。マージ前に消す。どこまでできるかを出すだけで、最後に必ず落として記録を残す
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { test } from "../app/app";
@@ -37,7 +37,10 @@ test("試し", async ({ app }, info) => {
   const { screen, home } = app;
   mkdirSync(info.outputDir, { recursive: true });
   let n = 0;
+  // macOS で済んだものは流さない
+  const done = ["引用符", "貼り付け", "ファイルを選ぶ", "ドラッグ", "ショートカット", "メニュー"];
   const step = async (name: string, f: () => Promise<unknown>) => {
+    if ((mac ? done : ["引用符", "貼り付け", "ファイルを選ぶ", "ショートカット", "窓のボタン", "置き場所"]).some((d) => name.includes(d))) return;
     console.log(`\n===== ${name}`);
     const started = Date.now();
     let timer: NodeJS.Timeout | undefined;
@@ -196,6 +199,7 @@ test("試し", async ({ app }, info) => {
   });
   await step("ドラッグ", async () => {
     await front();
+    if (!mac) { t("maximize", pid); await sleep(1000); }
     // 窓の下のほうの真ん中(入力欄のあたり)へ落とす
     const r = mac ? /window .*?\(([-\d.]+), ([-\d.]+), ([-\d.]+), ([-\d.]+)\)/.exec(t("rects", pid)) : null;
     const w = mac ? null : /「tsumugi」 id=\d+ \((-?\d+),(-?\d+)\)-\((-?\d+),(-?\d+)\) iconic/.exec(t("windows", pid));
@@ -226,17 +230,21 @@ test("試し", async ({ app }, info) => {
       run("osascript", "-e", 'tell application "System Events" to get visible of (first process whose unix id is ' + pid + ")");
       t("activate", pid); await sleep(1000); t("front");
     });
-    await step("日本語の変換", async () => {
-      await clear(); await focusComposer();
-      t("ime");
-      t("select", "com.apple.inputmethod.Kotoeri.RomajiTyping", "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese");
-      await front(); t("ime");
-      t("type", "kanji"); await show("打った"); spawnSync("screencapture", ["-x", info.outputPath("ime-typed.png")]);
-      t("key", "49"); await show("変換した"); spawnSync("screencapture", ["-x", info.outputPath("ime-converted.png")]);
-      await key.enter(); await show("確定した");
-      await key.enter(); await show("もう一度 Enter");
-      t("select", "com.apple.keylayout.US", "com.apple.keylayout.ABC");
-    });
+    t("select", "com.apple.inputmethod.Kotoeri.RomajiTyping", "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese");
+    const finder = () => execFileSync("pgrep", ["-x", "Finder"], { encoding: "utf8" }).trim().split("\n")[0];
+    const ways: [string, () => Promise<void>][] = [
+      ["ほかのアプリへ移って戻る", async () => { t("activate", finder()); await sleep(1000); t("activate", pid); await sleep(1000); }],
+      ["かなキー", async () => { t("key", "104"); await sleep(700); }],
+      ["アプリを隠して戻る", async () => { ax("press", pid, "menuitem", "tsumugi を隠す"); await sleep(1500); t("activate", pid); await sleep(1000); }],
+    ];
+    for (const [name, way] of ways)
+      await step(`日本語の変換 ${name}`, async () => {
+        await clear(); await front(); await way(); t("front"); run("bash", "-c", "ps -axo comm | grep -i -E 'japaneseim|kotoeri|inputmethod'");
+        t("type", "kanji"); await show("打った"); spawnSync("screencapture", ["-x", info.outputPath(`ime-typed-${name}.png`)]);
+        t("key", "49"); await show("変換した"); spawnSync("screencapture", ["-x", info.outputPath(`ime-converted-${name}.png`)]);
+        await key.enter(); await show("確定した"); await key.enter(); await show("もう一度 Enter");
+      });
+    t("select", "com.apple.keylayout.US");
   } else {
     await step("窓のボタン", async () => {
       t("title", pid); t("maximize", pid); await sleep(1000); t("title", pid);
@@ -244,14 +252,23 @@ test("試し", async ({ app }, info) => {
       t("maximize", pid); await sleep(700);
       t("titleclick", pid, "2"); await sleep(1000); t("windows", pid); t("restore", pid); await sleep(700);
     });
-    await step("日本語の変換", async () => {
-      await clear(); await front(); t("lang", pid, "00000411");
-      t("keys", "F3"); t("keys", "4B", "41", "4E", "4A", "49"); await show("打った");
-      spawnSync(tool, ["shot", info.outputPath("ime-typed.png")]);
-      t("keys", "20"); await show("変換した"); spawnSync(tool, ["shot", info.outputPath("ime-converted.png")]);
-      await key.enter(); await show("確定した"); await key.enter(); await show("もう一度 Enter");
-      t("lang", pid, "00000409");
-    });
+    const ways: [string, () => Promise<void>][] = [
+      ["Win+Space", async () => { t("keys", "5B+20"); await sleep(700); }],
+      ["窓の全部に伝える", async () => { t("langall", pid, "00000411"); await sleep(700); }],
+      ["既定の入力を日本語にする", async () => { ps("Set-WinDefaultInputMethodOverride -InputTip '0411:{03B5835F-F03C-411B-9CE2-AA23E1171E36}{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}'"); t("front", pid); await sleep(700); }],
+    ];
+    for (const [name, way] of ways)
+      await step(`日本語の変換 ${name}`, async () => {
+        await clear(); await front(); t("maximize", pid); await sleep(700);
+        // 最大にした窓の、入力欄のあたり
+        t("click", "700", "610"); await sleep(300); await way(); t("focus");
+        for (const [mode, keys] of [["そのまま", []], ["かなに切り替え", ["F3"]], ["Ctrl+CapsLock", ["11+14"]]] as const) {
+          for (const k of keys) t("keys", k);
+          t("keys", "4B", "41", "4E", "4A", "49"); await show(`${mode} 打った`); spawnSync(tool, ["shot", info.outputPath(`ime-${name}-${mode}-typed.png`)]);
+          t("keys", "20"); await show(`${mode} 変換した`); spawnSync(tool, ["shot", info.outputPath(`ime-${name}-${mode}-converted.png`)]);
+          await key.enter(); await show(`${mode} 確定した`); await key.enter(); await show(`${mode} もう一度 Enter`);
+        }
+      });
     await step("置き場所", async () => {
       const list = (d: string) => console.log(d, existsSync(d) ? readdirSync(d) : "無い");
       list(path.join(home, "Roaming", "dev.kukv.tsumugi")); list(path.join(home, "Local", "dev.kukv.tsumugi")); list(path.join(home, "Local", "dev.kukv.tsumugi", "logs"));
@@ -280,6 +297,20 @@ test("試し", async ({ app }, info) => {
     console.log(`2 つ目の続きの出力:\n${output.slice(-1500)}`);
     const state = path.join(home, mac ? "Library/Application Support/dev.kukv.tsumugi" : "Roaming/dev.kukv.tsumugi");
     console.log(readdirSync(state));
+    const names = () => (JSON.parse(readFileSync(path.join(state, "state.json"), "utf8")) as { workspaces: { name: string }[] }).workspaces.map((w) => w.name);
+    console.log("2 つ目を開いた直後", names());
+    if (mac) {
+      const p2 = execFileSync("pgrep", ["-f", "tsumugi.app/Contents/MacOS/bun"], { encoding: "utf8" }).trim().split("\n").find((p) => p !== pid) ?? "";
+      const make = async (p: string, name: string) => {
+        t("activate", p); await sleep(1000);
+        for (const args of [["settle", p], ["press", p, "button", "新しいワークスペース"], ["fill", p, name, "dialog", "新しいワークスペース", "textbox", "名前"], ["press", p, "dialog", "新しいワークスペース", "button", "作成"]]) {
+          for (let i = 0; i < 10 && spawnSync(path.join(dist, "ax"), args).status !== 0; i++) await sleep(500);
+        }
+        await sleep(1500);
+      };
+      await make(p2, "two"); console.log("2 つ目で two を作った", names());
+      await make(pid, "one"); console.log("1 つ目で one を作った", names());
+    }
     second.kill();
   });
 
