@@ -210,7 +210,8 @@ describe("run", () => {
         });
         expect(got).toEqual({ code: 0, stdout: "ok", stderr: "" });
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        // 起こした .exe は、終わったあともしばらくつかまれたままのことがある
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     },
   );
@@ -233,7 +234,8 @@ describe("run", () => {
         });
         expect(got).toEqual({ code: 0, stdout: "ok", stderr: "" });
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        // 起こした .exe は、終わったあともしばらくつかまれたままのことがある
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     },
   );
