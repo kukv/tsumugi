@@ -36,6 +36,9 @@
   --color-waiting: #f5a524;
   --color-done: #4cc38a;
   --color-idle: #8a8a93;
+  /* リモート接続の相手の状態の字。緑は接続中、赤は切断中。surface-3 までの地との比は 4.5:1 以上。色だけでなく印と文言でも伝える */
+  --color-connected: #4cc38a;
+  --color-disconnected: #ff7b7b;
   /* 許可確認のカードの地(枠は waiting を薄くして使う) */
   --color-waiting-soft: #262015;
   /* 会話の相手(エージェント)の名前と頭文字 */
