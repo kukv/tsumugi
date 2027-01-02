@@ -119,7 +119,7 @@ jobs:
       hash: ${{ steps.asset.outputs.hash }}
     steps:
       # runner の既定(core.autocrlf=true)だと CRLF で checkout され、配るファイルの中身が macOS と変わる。
-      # ci.yml の ts の job と同じ手当て
+      # ci.yml の ts-app の job と同じ手当て
       - name: Keep LF on checkout
         run: git config --global core.autocrlf false
 

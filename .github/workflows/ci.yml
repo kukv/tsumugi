@@ -57,7 +57,7 @@ jobs:
       - name: Build Storybook
         run: bun run build-storybook
 
-      # E2E そのものは、アプリをビルドする ts の job で流す
+      # E2E そのものは、アプリをビルドする ts-app の job で流す
       - name: Lint (E2E)
         working-directory: e2e
         run: bun run lint
@@ -70,13 +70,14 @@ jobs:
         working-directory: e2e
         run: bun run typecheck
 
-  ts:
-    # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
+  ts-test:
+    # TS 版(backend/)の型検査とテスト。配る OS の両方で流す。
     strategy:
       # 片方の OS が落ちても、もう片方の結果は見る
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
+    name: ts-test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -90,8 +91,6 @@ jobs:
 
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
-          # 変わった E2E のシナリオを、1 つ目の親(マージ先)と比べて見つける
-          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node
@@ -117,8 +116,14 @@ jobs:
         working-directory: backend
         run: bunx oxfmt --check
 
-      - name: Test
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
         run: mise run test
+
+      # Windows は子のプロセスを起こすテストが遅いので、分けて同時に流す。1 つが落ちても、残りの結果は見る
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: mise run --continue-on-error test-split
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、
@@ -158,6 +163,48 @@ jobs:
             if ($ran -eq 0) { Write-Output "::error::${f} のテストが 1 件も流れなかった"; $failed = $true }
           }
           if ($failed) { exit 1 }
+
+      # hutch install がロックファイルを書き換えたら、コミットした版とずれている
+      - name: Lockfile is unchanged
+        run: git diff --exit-code -- bun.lock
+
+  ts-app:
+    # アプリのビルドと E2E と、配る形にまとめるところ。テストを待たずに、並べて流す。
+    strategy:
+      # 片方の OS が落ちても、もう片方の結果は見る
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    name: ts-app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは bun と hutch だけ
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      # CRLF で checkout させない
+      - name: Keep LF on checkout
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          # 変わった E2E のシナリオを、1 つ目の親(マージ先)と比べて見つける
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun http:hutch
+
+      - name: Install
+        run: bun install --frozen-lockfile
 
       - name: Build
         run: mise run build
@@ -207,11 +254,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # ubuntu の画面のテストは web の job が流すので、ここでは Windows だけ
-      - name: Web test
-        if: runner.os == 'Windows'
-        run: mise run web-test
-
       # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる
       - name: Pack (Windows)
         if: runner.os == 'Windows'
@@ -252,6 +294,58 @@ jobs:
       # hutch install がロックファイルを書き換えたら、コミットした版とずれている
       - name: Lockfile is unchanged
         run: git diff --exit-code -- bun.lock
+
+  web-windows:
+    # 画面のテストを Windows でも流す(ubuntu では web の job が流す)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは bun だけ
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      # CRLF で checkout させない
+      - name: Keep LF on checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Web test
+        run: mise run web-test
+
+  ts:
+    # 上の 3 つの合否を 1 つにまとめる。main の必須のチェック(ts (macos-latest) と ts (windows-latest))はこの名前を見る。
+    # 飛ばされた job は必須のチェックを通ったことになるので、いつも流し、success のほかは落とす
+    if: always()
+    needs: [ts-test, ts-app, web-windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    name: ts (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]
 
   codex-guard:
     # Codex の守り(backend/src/infra/agent/codex/)を本物の codex に渡して確かめる。
