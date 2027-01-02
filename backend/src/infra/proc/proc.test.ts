@@ -693,27 +693,13 @@ describe("強制で止める", () => {
 
           expect(target.got.every(alive)).toBe(true);
           const done = exited(target.p);
-          const t0 = new Date().toISOString();
           force(target.p);
-          console.log(
-            "DIAG 止めた",
-            name,
-            t0,
-            new Date().toISOString(),
-            "target",
-            target.p.pid,
-            target.got,
-            "other",
-            other.p.pid,
-            other.got,
-          );
           await done;
           expect(await waitFor(() => !target.got.some(alive), 5000)).toBe(true);
           expect([...other.got, stranger.pid].map(alive)).toEqual([true, true]);
           const otherDone = exited(other.p);
           other.p.killSync();
           await otherDone;
-          console.log("DIAG 本体は通った", new Date().toISOString());
         } finally {
           killLeft(all);
           // 止めたものが作業場所を放すまで、フォルダは消せない(EBUSY)。短い sleep が終わるのも待つ
@@ -725,20 +711,7 @@ describe("強制で止める", () => {
               return false;
             }
           };
-          const removed = await waitFor(remove, 10000);
-          if (!removed) {
-            // 一時的な調べ: 何がフォルダを放さないか
-            try {
-              rmSync(dir, { recursive: true, force: true });
-            } catch (e) {
-              console.log("DIAG rm", e);
-            }
-            console.log("DIAG 記録した pid", all, "自分", process.pid);
-            const cim =
-              "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss.fff')) $($_.Name) $($_.CommandLine)\" }";
-            console.log("DIAG win\n", (await run("powershell", ["-NoProfile", "-Command", cim])).stdout);
-          }
-          expect(removed).toBe(true);
+          expect(await waitFor(remove, 10000)).toBe(true);
         }
       },
       30000,
