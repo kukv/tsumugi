@@ -708,10 +708,13 @@ test("矢印のキーだけで選べる。← で前の一覧に戻り、Esc で
 });
 
 test("会話を開いてすぐメニューを開いても、入力欄がフォーカスを奪って閉じない", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup();
+  // 入力欄がフォーカスを取る前に開けるよう、時計は自分で進めるときだけ進める
+  vi.useFakeTimers();
   renderWithApi(<Written agent={chosen("opus", "high")} />);
-  await user.click(await picker("モデル: Claude Opus・高"));
+  await advance(1);
+  fireEvent.pointerDown(screen.getByRole("button", { name: "モデル: Claude Opus・高" }), { button: 0 });
+  await advance(1);
+  expect(rows()).toEqual(["Claude"]);
   await advance(150);
   expect(rows()).toEqual(["Claude"]);
 });

@@ -53,7 +53,7 @@ test("Esc で閉じると、フォーカスが戻り、onSelect は呼ばれな�
 
 test("外を押すと閉じ、onSelect は呼ばれない", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup();
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   const onSelect = vi.fn();
   render(
     <>
@@ -135,7 +135,7 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
 
 test("項目から出した入力欄は、フォーカスを持ち続ける", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup();
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   function Harness() {
     const [renaming, setRenaming] = useState(false);
     return (

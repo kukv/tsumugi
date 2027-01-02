@@ -284,7 +284,13 @@ test("開いたまま失敗したら、理由はダイアログの中だけに�
       <RemoteDialog onOpenChange={() => {}} />
       <NoticeProbe />
     </>,
-    { api: fakeApi({ connectRemote: () => Promise.reject(new ApiError("conflict", unreachable)) }) },
+    {
+      api: fakeApi({
+        // オフだと、どこで失敗しても通知されない
+        settings: async () => ({ ...sampleSettings, remote: true }),
+        connectRemote: () => Promise.reject(new ApiError("conflict", unreachable)),
+      }),
+    },
   );
   await fill(user, "192.168.1.20", code);
   await user.click(button("接続"));

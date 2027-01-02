@@ -207,6 +207,8 @@ test("agent:status で、そのエージェントの実際のモデルを取り�
   const { emit, appliedModel } = setup();
   await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(1));
   emit({ type: "status", agentId: "a2", status: "working" });
+  await advance(300);
+  expect(appliedModel).toHaveBeenCalledTimes(1);
   emit({ type: "status", agentId: "a1", status: "working" });
   await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(2));
   await advance(300);
