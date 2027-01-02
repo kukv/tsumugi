@@ -11,8 +11,12 @@ import * as remoteImpl from "./remote";
 
 // timeout は gh の 1 回を待つ上限。ふだんは 1 秒ほどで終わる。
 const timeout = 10_000;
-// attempts は時間切れのときに gh を流す回数(最初の 1 回を含む)。
+// attempts は、時間切れか、GitHub から応答を受け取れなかったときに gh を流す回数(最初の 1 回を含む)。
 const attempts = 2;
+// noResponse は、gh が GitHub から応答を受け取れなかったとき(接続の時間切れや切断)に出す文の形。
+// 例: Post "https://api.github.com/graphql": dial tcp 192.0.2.1:443: connect: operation timed out
+// GitHub が応答した失敗(HTTP 502 など)は、この形にならない。
+const noResponse = /\b(?:Get|Post) "https?:\/\/[^"]*": /;
 // gh が終わったあと、子が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
 
 // gh を実行して標準出力を返す関数(テストで差し替える)。
@@ -71,6 +75,7 @@ export class GitHub implements appoutcome.GitHub {
 
 // ghRun は gh を実行して標準出力を返す関数を作る。失敗は、gh の理由を残して ConflictError で包む。
 // gh は応答を受け取れないまま止まることがあるので、limit ミリ秒で打ち切って 1 回だけやり直す(gh は読むだけなので、流し直してよい)。
+// 止まる前に gh が自分で接続をあきらめたとき(noResponse)も、同じくやり直す。やり直しても同じなら、gh の理由を残す。
 // やり直しても時間切れなら、理由を「タイムアウト」にする。呼び出し元の signal の時間切れも同じ理由にし、やり直さない。
 // 取り消し(時間切れでないもの)は包まずに signal.reason で投げる。
 export function ghRun(limit: number): Run {
@@ -81,6 +86,14 @@ export function ghRun(limit: number): Run {
         const r = await proc.run("gh", args, { env: { GH_PROMPT_DISABLED: "1" }, signal: ctx });
         if (r.code === 0) return r.stdout;
         const reason = trimSpace(r.stderr);
+        if (attempt < attempts && noResponse.test(reason)) {
+          console.warn("gh が GitHub から応答を受け取れません", {
+            command: args.slice(0, 2).join(" "),
+            reason,
+            attempt,
+          });
+          continue;
+        }
         throw failed(reason === "" ? exitStatus(r.code) : reason);
       } catch (e) {
         if (e instanceof ConflictError) throw e;
