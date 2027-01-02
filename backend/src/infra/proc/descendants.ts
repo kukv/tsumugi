@@ -28,15 +28,10 @@ export function posixTargets(list: string, root: number): number[] {
 }
 
 // gitBashTargets は、taskkill /T で止めたもの(killed はその出力)の子孫のうち、Git Bash の中の親子(ps -el の list)でしか
-// たどれないものの、Windows の pid を返す。own は止めてはいけないもの(tsumugi とその親をたどったもの)で、選ばず、そこからたどりもしない。
+// たどれないものの、Windows の pid を返す。own は tsumugi 自身の pid で、選ばず、そこからたどりもしない。
 // taskkill の文は Windows の言語で変わり、文字コードも違う。文の形は見ずに数字だけを拾い、Git Bash の一覧にある pid と突き合わせる。
 // root の番号が出力に無ければ、読めない出力とみなして undefined。
-export function gitBashTargets(
-  list: string,
-  killed: Uint8Array,
-  root: number,
-  own: ReadonlySet<number>,
-): number[] | undefined {
+export function gitBashTargets(list: string, killed: Uint8Array, root: number, own: number): number[] | undefined {
   // latin1 なら、どの文字コードでも ASCII の数字がそのまま残る
   const numbers = new Set(Array.from(Buffer.from(killed).toString("latin1").matchAll(/\d+/g), (m) => Number(m[0])));
   if (!numbers.has(root)) return undefined;
@@ -44,21 +39,11 @@ export function gitBashTargets(
     // 状態の 1 文字(無いこともある)、Git Bash の pid、親、グループ、Windows の pid
     const m = /^\s*[A-Z]?\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s/.exec(l);
     const row = { pid: Number(m?.[1]), ppid: Number(m?.[2]), win: Number(m?.[3]) };
-    return m === null || own.has(row.win) ? [] : [row];
+    return m === null || row.win === own ? [] : [row];
   });
   const found = descend(
     rows,
     rows.filter((r) => numbers.has(r.win)).map((r) => r.pid),
   );
   return rows.filter((r) => found.has(r.pid) && !numbers.has(r.win)).map((r) => r.win);
-}
-
-// ancestors は pid と、「pid 親」の一覧で親をたどったもの。
-export function ancestors(list: string, pid: number): Set<number> {
-  const parents = new Map(
-    Array.from(list.matchAll(/^\s*(\d+)\s+(\d+)\s*$/gm), (m) => [Number(m[1]), Number(m[2])] as const),
-  );
-  const found = new Set<number>();
-  for (let p: number | undefined = pid; p !== undefined && !found.has(p); p = parents.get(p)) found.add(p);
-  return found;
 }

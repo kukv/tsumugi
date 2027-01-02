@@ -18,7 +18,7 @@ import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import type { Spawner } from "../src/infra/agent/claude/process";
-import { findOwnLine, run, spawnGroup } from "../src/infra/proc/proc";
+import { run, spawnGroup } from "../src/infra/proc/proc";
 import { beatCommand, plantBeat } from "./beat";
 import { realTempDir, removeTemps, Session } from "./claude-common";
 import { fakeApi } from "./claude-import-probe-judge";
@@ -145,7 +145,6 @@ async function probeKill(opts: StartOptions): Promise<void> {
     const turn = new Session(p).turn("probe", () => ({ allow: true }), AbortSignal.timeout(limitMs)).catch(() => {}); // 止めるので、途中で終わる
     try {
       const isStarted = await started();
-      await findOwnLine();
       p.kill();
       check(
         "ターンの途中で強制で止めても、コマンドが残らない",

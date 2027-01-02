@@ -7,7 +7,7 @@ import type { Readable, Writable } from "node:stream";
 import { errorText, quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
-import { ancestors, gitBashTargets, posixTargets } from "./descendants";
+import { gitBashTargets, posixTargets } from "./descendants";
 
 // コマンドが終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限。
 // 過ぎたら、それまでに読めた分で終わりにする。git と gh で 2 秒。
@@ -393,11 +393,9 @@ export function killPosixTree(root: number, list: () => string = posixList): boo
 // Git Bash がコマンドを起こすと、あいだのプロセスが先に終わって Windows の親子が切れ、taskkill はその先をたどれない。
 // gitBash があれば、止める前に Git Bash の一覧を控え、その親子でたどれる子孫も止める。調べられなければ、taskkill だけで終える。
 function killWindowsTree(root: number, gitBash: string | undefined): boolean {
-  const own = ownLine;
   let list: string | undefined;
   if (gitBash !== undefined) {
     try {
-      if (own === undefined) throw new Error("tsumugi の親のプロセスがまだ分かりません");
       list = readSync(gitBashPs(gitBash), ["-el"], listTimeout);
     } catch (e) {
       console.warn("Git Bash の子孫を調べられません", { pid: root, err: errorText(e) });
@@ -408,8 +406,9 @@ function killWindowsTree(root: number, gitBash: string | undefined): boolean {
   if (killed.status !== 0) {
     console.warn("taskkill で子のプロセスを止められません", { pid: root, err: killed.output.toString("utf8") });
   }
-  if (list === undefined || own === undefined) return true;
-  const rest = gitBashTargets(list, killed.output, root, own);
+  if (list === undefined) return true;
+  // 出力に出る木の外の pid は、root の親の tsumugi 自身だけ(spawnGroup がシェルを通さずにじかに起こすため)
+  const rest = gitBashTargets(list, killed.output, root, process.pid);
   if (rest === undefined) console.warn("taskkill の出力を読めません", { pid: root });
   // 短いコマンドは控えたあとに自分で終わっているので、止められないものがあってもログに残さない
   else if (rest.length > 0) taskkill(rest, restTimeout);
@@ -439,32 +438,6 @@ function gitBashPs(bash: string): string {
   throw new Error(`ps.exe がありません: ${bash}`);
 }
 
-// tsumugi 自身と、親をたどったプロセスの pid(Windows だけ)。止めるものから必ず除く。まだ調べていなければ undefined。
-// PowerShell を起こすので遅く、止めるときの同期の処理では待てない。アプリが動くあいだ変わらない値なので、1 度だけ先に調べて覚える。
-let ownLine: ReadonlySet<number> | undefined;
-let findingOwnLine: Promise<void> | undefined;
-
-// findOwnLine は ownLine を調べる。調べられなければログに残し、次に呼ばれたときにまた調べる。投げない。
-export function findOwnLine(): Promise<void> {
-  findingOwnLine ??= (async () => {
-    try {
-      // .NET をじかに使う。Get-CimInstance はモジュールを読み込むので、PowerShell のキャッシュが無いと 10 秒以上かかる
-      const query = "[wmisearcher]'SELECT ProcessId, ParentProcessId FROM Win32_Process'";
-      const script = `foreach ($p in (${query}).Get()) { "$($p['ProcessId']) $($p['ParentProcessId'])" }`;
-      const args = ["-NoProfile", "-NonInteractive", "-Command", script];
-      const r = await run("powershell", args, { signal: AbortSignal.timeout(30_000) });
-      const found = ancestors(r.stdout, process.pid);
-      // 自分の親は必ず居る。1 つしか無ければ、一覧を読めていない
-      if (found.size < 2) throw new Error(`${exitStatus(r.code)}: ${r.stderr}`);
-      ownLine = found;
-    } catch (e) {
-      console.warn("tsumugi の親のプロセスを調べられません", { err: errorText(e) });
-      findingOwnLine = undefined;
-    }
-  })();
-  return findingOwnLine;
-}
-
 // claude を、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
 // POSIX は detached で起動して新しいプロセスグループの長にする。
 // Windows は Job Object を使わず、止めるときに taskkill /T /F で木ごと止める(アプリが落ちたときは孫が残りうる)。
@@ -485,7 +458,6 @@ export function spawnGroup(cmd: string, args: readonly string[], opts: GroupOpti
     detached: process.platform !== "win32",
     stdio: ["pipe", "pipe", "pipe"],
   });
-  if (process.platform === "win32" && opts.gitBash !== undefined) void findOwnLine();
   return new GroupProcess(child, opts.signal, opts.gitBash);
 }
 

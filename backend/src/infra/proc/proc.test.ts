@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { findOwnLine, type GroupProcess, killPosixTree, lookPath, readSync, run, spawnGroup } from "./proc";
+import { type GroupProcess, killPosixTree, lookPath, readSync, run, spawnGroup } from "./proc";
 
 // 外のコマンドには、Mac でも Windows でも同じに動くこのテストの実行環境(bun)を使う。cmd.exe と sh を通さない。
 const node = process.execPath;
@@ -674,7 +674,6 @@ describe("強制で止める", () => {
         const dir = tempDir();
         const all: number[] = [];
         try {
-          await findOwnLine();
           const start = async (name: string) => {
             const file = path.join(dir, name);
             writeFileSync(`${file}.sh`, 'cat /proc/$$/winpid >> "$1"\nfor i in $(seq 240); do sleep 0.25; done\n');

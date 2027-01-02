@@ -15,7 +15,7 @@ import * as sandbox from "../src/domain/sandbox/sandbox";
 import { CodexAdapter } from "../src/infra/agent/codex/adapter";
 import { type LaunchGuard, newOpenGuard } from "../src/infra/agent/codex/guard";
 import { gitBash } from "../src/infra/agent/gitbash";
-import { findOwnLine, run } from "../src/infra/proc/proc";
+import { run } from "../src/infra/proc/proc";
 import { beatCommand, plantBeat } from "./beat";
 import { type Call, check, fakeApi, type Json, listen, log, modelNames, results } from "./codex-common";
 
@@ -283,7 +283,6 @@ async function probeKill(base: string, modelName: string, permissions: string): 
     p = await new CodexAdapter(newOpenGuard({ dir: fspath.newAbs(path.join(base, "cx")) })).start(opts);
     const turn = new Talk(p).turn("beat").catch(() => {}); // 止めるので、途中で終わる
     if (!(await started())) throw new Error(`コマンドが始まりません ${[...api.missing].join(" / ")}`);
-    await findOwnLine();
     p.kill();
     check(`${modelName}: ターンの途中で強制で止めても、コマンドが残らない`, !(await isAlive()));
     await turn;

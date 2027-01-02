@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ancestors, gitBashTargets, posixTargets } from "./descendants";
+import { gitBashTargets, posixTargets } from "./descendants";
 
 describe("posixTargets", () => {
   test("別のグループの子孫だけを選ぶ。長が子孫のグループは負の値、そうでないものは 1 つだけ", () => {
@@ -54,32 +54,26 @@ describe("gitBashTargets", () => {
     ["日本語(CP932)", japanese],
   ] as const) {
     test(`${name}の taskkill の出力から、Git Bash の中だけでたどれる子孫を選び、別の CLI のものは選ばない`, () => {
-      expect(gitBashTargets(psList, killed, root, new Set([tsumugi]))).toEqual([1180]);
+      expect(gitBashTargets(psList, killed, root, tsumugi)).toEqual([1180]);
     });
   }
 
   test("root の番号が無い出力は、読めないものとして undefined", () => {
-    expect(gitBashTargets(psList, Buffer.from("PID 4884"), root, new Set([tsumugi]))).toBeUndefined();
-    expect(gitBashTargets(psList, Buffer.alloc(0), root, new Set([tsumugi]))).toBeUndefined();
+    expect(gitBashTargets(psList, Buffer.from("PID 4884"), root, tsumugi)).toBeUndefined();
+    expect(gitBashTargets(psList, Buffer.alloc(0), root, tsumugi)).toBeUndefined();
   });
 
-  // tsumugi を Git Bash から起こすと、tsumugi とその親も Git Bash の一覧に載る。出力には、root の親として tsumugi の番号が出る
-  test("tsumugi とその親をたどったものは選ばず、そこからたどりもしない", () => {
+  // tsumugi を Git Bash から起こすと、tsumugi も Git Bash の一覧に載る。出力には、root の親として tsumugi の番号が出る
+  test("tsumugi 自身は選ばず、そこを通る枝(別の CLI など)にも入らない", () => {
     const list = `${psList}
      1000       1    1000       7000  pty0      197108 00:20:00 /usr/bin/bash
      1001    1000    1001       6164  pty0      197108 00:20:01 /c/tsumugi/bun
-S    1002    1000    1002       7002  pty0      197108 00:20:02 /usr/bin/vim
-     1003    1001    1003       7003  pty0      197108 00:20:03 /usr/bin/bash
+S    1003    1001    1003       7003  pty0      197108 00:20:03 /usr/bin/bash
+     1004    1003    1003       7004  pty0      197108 00:20:03 /usr/bin/sleep
 `;
-    expect(gitBashTargets(list, english, root, new Set([tsumugi, 7000]))).toEqual([1180]);
-    // 親がまだ CLI の子孫に見えても(pid の使い回し)、選ばない
-    const reused = list.replace("1000       1    1000", "1000    1200    1000");
-    expect(gitBashTargets(reused, english, root, new Set([tsumugi, 7000]))).toEqual([1180]);
-  });
-});
-
-describe("ancestors", () => {
-  test("自分と、親をたどったものを全部返す。輪になっていても終わる", () => {
-    expect(ancestors("10 5\r\n5 2\r\n2 5\r\n11 10\r\n", 10)).toEqual(new Set([10, 5, 2]));
+    expect(gitBashTargets(list, english, root, tsumugi)).toEqual([1180]);
+    // 一覧の上で tsumugi が CLI の子孫に見えても、選ばず、その先にも入らない
+    const below = list.replace("1001    1000    1001", "1001    1200    1001");
+    expect(gitBashTargets(below, english, root, tsumugi)).toEqual([1180]);
   });
 });
