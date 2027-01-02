@@ -369,4 +369,7 @@ jobs:
         shell: bash
         working-directory: backend
         run: |
-          for i in $(seq 25); do echo "== $i"; bun test src/infra/proc/proc.test.ts -t "Windows の" 2>&1 | grep -vE "^\(skip\)|^$" ; done
+list() { powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.CommandLine -match '(target|other)[.]sh' } | ForEach-Object { \"LEFT \$(\$_.ProcessId) \$(\$_.ParentProcessId) \$(\$_.CreationDate.ToString('HH:mm:ss.fff')) \$(\$_.CommandLine)\" }"; }
+          for i in $(seq 20); do echo "== $i"; bun test src/infra/proc/proc.test.ts -t "Windows の" 2>&1 | grep -vE "^\(skip\)|^$" || true; done
+          echo "== 終わってすぐ"; list
+          sleep 45; echo "== 45 秒後"; list; /usr/bin/ps -el

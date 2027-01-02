@@ -693,7 +693,20 @@ describe("強制で止める", () => {
 
           expect(target.got.every(alive)).toBe(true);
           const done = exited(target.p);
+          const t0 = new Date().toISOString();
           force(target.p);
+          console.log(
+            "DIAG 止めた",
+            name,
+            t0,
+            new Date().toISOString(),
+            "target",
+            target.p.pid,
+            target.got,
+            "other",
+            other.p.pid,
+            other.got,
+          );
           await done;
           expect(await waitFor(() => !target.got.some(alive), 5000)).toBe(true);
           expect([...other.got, stranger.pid].map(alive)).toEqual([true, true]);
@@ -722,9 +735,8 @@ describe("強制で止める", () => {
             }
             console.log("DIAG 記録した pid", all, "自分", process.pid);
             const cim =
-              "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'bash|sleep|seq|cat|ps|bun|conhost|taskkill' } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss.fff')) $($_.Name) $($_.CommandLine)\" }";
+              "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss.fff')) $($_.Name) $($_.CommandLine)\" }";
             console.log("DIAG win\n", (await run("powershell", ["-NoProfile", "-Command", cim])).stdout);
-            console.log("DIAG msys\n", (await run(String.raw`C:\Program Files\Git\usr\bin\ps.exe`, ["-el"])).stdout);
           }
           expect(removed).toBe(true);
         }
