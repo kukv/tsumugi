@@ -16,6 +16,7 @@ export type SpawnChoiceView = rpc.SpawnChoiceView;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
+export type GroupView = rpc.GroupView;
 export type SettingsView = rpc.SettingsView;
 export type RemoteTimelineView = rpc.RemoteTimelineView;
 export type RemoteView = rpc.RemoteView;
@@ -133,6 +134,7 @@ export interface Api {
   requestPullRequest(agentId: string, worktree: string): Promise<void>;
   // タスクの表示名を変える。空にすると作ったときのタスク名の表示に戻る
   renameTask(taskId: string, title: string): Promise<void>;
+  moveTask(taskId: string, groupId: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
   closeTask(taskId: string): Promise<void>;
   // 未コミット・未 push の変更とローカルブランチごとタスクを消す
@@ -163,6 +165,9 @@ export interface Api {
   setSandbox(name: string, on: boolean): Promise<void>;
   // 画面に見せる名前だけを変える。name は作ったときの名前(WorkspaceView の name)で、変わらない
   renameWorkspace(name: string, title: string): Promise<void>;
+  createGroup(name: string, title: string): Promise<GroupView>;
+  renameGroup(name: string, groupId: string, title: string): Promise<void>;
+  removeGroup(name: string, groupId: string): Promise<void>;
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;

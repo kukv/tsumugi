@@ -18,6 +18,7 @@ import type {
   CommandView,
   ContextUsageView,
   CreateTaskInput,
+  GroupView,
   ItemView,
   LocationView,
   LocationsInput,
@@ -83,6 +84,7 @@ export type TsumugiRPC = {
       pullRequest: Request<{ agentId: string; worktree: string }, PullRequestView>;
       requestPullRequest: Request<{ agentId: string; worktree: string }, void>;
       renameTask: Request<{ taskId: string; title: string }, void>;
+      moveTask: Request<{ taskId: string; groupId: string }, void>;
       checkClose: Request<{ taskId: string }, BlockerView[]>;
       closeTask: Request<{ taskId: string }, void>;
       discardTask: Request<{ taskId: string }, void>;
@@ -100,6 +102,9 @@ export type TsumugiRPC = {
       setSpecReview: Request<{ name: string; on: boolean }, void>;
       setSandbox: Request<{ name: string; on: boolean }, void>;
       renameWorkspace: Request<{ name: string; title: string }, void>;
+      createGroup: Request<{ name: string; title: string }, GroupView>;
+      renameGroup: Request<{ name: string; groupId: string; title: string }, void>;
+      removeGroup: Request<{ name: string; groupId: string }, void>;
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
       saveAISettings: Request<{ input: AISettingsView }, void>;

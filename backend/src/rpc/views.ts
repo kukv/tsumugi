@@ -48,6 +48,7 @@ export type AgentView = {
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
+// groupId は未分類か、所属していたグループが無ければ空。
 // spawnChoice はこれから作るエージェントが使う選択。今いるメンバーの選択は AgentView.choice。
 // agents はリード(いれば先頭)とエージェント。
 // outcomes は成果の欄に出す行を、出す順に並べたもの(ブランチを切った worktree だけ)。
@@ -56,6 +57,7 @@ export type TaskView = {
   name: string;
   title: string;
   workspace: string;
+  groupId: string;
   spawnChoice: SpawnChoiceView;
   agents: AgentView[];
   outcomes: OutcomeView[];
@@ -72,6 +74,8 @@ export type OutcomeView = {
   closed: boolean;
 };
 
+export type GroupView = { id: string; title: string };
+
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
@@ -84,6 +88,7 @@ export type WorkspaceView = {
   repos: string[];
   specReview: boolean;
   sandbox: boolean;
+  groups: GroupView[];
   tasks: TaskView[];
   archivedTasks: TaskView[];
 };
@@ -339,9 +344,10 @@ export type RepoOptionView = {
 };
 
 // CreateTaskInput はタスクを作るときの入力。repos の数(0 個を含む)に関わらず、リードのいるタスクになる。
-// firstMessage が空なら送らない。
+// groupId が空なら未分類。firstMessage が空なら送らない。
 export type CreateTaskInput = {
   workspace: string;
+  groupId: string;
   name: string;
   repos: RepoInput[];
   firstMessage: string;

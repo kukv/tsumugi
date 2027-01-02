@@ -28,6 +28,7 @@ type Case<K extends keyof Requests> = { params: Requests[K]["params"]; args: unk
 
 const taskInput = {
   workspace: "workspace",
+  groupId: "group",
   name: "name",
   repos: [{ repo: "repo", base: "base" }],
   firstMessage: "first",
@@ -98,6 +99,10 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   setSpecReview: { params: { name: "name", on: false }, args: ["name", false] },
   setSandbox: { params: { name: "name", on: false }, args: ["name", false] },
   renameWorkspace: { params: { name: "name", title: "title" }, args: ["name", "title"] },
+  createGroup: { params: { name: "name", title: "title" }, args: ["name", "title"] },
+  renameGroup: { params: { name: "name", groupId: "group", title: "title" }, args: ["name", "group", "title"] },
+  removeGroup: { params: { name: "name", groupId: "group" }, args: ["name", "group"] },
+  moveTask: { params: { taskId: "task", groupId: "group" }, args: ["task", "group"] },
   settings: { params: undefined, args: [] },
   saveLocations: { params: { input: locations }, args: [locations] },
   saveAISettings: { params: { input: aiInput }, args: [aiInput] },
@@ -190,6 +195,7 @@ describe("handlers", () => {
     const got = await e.h.createTask({
       input: {
         workspace: "alpha",
+        groupId: "",
         name: "feature/login",
         repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" }],
         firstMessage: "",

@@ -156,3 +156,26 @@ describe("TestWorkspaceUpdate", () => {
     await expect(r.update(w.name, (cur) => cur)).rejects.toThrow("見つかりません: workspace w");
   });
 });
+
+test("グループを書いた順で読み戻し、空の一覧は行に書かない", async () => {
+  const dir = abs(tempDir());
+  const r = open(dir).workspaces();
+  const empty = workspace.open(wsName("empty"), fspathtest.abs("/w/empty"), []);
+  const work = workspace.open(wsName("work"), fspathtest.abs("/w/work"), []);
+  const groups = ["Login", "Billing"].map((title) => ({
+    id: workspace.newGroupID(),
+    title: workspace.newGroupTitle(title),
+  }));
+  await r.save(empty);
+  await r.save({ ...work, groups });
+
+  const state = JSON.parse(readFileSync(path.join(dir.toString(), "state.json"), "utf8")) as {
+    workspaces: Record<string, unknown>[];
+  };
+  expect(state.workspaces[0]).not.toHaveProperty("groups");
+  expect(state.workspaces[1]?.["groups"]).toEqual(
+    groups.map(({ id, title }) => ({ id: id.toString(), title: title.toString() })),
+  );
+  expect((await open(dir).workspaces().find(empty.name)).groups).toEqual([]);
+  expect((await open(dir).workspaces().find(work.name)).groups).toEqual(groups);
+});

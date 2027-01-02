@@ -128,6 +128,26 @@ export class Service {
     await this.deps.repo.update(name, (cur, all) => workspace.rename(cur, title, all), signal);
   }
 
+  async createGroup(name: workspace.Name, title: workspace.GroupTitle, signal?: AbortSignal): Promise<workspace.Group> {
+    const group = { id: workspace.newGroupID(), title };
+    await this.deps.repo.update(name, (cur) => workspace.addGroup(cur, group), signal);
+    return group;
+  }
+
+  async renameGroup(
+    name: workspace.Name,
+    id: workspace.GroupID,
+    title: workspace.GroupTitle,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.deps.repo.update(name, (cur) => workspace.renameGroup(cur, id, title), signal);
+  }
+
+  // グループを解除する。所属していたタスクの記録はそのまま残す。
+  async removeGroup(name: workspace.Name, id: workspace.GroupID, signal?: AbortSignal): Promise<void> {
+    await this.deps.repo.update(name, (cur) => workspace.removeGroup(cur, id), signal);
+  }
+
   // name のワークスペースの方針ファイルのパスを返す。ファイルが無ければ雛形(厳しめ)を書く。なければ NotFoundError を投げる。
   async preparePolicy(name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
     const w = await this.deps.repo.find(name, signal);

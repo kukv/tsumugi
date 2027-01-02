@@ -30,6 +30,7 @@ import type {
   ChoiceView,
   CommandView,
   ContextUsageView,
+  GroupView,
   ItemView,
   ModelView,
   PlanUsageView,
@@ -53,18 +54,32 @@ export function treeView(
   status: (id: agent.ID) => agent.Status,
   roots: readonly fspath.Abs[],
 ): WorkspaceView[] {
-  const views = (w: workspace.Workspace, archived: boolean) =>
-    ts.filter((t) => t.workspace.equals(w.name) && t.archived === archived).map((t) => taskView(t, status, roots));
-  return ws.map((w) => ({
-    name: w.name.toString(),
-    title: workspace.displayName(w),
-    dir: w.dir.toString(),
-    repos: w.repos.map((r) => r.toString()),
-    specReview: w.specReview,
-    sandbox: w.sandbox,
-    tasks: views(w, false),
-    archivedTasks: views(w, true),
-  }));
+  return ws.map((w) => {
+    const groups = w.groups.map(groupView);
+    const ids = new Set(groups.map((g) => g.id));
+    const views = (archived: boolean) =>
+      ts
+        .filter((t) => t.workspace.equals(w.name) && t.archived === archived)
+        .map((t) => {
+          const groupId = t.group?.toString() ?? "";
+          return taskView(t, status, roots, ids.has(groupId) ? groupId : "");
+        });
+    return {
+      name: w.name.toString(),
+      title: workspace.displayName(w),
+      dir: w.dir.toString(),
+      repos: w.repos.map((r) => r.toString()),
+      specReview: w.specReview,
+      sandbox: w.sandbox,
+      groups,
+      tasks: views(false),
+      archivedTasks: views(true),
+    };
+  });
+}
+
+export function groupView(g: workspace.Group): GroupView {
+  return { id: g.id.toString(), title: g.title.toString() };
 }
 
 function choiceView(c: model.Choice): ChoiceView {
@@ -92,7 +107,12 @@ export function aiSettingsView(s: settings.AISettings): AISettingsView {
   };
 }
 
-export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
+export function taskView(
+  t: task.Task,
+  status: (id: agent.ID) => agent.Status,
+  roots: readonly fspath.Abs[],
+  groupId = t.group?.toString() ?? "",
+): TaskView {
   const agents = t.members().map((a): AgentView => {
     // リードはリポとブランチを持たないので、空にする
     const isAgent = a.role === "agent";
@@ -116,6 +136,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
+    groupId,
     spawnChoice: spawnChoiceView(t.spawnChoice),
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({

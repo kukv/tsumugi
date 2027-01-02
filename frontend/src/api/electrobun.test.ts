@@ -20,6 +20,7 @@ function fakeRequest(results: Partial<{ [M in keyof Requests]: Requests[M]["resp
 
 const input = {
   workspace: "home-lab",
+  groupId: "group",
   name: "fix-login",
   repos: [{ repo: "/Users/me/ghq/github.com/kukv/tsumugi", base: "" }],
   firstMessage: "",
@@ -54,6 +55,7 @@ const taskView = {
   name: "name",
   title: "title",
   workspace: "workspace",
+  groupId: "group",
   spawnChoice: { ai: "claude" as const, model: "", effort: "" },
   agents: [],
   outcomes: [],
@@ -75,6 +77,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
         repos: ["repo"],
         specReview: true,
         sandbox: true,
+        groups: [{ id: "group", title: "Login" }],
         tasks: [taskView],
         archivedTasks: [],
       },
@@ -196,6 +199,18 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   setSpecReview: { args: ["name", false], params: { name: "name", on: false }, value: undefined },
   setSandbox: { args: ["name", false], params: { name: "name", on: false }, value: undefined },
   renameWorkspace: { args: ["name", "title"], params: { name: "name", title: "title" }, value: undefined },
+  createGroup: {
+    args: ["name", "title"],
+    params: { name: "name", title: "title" },
+    value: { id: "group", title: "title" },
+  },
+  renameGroup: {
+    args: ["name", "group", "title"],
+    params: { name: "name", groupId: "group", title: "title" },
+    value: undefined,
+  },
+  removeGroup: { args: ["name", "group"], params: { name: "name", groupId: "group" }, value: undefined },
+  moveTask: { args: ["task", "group"], params: { taskId: "task", groupId: "group" }, value: undefined },
   settings: {
     args: [],
     params: undefined,
