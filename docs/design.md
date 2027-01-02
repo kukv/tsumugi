@@ -528,7 +528,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 
 動作の確かめは自動で行い、人の確認には頼らない。「自動(未)」は、確かめがまだ無い所。「保証しない」は自動化できない所で、壊れたら見つけたときに直す。
 
-E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts/` の同じ名前の `-smoke.ts`。どれも CI が macOS と Windows で流す。
+E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts/` の同じ名前の `-smoke.ts`。どれも CI が macOS と Windows で流す。画面のテスト（`*.test.tsx`）は OS に依らないので、ubuntu と Windows で流す。
 
 | 項目 | OS | 行き先 | 確かめている所、または足す所 |
 |---|---|---|---|
@@ -537,19 +537,22 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | 貼り付け、添付、ドロップ（画面の判断） | 両方 | 確認済み | `Composer.test.tsx`「選んだファイルを付け、文が空でも送れる。送ると添付も消える」「貼り付けた画像とファイルは添付にし、書式つきの文字と一緒の画像は文字として貼る」「ドロップしたファイルを付け、フォルダは断る」 |
 | OS のクリップボードからの貼り付け、選んだファイルの添付、ファイルのドラッグ | 両方 | 自動(未) | E2E |
 | OS のフォルダ選びのダイアログ（「置き場所を追加」「選択」） | 両方 | 自動(未) | E2E |
-| 通知とバッジを OS に頼む。押されたら開く | 両方 | 確認済み | `notifier.test.ts`「NotifierSend」「start を 2 度呼んでも受け手は 1 つで、押された通知を 1 度だけ開く」「0 なら消し、それ以外は件数を付ける。付けられなくても(false)投げない」 |
+| 通知を頼む（Electrobun に渡すところまで） | 両方 | 確認済み | `notifier.test.ts`「NotifierSend」 |
+| 通知を押されたら開く。バッジを付ける（Electrobun とのやり取りまで） | macOS | 確認済み | `notifier.test.ts`「start を 2 度呼んでも受け手は 1 つで、押された通知を 1 度だけ開く」「0 なら消し、それ以外は件数を付ける。付けられなくても(false)投げない」 |
 | 通知、トースト、Dock のバッジが実際に見える | 両方 | 保証しない | 署名していないアプリでは通知が許可されず、CI で見られない。Windows では、押しても会話へ移らず、バッジも出ない（6.6 節） |
 | メニューの「終了」 | macOS | 確認済み | E2E の全部のシナリオが、終わりに使う |
 | メニューのほかの項目 | macOS | 自動(未) | E2E |
-| ショートカット | 両方 | 確認済み | `Shell.test.tsx`「⌘2 で 2 番目のワークスペースへ移り、そのあとも ⌘1 は 1 番目のまま」「Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ の形で出す」ほか |
+| ショートカット（画面の判断） | 両方 | 確認済み | `Shell.test.tsx`「⌘2 で 2 番目のワークスペースへ移り、そのあとも ⌘1 は 1 番目のまま」「Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ の形で出す」ほか |
+| 本物の窓でショートカットが効く | 両方 | 自動(未) | E2E |
 | 窓のタイトルバーの指定 | 両方 | 確認済み | `window.test.ts`「macOS では、タイトルバーを隠して信号ボタンを残す」「Windows では、閉じるボタンなどが消えないように標準のタイトルバーを出す」。Windows では、隠す指定だとボタンごと消えた（実機、2026-12-26） |
-| 窓の見た目とボタンの位置。Windows の閉じる・最大化・最小化のボタン | 両方 | 自動(未) | E2E |
+| ボタンの位置。Windows の閉じる・最大化・最小化のボタン | 両方 | 自動(未) | E2E |
+| 窓の見た目 | 両方 | 自動(未) | 記録した画面を AI のレビューが見る |
 | `ws_launch` の許可、起動、停止の手順 | 両方 | 確認済み | `app/launch/service.test.ts`「初めてのコマンドだけ確かめ、同じリポジトリの次の起動では確かめない」「許可されなければ、起動も保存もしない」、`infra/launch/launch.test.ts`「止めると、子のプロセスも止まる」 |
 | `ws_launch` を画面から通しで動かす | 両方 | 自動(未) | E2E |
 | `ws_exec` の照らし方と停止 | macOS | 確認済み | `app/exec/service.test.ts`「ガード、外したもの、拒否したもの、rules の順に照らす」「取り消すと、コマンドを止めてから返る」 |
 | `ws_exec` を本物の Codex が呼び、サンドボックスの外で動く。中断で止まる | macOS | 自動(未) | `codex-guard` |
 | 落とした dmg を初めて開くときの確認 | macOS | 保証しない | OS の側の動き |
-| Scoop で入れて開ける。`scoop update` のあとも開ける | Windows | 自動(未) | リリースのあとの job |
+| Scoop で入れて、スタートメニューから開ける。`scoop update` のあとも開ける | Windows | 自動(未) | リリースのあとの job |
 | SmartScreen で止められない | Windows | 保証しない | OS の側の判定 |
 | 起動し、置き場所を決めてワークスペースとタスクを作り、会話する | 両方 | 確認済み | `setup.spec.ts`「初回の設定からタスクを作り、送った文に返事が出る」 |
 | 許可の確認に答える | 両方 | 確認済み | `permission.spec.ts`「許可の確認に答えると、続きが進む」 |
@@ -557,9 +560,10 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | 止めたあとに claude とその子が残らない | 両方 | 確認済み | `claude-guard`「ターンの途中で強制で止めても、コマンドが残らない」。Windows は `claude/process.test.ts`「ProcessStopKillsJob」も |
 | フックが本物の Claude Code で呼ばれ、断れる | 両方 | 確認済み | `claude-guard`「フックが断った編集(担当の外)が動かない」「フックが失敗したら、コマンドが動かない」 |
 | 空白と日本語を含むパスで、フックと道具（`createSdkMcpServer`）が呼ばれる | Windows | 自動(未) | `claude-guard` |
-| ガードが `C:\`、`C:/`、`/c/` のどの書き方でも、担当の外の編集と、ほかの worktree のパスを含む Bash を拒否する（判断） | Windows | 確認済み | `domain/guard/guard.test.ts`「TestDecideEditWindows」「TestDecideBashWindowsSibling」 |
+| ガードが、`C:\` の書き方で担当の外の編集を、`C:\`、`C:/`、`/c/` のどの書き方でもほかの worktree のパスを含む Bash を拒否する（判断） | Windows | 確認済み | `domain/guard/guard.test.ts`「TestDecideEditWindows」「TestDecideBashWindowsSibling」 |
+| ガードが、`C:/` と `/c/` の書き方でも担当の外の編集を拒否する（判断） | Windows | 自動(未) | `domain/guard/guard.test.ts` |
 | ガードが `~` で始まる file_path を拒否する（判断） | 両方 | 確認済み | `domain/guard/guard.test.ts`「DecideEditTilde」 |
-| 本物の Claude Code が `/c/…` や `~` のパスを渡しても、担当の外を編集できず、断った理由がエージェントに届く | Windows | 自動(未) | `claude-guard` |
+| 本物の Claude Code が `/c/…` や `~` のパスを渡しても、担当の外を編集できず、断った理由が会話の欄に出て、エージェントにも届く | Windows | 自動(未) | `claude-guard` |
 | Claude Code が自分で処理する読むだけの Bash でも、フックが呼ばれる | 両方 | 自動(未) | `claude-guard` |
 | 利用者の設定が `disableAllHooks: true` でも、フックが呼ばれる | 両方 | 自動(未) | `claude-guard` |
 | PowerShell の道具を使わせない | Windows | 確認済み | `claude/hook.test.ts`「PowerShell の道具は拒否」 |
@@ -579,8 +583,8 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 
 3. **成果パネル（済み）**: 差分、PR、CI、「PR を作成」。計画は [docs/superpowers/plans/2026-12-23-outcomes.md](superpowers/plans/2026-12-23-outcomes.md)。
 4. **ブランチを変更するときに切る（済み）**: タスク名とブランチ名を分け、1 リポのタスクもブランチなしで始める（6.3 節の 2）。計画は [docs/superpowers/plans/2026-12-23-agent-branch.md](superpowers/plans/2026-12-23-agent-branch.md)。
-5. **Windows 対応（済み。実機の確認は残る。7 節）**: 計画は [docs/superpowers/plans/2026-12-23-windows-support.md](superpowers/plans/2026-12-23-windows-support.md)。
-6. **TS への書き直し（済み。Windows の実機の確認は残る。7 節）**: バックエンドを TypeScript と Claude Agent SDK に、外枠を Electrobun に移した。設計は [docs/superpowers/specs/2026-12-24-typescript-rewrite-design.md](superpowers/specs/2026-12-24-typescript-rewrite-design.md)。段階 0〜8 に分けて作った。
+5. **Windows 対応（済み。自動の確かめは残る。7 節）**: 計画は [docs/superpowers/plans/2026-12-23-windows-support.md](superpowers/plans/2026-12-23-windows-support.md)。
+6. **TS への書き直し（済み。自動の確かめは残る。7 節）**: バックエンドを TypeScript と Claude Agent SDK に、外枠を Electrobun に移した。設計は [docs/superpowers/specs/2026-12-24-typescript-rewrite-design.md](superpowers/specs/2026-12-24-typescript-rewrite-design.md)。段階 0〜8 に分けて作った。
    - 段階 0: 「ターミナルで開く」を消す。[docs/superpowers/plans/2026-12-24-ts-rewrite-0-remove-terminal.md](superpowers/plans/2026-12-24-ts-rewrite-0-remove-terminal.md)
    - 段階 1: `backend/` の雛形と Hutch。[docs/superpowers/plans/2026-12-24-ts-rewrite-1-scaffold.md](superpowers/plans/2026-12-24-ts-rewrite-1-scaffold.md)
    - 段階 2: domain。[docs/superpowers/plans/2026-12-24-ts-rewrite-2-domain.md](superpowers/plans/2026-12-24-ts-rewrite-2-domain.md)
