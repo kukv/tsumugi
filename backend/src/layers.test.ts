@@ -130,6 +130,21 @@ test("本体を読み落としていない", () => {
   expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]) as string[]);
 });
 
+// 画面は backend の値を import できないので、送る文の判定は写している。ずれたら落とす
+test("送る文の判定は、画面とバックエンドで同じ", () => {
+  const rules = (file: string) => {
+    const src = readFileSync(file, "utf8");
+    return ["visible", "maxSendLength"].map((name) => {
+      const value = new RegExp(`^(?:export )?const ${name} = (.+);$`, "m").exec(src)?.[1];
+      expect(value).toBeDefined();
+      return value;
+    });
+  };
+  expect(rules(path.join(frontendRoot, "features/remote/RemoteComposer.tsx"))).toEqual(
+    rules(path.join(root, "domain/remote/protocol.ts")),
+  );
+});
+
 // 上は違反が無いことしか見ないので、判定が壊れて何も拾わなくなっても通ってしまう。見本で確かめる。
 describe("層の検査の見本", () => {
   test("app は app と domain の外を指すと拾う", () => {

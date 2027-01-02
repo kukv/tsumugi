@@ -1,14 +1,13 @@
 // つないだ相手とやり取りする 1 通と、通信の番号。
 // 1 通は JSON 1 行。届いた中身は、エラーの文と cause に入れない。
 import { ValidationError } from "../errors";
-import { trimSpace } from "../strings";
 
 // この版の知っている、相手への頼み。
 const knownOperations = ["tasks", "timeline", "send"] as const;
 export type Operation = (typeof knownOperations)[number];
 
 // この版が相手に許し、こちらからも頼む操作。
-export const operations: readonly Operation[] = ["tasks", "timeline"];
+export const operations: readonly Operation[] = ["tasks", "timeline", "send"];
 
 // denied は送信の許可が無い、unavailable はそのエージェントに送れない、uncertain は届いたか分からない
 // 知らない理由は failed(届いていない)と読まれるので、届いたかもしれない意味の理由を足すときは注意する
@@ -108,8 +107,11 @@ function longerThan(s: string, max: number): boolean {
   return s.length > max && (s.length > max * 2 || [...s].length > max);
 }
 
+// 見える文字。画面にも同じ 1 行を置いて判定をそろえる
+const visible = /[^\p{White_Space}\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800\ufff9-\ufffb]/u;
+
 function isSendText(text: string | undefined): boolean {
-  return text !== undefined && !longerThan(text, maxSendLength) && trimSpace(text) !== "";
+  return text !== undefined && !longerThan(text, maxSendLength) && visible.test(text);
 }
 
 function isSendID(sendId: string | undefined): boolean {

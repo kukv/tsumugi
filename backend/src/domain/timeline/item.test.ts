@@ -387,6 +387,7 @@ describe("TestBuildLeadDropsUserNotice", () => {
     const items = buildLead(
       [
         message({ role: user, to: "aurora", text: "止めて" }),
+        message({ role: user, to: "aurora", via: "居間の PC", text: "届いた写し" }),
         message({ role: user, text: "まとめて" }),
         message({ role: assistant, text: "はい" }),
       ],

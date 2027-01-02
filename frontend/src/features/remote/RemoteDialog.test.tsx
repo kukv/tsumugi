@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteView } from "../../api/client";
 import { clearNotice, useNotice } from "../../app/notice";
@@ -81,6 +82,7 @@ test("オンならサイドバーのボタンからダイアログが開き、�
   expect(
     within(dialog).getByText(/つなぐと、互いのタスクと会話が見えます。会話に書かれた内容は、そのまま見えます/),
   ).toBeTruthy();
+  expect(within(dialog).getByText(/相手からの送信は、相手ごとに許可するまで受け付けません/)).toBeTruthy();
 
   remote = false;
   await act(() => queryClient.invalidateQueries({ queryKey: ["settings"] }));
@@ -371,8 +373,13 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
   const peers = within(await region("相手の PC"));
   // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号、そのあとに操作
   expect(peers.getAllByRole("listitem").map((li) => Array.from(li.children, (child) => child.textContent))).toEqual([
-    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0", "取り消す"],
-    [name, "接続中 確認番号 0000 1111 2222 3333 4444", "取り消す"],
+    [
+      "windows-pc",
+      "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0",
+      "この PC への送信: 許可していません許可する",
+      "取り消す",
+    ],
+    [name, "接続中 確認番号 0000 1111 2222 3333 4444", "この PC への送信: 許可していません許可する", "取り消す"],
   ]);
   expect(peers.getByText(name).getAttribute("title")).toBe(name);
   expect(peers.queryByText("覚えている PC はありません")).toBeNull();
@@ -1019,4 +1026,295 @@ test.each<[string, boolean]>([
   if (reopen) await askRenew(user);
   await fail();
   await waitFor(() => expect(notice()).toBe(renewFailure));
+});
+
+const sendLine = /^この PC への送信: /;
+const allowConfirm = () => screen.getByRole("dialog", { name: "送信の許可" });
+const allowShown = () => screen.queryByRole("dialog", { name: "送信の許可" });
+const inAllow = (name: string) => within(allowConfirm()).getByRole<HTMLButtonElement>("button", { name });
+// 見出しの × も読み上げは「閉じる」なので、文のあるボタンを引く
+const allowClose = () =>
+  within(allowConfirm())
+    .getAllByRole<HTMLButtonElement>("button", { name: "閉じる" })
+    .find((b) => b.textContent === "閉じる")!;
+const peerRow = async () => within(await region("相手の PC")).getByRole("listitem");
+const askAllow = async (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(within(await peerRow()).getByRole("button", { name: "許可する" }));
+const stop = async () => within(await peerRow()).getByRole<HTMLButtonElement>("button", { name: "許可をやめる" });
+const accepting = { ...connectedPeer, acceptsSend: true };
+
+// 覚えた相手を持ち、許可を変えると一覧に出る
+function openSending(peer: RemoteView["peers"][number], overrides: Partial<Api> = {}) {
+  let status = remembered(peer);
+  const set = (next: RemoteView["peers"][number]) => {
+    status = remembered(next);
+  };
+  const remoteStatus = vi.fn(async () => status);
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(async (_, allow) => set({ ...peer, acceptsSend: allow }));
+  const result = open({ remoteStatus, setRemoteSend, ...overrides });
+  return { ...result, set, remoteStatus, setRemoteSend };
+}
+
+test.each([
+  ["接続中", connectedPeer],
+  ["切断中", lostPeer],
+])("%sの相手も、確かめて「許可する」を押すまで許可を送らない", async (_, peer) => {
+  const { user, setRemoteSend } = openSending(peer);
+  expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可していません");
+  await askAllow(user);
+  expect(allowConfirm().textContent).toContain(
+    `${peer.name} からこの PC のエージェントに指示を送れるようにします。エージェントを通じて、この PC でコマンドを動かせます。コマンドは、この PC で確認を出さずに動くことがあります。自分の PC だけを許可してください`,
+  );
+  await user.click(inAllow("キャンセル"));
+  await waitFor(() => expect(allowShown()).toBeNull());
+  expect(setRemoteSend).not.toHaveBeenCalled();
+
+  await askAllow(user);
+  await user.click(inAllow("許可する"));
+  await waitFor(() => expect(allowShown()).toBeNull());
+  expect(setRemoteSend.mock.calls).toEqual([[peer.id, true]]);
+  expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可しています");
+});
+
+test("同じ名前の相手が 2 台あっても、確かめに押した相手の確認番号を出し、その相手を許可する", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(async () => {});
+  const second = { ...lostPeer, name: connectedPeer.name };
+  const { user } = open({ remoteStatus: async () => remembered(connectedPeer, second), setRemoteSend });
+  const [, other] = within(await region("相手の PC")).getAllByRole("listitem");
+  await user.click(within(other!).getByRole("button", { name: "許可する" }));
+  expect(within(allowConfirm()).getByText(`確認番号 ${second.number}`)).toBeTruthy();
+  expect(allowConfirm().textContent).not.toContain(connectedPeer.number);
+  await user.click(inAllow("許可する"));
+  expect(setRemoteSend.mock.calls).toEqual([[second.id, true]]);
+});
+
+test("許可の保存を待つ間は「閉じる」になり、閉じても許可は通る", async () => {
+  let resolve = () => {};
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(
+    () =>
+      new Promise<void>((ok) => {
+        resolve = () => {
+          opened.set(accepting);
+          ok();
+        };
+      }),
+  );
+  const opened = openSending(connectedPeer, { setRemoteSend });
+  await askAllow(opened.user);
+  await opened.user.click(inAllow("許可する"));
+  await waitFor(() => expect(allowClose()).toBeTruthy());
+  expect(within(allowConfirm()).queryByRole("button", { name: "キャンセル" })).toBeNull();
+  await opened.user.click(allowClose());
+  await waitFor(() => expect(allowShown()).toBeNull());
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+
+  await act(async () => resolve());
+  await waitFor(async () => expect(await sendButtons()).toEqual(["許可をやめる"]));
+  expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可しています");
+});
+
+test("許可をやめるときは確かめない", async () => {
+  const { user, setRemoteSend } = openSending(accepting);
+  await user.click(await stop());
+  expect(allowShown()).toBeNull();
+  expect(setRemoteSend.mock.calls).toEqual([[accepting.id, false]]);
+  expect(await within(await peerRow()).findByRole("button", { name: "許可する" })).toBeTruthy();
+});
+
+test("許可できなければ理由を確かめの中に出し、状態を取り直して、もう一度押せる", async () => {
+  const reason = "送信の許可を保存できませんでした。もう一度試してください";
+  const setRemoteSend = vi
+    .fn<Api["setRemoteSend"]>()
+    .mockRejectedValueOnce(new ApiError("conflict", reason))
+    .mockResolvedValue(undefined);
+  const { user, remoteStatus } = openSending(connectedPeer, { setRemoteSend });
+  await askAllow(user);
+  const reads = remoteStatus.mock.calls.length;
+  await user.click(inAllow("許可する"));
+  expect((await within(allowConfirm()).findByRole("alert")).textContent).toBe(reason);
+  expect(inAllow("キャンセル")).toBeTruthy();
+  expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
+  await user.click(inAllow("許可する"));
+  expect(setRemoteSend).toHaveBeenCalledTimes(2);
+});
+
+const notStopped = "いまは送信を止めています。保存できませんでした";
+const sendButtons = async () =>
+  within(await peerRow())
+    .queryAllByRole("button", { name: /^許可/ })
+    .map((b) => b.textContent);
+
+test("許可をやめられなければ、理由を相手の行に出し、押し直して成功すると消える", async () => {
+  let failing = true;
+  const opened = openSending(accepting, {
+    setRemoteSend: async () => {
+      // バックエンドは、保存に失敗しても止める
+      opened.set(connectedPeer);
+      if (failing) throw new ApiError("conflict", notStopped);
+    },
+  });
+  await opened.user.click(await stop());
+  const row = within(await peerRow());
+  expect((await row.findByRole("alert")).textContent).toBe(notStopped);
+  expect(await sendButtons()).toEqual(["許可をやめる"]);
+  expect(row.getByText(sendLine).textContent).toBe("この PC への送信: 許可していません");
+
+  failing = false;
+  await opened.user.click(await stop());
+  await waitFor(async () => expect(await sendButtons()).toEqual(["許可する"]));
+  expect(row.queryByRole("alert")).toBeNull();
+});
+
+test("やめる指示が届かずに失敗したときも、理由を出して、押し直せる", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(async () => {
+    throw new ApiError("conflict", "届きませんでした");
+  });
+  const { user } = openSending(accepting, { setRemoteSend });
+  await user.click(await stop());
+  const row = within(await peerRow());
+  expect((await row.findByRole("alert")).textContent).toBe("届きませんでした");
+  expect(row.getByText(sendLine).textContent).toBe("この PC への送信: 許可しています");
+  await user.click(await stop());
+  expect(setRemoteSend).toHaveBeenCalledTimes(2);
+});
+
+test("許可を送っている間は、開き直しても二重に送らない", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(() => new Promise<void>(() => {}));
+  const { user } = openSending(connectedPeer, { setRemoteSend });
+  await askAllow(user);
+  await user.click(inAllow("許可する"));
+  await waitFor(() => expect(inAllow("許可する").disabled).toBe(true));
+  await user.click(allowClose());
+  await askAllow(user);
+  expect(inAllow("許可する").disabled).toBe(true);
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+});
+
+test("やめるのを送っている間は、許可していない表示になっても、押せない「許可をやめる」だけを出す", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(() => new Promise<void>(() => {}));
+  const { user, set, queryClient } = openSending(accepting, { setRemoteSend });
+  await user.click(await stop());
+  await waitFor(async () => expect((await stop()).disabled).toBe(true));
+
+  set(connectedPeer);
+  await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  expect((await stop()).disabled).toBe(true);
+  expect(await sendButtons()).toEqual(["許可をやめる"]);
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+});
+
+test("やめるのを送っている間に開き直しても、押せない「許可をやめる」だけを出す", async () => {
+  let status = remembered(accepting);
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(() => new Promise<void>(() => {}));
+  let toggle = () => {};
+  function Screen() {
+    const [shown, setShown] = useState(true);
+    useEffect(() => {
+      toggle = () => setShown((v) => !v);
+    }, []);
+    return shown && <RemoteDialog onOpenChange={() => {}} />;
+  }
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<Screen />, {
+    api: fakeApi({ remoteStatus: async () => status, setRemoteSend }),
+  });
+  await user.click(await stop());
+
+  status = remembered(connectedPeer);
+  await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  await act(async () => toggle());
+  await act(async () => toggle());
+
+  expect((await stop()).disabled).toBe(true);
+  expect(await sendButtons()).toEqual(["許可をやめる"]);
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+});
+
+test("確かめの最中に相手が消えたら閉じ、戻っても開かない", async () => {
+  const { user, set, queryClient, setRemoteSend } = openSending(connectedPeer);
+  const reload = () => act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  await askAllow(user);
+  set({ ...lostPeer });
+  await reload();
+  await waitFor(() => expect(allowShown()).toBeNull());
+  set(connectedPeer);
+  await reload();
+  expect(await screen.findByText(connectedPeer.name)).toBeTruthy();
+  expect(allowShown()).toBeNull();
+  expect(setRemoteSend).not.toHaveBeenCalled();
+});
+
+test("相手が 2 台なら、選んだ相手に許可とやめるを送る", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(async () => {});
+  const second = { ...lostPeer, acceptsSend: true };
+  const { user } = open({ remoteStatus: async () => remembered(connectedPeer, second), setRemoteSend });
+  const [first, other] = within(await region("相手の PC")).getAllByRole("listitem");
+  await user.click(within(other!).getByRole("button", { name: "許可をやめる" }));
+  await user.click(within(first!).getByRole("button", { name: "許可する" }));
+  await user.click(inAllow("許可する"));
+  expect(setRemoteSend.mock.calls).toEqual([
+    [second.id, false],
+    [connectedPeer.id, true],
+  ]);
+});
+
+const sendFailure = "保存できませんでした";
+
+// 通知も描く。ダイアログは toggle で閉じて開き直せる。失敗は fail で起こす
+function openWithNotice(peer: RemoteView["peers"][number]) {
+  let fail: (e: unknown) => void = () => {};
+  const setRemoteSend = () => new Promise<void>((_, reject) => (fail = reject));
+  let toggle = () => {};
+  function Screen() {
+    const [shown, setShown] = useState(true);
+    useEffect(() => {
+      toggle = () => setShown((v) => !v);
+    }, []);
+    return (
+      <>
+        {shown && <RemoteDialog onOpenChange={() => {}} />}
+        <NoticeProbe />
+      </>
+    );
+  }
+  const user = userEvent.setup();
+  renderWithApi(<Screen />, { api: fakeApi({ remoteStatus: async () => remembered(peer), setRemoteSend }) });
+  return {
+    user,
+    toggle: () => act(async () => toggle()),
+    fail: () => act(async () => fail(new ApiError("conflict", sendFailure))),
+  };
+}
+
+test("許可の失敗は、確かめを開いていれば中に出し、閉じたあとは通知で知らせる", async () => {
+  const { user, fail } = openWithNotice(connectedPeer);
+  await askAllow(user);
+  await user.click(inAllow("許可する"));
+  await fail();
+  expect((await within(allowConfirm()).findByRole("alert")).textContent).toBe(sendFailure);
+  expect(notice()).toBe("");
+
+  await user.click(inAllow("許可する"));
+  await user.click(allowClose());
+  await waitFor(() => expect(allowShown()).toBeNull());
+  await fail();
+  await waitFor(() => expect(notice()).toBe(sendFailure));
+});
+
+test("やめる失敗は、開いていれば行にだけ出す", async () => {
+  const { user, fail } = openWithNotice(accepting);
+  await user.click(await stop());
+  await fail();
+  expect((await within(await peerRow()).findByRole("alert")).textContent).toBe(sendFailure);
+  expect(notice()).toBe("");
+});
+
+test("やめる返事の前に開き直すと押せないままで、失敗は通知で知らせる", async () => {
+  const { user, toggle, fail } = openWithNotice(accepting);
+  await user.click(await stop());
+  await toggle();
+  await toggle();
+  expect((await stop()).disabled).toBe(true);
+  await fail();
+  await waitFor(() => expect(notice()).toBe(sendFailure));
 });

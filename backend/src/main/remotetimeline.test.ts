@@ -97,8 +97,8 @@ function flows(open: () => Promise<Net>) {
     // 操作を渡さず、compose の既定の値で組み立てる
     const { a, b, sa, sb, aId, bId, lines } = await connected(n, {}, talked);
     expect(parsed(lines).filter((m) => m["type"] === "hello")).toMatchObject([
-      { operations: ["tasks", "timeline"] },
-      { operations: ["tasks", "timeline"] },
+      { operations: ["tasks", "timeline", "send"] },
+      { operations: ["tasks", "timeline", "send"] },
     ]);
     expect((await b.status()).peers[0]?.canReadTimeline).toBe(true);
 
@@ -111,7 +111,7 @@ function flows(open: () => Promise<Net>) {
 
     // アーカイブ済みは読めない
     expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId: leadOf(sa.archived) })).toEqual(
-      conflict("相手の PC にこのタスクはありません"),
+      conflict("相手の PC にこのタスクかエージェントはありません"),
     );
     await read(b, aId, leadOf(sa.shown));
     expect(lines.join("\n")).not.toContain(archivedSaid("a"));

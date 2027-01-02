@@ -296,7 +296,7 @@ describe("つなぐ", () => {
     expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
       { type: "paired" },
       // 許可していないので、この PC の名前は渡さない
-      { type: "hello", protocols: [1], name: "", operations: ["tasks", "timeline"] },
+      { type: "hello", protocols: [1], name: "", operations: ["tasks", "timeline", "send"] },
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
@@ -3742,10 +3742,10 @@ const messages = (sent: readonly string[]) => sent.map((line) => JSON.parse(line
 const tasksOnly: readonly remote.Operation[] = ["tasks"];
 
 describe("相手の会話", () => {
-  test("この版の hello の操作は tasks と timeline", async () => {
+  test("この版の hello の操作は tasks と timeline と send", async () => {
     await connected();
     const hello = messages(lastLink().dialed.sent).find((m) => m.type === "hello");
-    expect(hello).toMatchObject({ operations: ["tasks", "timeline"] });
+    expect(hello).toMatchObject({ operations: ["tasks", "timeline", "send"] });
   });
 
   test("会話が届き、大きい会話は分かれて届いてもつながる", async () => {
@@ -4513,6 +4513,8 @@ describe("鍵の再作成", () => {
 describe("送信の許可", () => {
   const notAllowable = "いまの状態ではできません: この相手の送信の許可は変更できません";
   const notSaved = "いまの状態ではできません: 送信の許可を保存できませんでした。もう一度試してください";
+  const notStopped =
+    "いまの状態ではできません: いまは送信を止めています。保存できなかったので、このまま tsumugi を開き直すと許可に戻ります。もう一度試してください";
   const allow = (p: PC, other: PC, on: boolean) => p.service.setSend(fingerprintOf(other), on);
   const accepts = (p: PC) => p.service.status().peers.map((peer) => peer.acceptsSend);
   const recorded = (p: PC) => [...p.store.repository.peers.values()].map((peer) => peer.acceptsSend);
@@ -4558,7 +4560,7 @@ describe("送信の許可", () => {
     const { a, b } = await connected();
     await allow(a, b, true);
     a.store.repository.failPeer = true;
-    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    await expect(allow(a, b, false)).rejects.toThrow(notStopped);
     expect([accepts(a), recorded(a)]).toEqual([[false], [true]]);
     a.service.stop();
     a.service.start();
@@ -4582,7 +4584,7 @@ describe("送信の許可", () => {
   async function offFailed(own: PC, other: PC) {
     await allow(own, other, true);
     own.store.repository.failPeer = true;
-    await expect(allow(own, other, false)).rejects.toThrow(notSaved);
+    await expect(allow(own, other, false)).rejects.toThrow(notStopped);
     own.store.repository.failPeer = false;
   }
 
@@ -4692,7 +4694,7 @@ describe("送信の許可", () => {
     expect(accepts(a)).toEqual([true, false]);
     await allow(a, c, true);
     a.store.repository.failPeer = true;
-    await expect(allow(a, b, false)).rejects.toThrow(notSaved);
+    await expect(allow(a, b, false)).rejects.toThrow(notStopped);
     expect(accepts(a)).toEqual([false, true]);
     a.store.repository.failPeer = false;
     await rejoin(a, c);
@@ -4814,6 +4816,29 @@ describe("相手に 1 通送る", () => {
   test("相手の操作に send が無ければ、canSend は false", async () => {
     const { a } = await pair(withSend, both);
     expect(canSend(a)).toEqual([false]);
+  });
+
+  test("知らない理由で断られたら受け付けられなかったと出し、同じ接続で次の送信ができる", async () => {
+    const a = pc("a", "a の名前", { operations: withSend });
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: withSend });
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    const requests = () => messages(peer.received).filter((m) => m.type === "request");
+    const send = (sendId: string) => a.service.send(peerOf(a).fingerprint, "x", "文", sendId);
+
+    const first = send("s1").catch((e: unknown) => e);
+    await settle();
+    await peer.send({ type: "refused", id: requests()[0]?.id, reason: "まだ知らない理由" });
+    expect(await first).toMatchObject({ message: "いまの状態ではできません: 相手の PC で受け付けられませんでした" });
+
+    const second = send("s2");
+    await clock.advance(1000);
+    await peer.send({ type: "response", id: requests()[1]?.id, body: "{}", last: true });
+    expect(await second).toBe("sent");
+    expect(peer.conn.isClosed).toBe(false);
   });
 
   test.each<[string, string, string, string]>([

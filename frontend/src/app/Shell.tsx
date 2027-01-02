@@ -6,6 +6,7 @@ import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
 import { OpenedRemoteConversation, OpenedRemoteHeader } from "../features/remote/OpenedRemote";
+import { createRemoteDrafts } from "../features/remote/remoteDrafts";
 import { useRemoteRequest } from "../features/remote/useRemote";
 import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
@@ -57,6 +58,7 @@ export function Shell() {
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
+  const [remoteDrafts] = useState(createRemoteDrafts);
   const panelShown = !remoteTarget && task !== null && (panelChoice ?? true);
 
   const toggleSidebar = useCallback(() => {
@@ -130,7 +132,7 @@ export function Shell() {
   let body;
   if (remoteTarget) {
     // 手元のツリーの状態によらず出す
-    body = <OpenedRemoteConversation target={remoteTarget} onLeave={viewing.leaveRemote} />;
+    body = <OpenedRemoteConversation target={remoteTarget} drafts={remoteDrafts} onLeave={viewing.leaveRemote} />;
   } else if (tree.isPending) {
     body = (
       <Center>

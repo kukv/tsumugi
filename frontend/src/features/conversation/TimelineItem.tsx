@@ -7,7 +7,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Message } from "../../ui/Message";
 import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
 import { AttachmentList } from "./AttachmentList";
-import { clock, Divider, Inset } from "./itemParts";
+import { clock, Divider, Inset, viaAuthor } from "./itemParts";
 import { Markdown } from "./Markdown";
 import { MessageEditor } from "./MessageEditor";
 import { PermissionCard } from "./PermissionCard";
@@ -16,13 +16,14 @@ import { WorkGroup } from "./WorkGroup";
 
 type Sender = { author: string; to?: string; tone: "user" | "lead" | "agent" };
 
-// メッセージの送り手と宛先の表示。user は from(空ならあなた)、assistant はこの会話の持ち主。
+// メッセージの送り手と宛先の表示。user は別の PC から届いた文(via)でなければ from(空ならあなた)、assistant はこの会話の持ち主。
 // 宛先は、エージェントが ws_msg で送った文(assistant)にだけ付ける
 function sender(agent: AgentView, agents: AgentView[], item: ItemView): Sender {
   if (item.role !== "user") {
     const to = item.to === "" ? undefined : displayName(item.to, agents);
     return { author: agentLabel(agent), to, tone: agent.role === "lead" ? "lead" : "agent" };
   }
+  if (item.via !== "") return { author: viaAuthor, tone: "user" };
   if (item.from === "") return { author: "あなた", tone: "user" };
   return { author: displayName(item.from, agents), tone: isLeadName(item.from) ? "lead" : "agent" };
 }
@@ -70,7 +71,7 @@ export function TimelineItem({
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
-      if (item.role === "user" && item.from === appSender) {
+      if (item.role === "user" && item.via === "" && item.from === appSender) {
         return (
           <Inset>
             <Banner tone="info">
@@ -81,7 +82,7 @@ export function TimelineItem({
           </Inset>
         );
       }
-      if (item.role === "user" && item.from === appToUserSender) {
+      if (item.role === "user" && item.via === "" && item.from === appToUserSender) {
         return (
           <Inset>
             <Banner tone="info">{item.text}</Banner>
@@ -114,6 +115,7 @@ export function TimelineItem({
           // 左右はバックエンドが決める(会話の持ち主へ送った側の発言が右)
           side={item.outgoing ? "right" : "left"}
           time={clock(item.at)}
+          note={item.via === "" ? undefined : `相手の名前: ${item.via}`}
           // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
           action={
@@ -133,8 +135,8 @@ export function TimelineItem({
             )
           }
         >
-          {/* あなたの発言は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
-          {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}
+          {/* あなたの発言と別の PC から届いた文は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
+          {item.role === "user" && (item.via !== "" || item.from === "") ? item.text : <Markdown source={item.text} />}
           {item.attachments.length > 0 && (
             <div className={cx(item.text !== "" && "mt-2")}>
               <AttachmentList

@@ -68,6 +68,17 @@ describe("TestRecap", () => {
   });
 });
 
+test("別の PC から届いた文の写しは、始め直しの要約でも、渡し直すまとめでも見分ける", () => {
+  const msg = { kind: "message", role: "user", to: "api" } as const;
+  const events = [
+    timelinetest.event({ ...msg, text: "手元の写し" }),
+    timelinetest.event({ ...msg, text: "届いた写し", via: "居間の PC" }),
+  ];
+  const want = "【利用者 → api】\n手元の写し\n\n【別の PC の利用者 → api】\n届いた写し";
+  expect(timeline.recap(events, "lead")).toBe(want);
+  expect(timeline.received(events)).toBe(want);
+});
+
 describe("Review Focus", () => {
   test("絵文字はコードポイントで数えて切る", () => {
     const got = timeline.digest([userMsg("🧵".repeat(2001))], "a");

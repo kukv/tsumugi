@@ -467,3 +467,24 @@ test("添付した画像は縮小表示、ほかのファイルは名前で出�
   expect(await screen.findByText("画面.png")).toBeTruthy();
   expect(gone.container.querySelector("img")).toBeNull();
 });
+
+// 送った PC の名前は相手が決めるので、この PC の送り手と同じ名前でも取り違えない
+test.each(["windows-pc", "あなた", "リード", "@tsumugi"])(
+  "別の PC(名前が %s)から届いた文は、「別の PC から」と名前の行を付けて、書いたまま出す",
+  async (name) => {
+    const [mine] = sampleTimeline.filter((it) => it.kind === "message");
+    // from があっても、via を先に見る
+    const timeline = async () => [{ ...mine, via: name, from: name, text: "**ここ**を直して" }];
+    renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline }) });
+
+    const sent = await screen.findByRole("article", { name: "別の PC から" });
+    expect(sent.getAttribute("data-side")).toBe("right");
+    expect(sent.textContent).toContain("**ここ**を直して");
+    const line = within(sent).getByText(`相手の名前: ${name}`);
+    // 名前の行は本文と分け、長ければ切る
+    expect(line.title).toBe(line.textContent);
+    expect(line.className.split(" ")).toContain("truncate");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.queryByText("アプリからエージェントへの通知")).toBeNull();
+  },
+);
