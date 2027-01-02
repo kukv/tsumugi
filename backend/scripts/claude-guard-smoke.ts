@@ -245,6 +245,8 @@ async function main(): Promise<void> {
     "write-outside": ["Write", { file_path: at("outside", "write.txt"), content: "x\n" }],
     "hook-error": ["Bash", { command: "echo x > hook-error.txt" }],
     "read-only": ["Bash", { command: readOnly }],
+    // アプリの道具は後から読み込まれるので、本物のモデルと同じく、先に ToolSearch で引く
+    "tool-search": ["ToolSearch", { query: "select:mcp__tsumugi__probe_echo", max_results: 1 }],
     tool: ["mcp__tsumugi__probe_echo", { text: toolText }],
     ...(onWindows
       ? {
