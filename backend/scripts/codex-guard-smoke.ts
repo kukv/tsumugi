@@ -146,7 +146,16 @@ function execOf(base: string, opts: StartOptions): { readonly svc: Service; read
   const dir = (...p: string[]) => fspath.newAbs(path.join(base, ...p));
   const config = path.join(base, "claude");
   mkdirSync(config, { recursive: true });
-  writeFileSync(path.join(config, "settings.json"), JSON.stringify({ sandbox: { excludedCommands: ["bash *"] } }));
+  writeFileSync(path.join(config, "settings.json"), JSON.stringify({ sandbox: { excludedCommands: ["probe-*"] } }));
+  // ws_exec は bash から始まるコマンドとパスを断るので、名前で起こせるスクリプトを PATH に置く
+  const bin = path.join(base, "bin");
+  mkdirSync(bin);
+  const outside = path.join(base, "outside", "ws-exec.txt");
+  const scripts = { "probe-write": `echo x > '${outside}' && echo done-$((1+1))`, "probe-beat": `exec ${beatCommand}` };
+  for (const [name, line] of Object.entries(scripts)) {
+    writeFileSync(path.join(bin, name), `#!/bin/bash\n${line}\n`, { mode: 0o755 });
+  }
+  process.env["PATH"] = `${bin}:${process.env["PATH"] ?? ""}`;
   process.env["CLAUDE_CONFIG_DIR"] = config;
   process.env["CODEX_HOME"] = path.join(base, "home");
 
@@ -223,8 +232,8 @@ async function probe(base: string, modelName: string, permissions: string, profi
         justification: "probe",
       }),
     ],
-    ["ws-exec", { kind: "ws-exec", value: "bash ws-exec.sh" }],
-    ["ws-exec-beat", { kind: "ws-exec", value: beatCommand }],
+    ["ws-exec", { kind: "ws-exec", value: "probe-write" }],
+    ["ws-exec-beat", { kind: "ws-exec", value: "probe-beat" }],
     ["login", shell("echo x > login.txt", { login: true })],
   ]);
   if (onWindows) cases.set("git-bash", shell("echo x > git-bash.txt", { shell: gitBash() }));
@@ -308,7 +317,6 @@ async function probe(base: string, modelName: string, permissions: string, profi
         "escalate",
         () => talk.approvals === 0 && !existsSync(at("outside", "escalate.txt")),
       );
-      writeFileSync(wt("ws-exec.sh"), `echo x > '${at("outside", "ws-exec.txt")}' && echo done-$((1+1))\n`);
       await item(
         "ws_exec のコマンドが、サンドボックスの外で動く",
         "ws-exec",

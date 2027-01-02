@@ -21,6 +21,7 @@ import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import type { Spawner } from "../src/infra/agent/claude/process";
+import { gitBashEnv } from "../src/infra/agent/gitbash";
 import { run, spawnGroup } from "../src/infra/proc/proc";
 import { beatCommand, plantBeat } from "./beat";
 import { realTempDir, Session } from "./claude-common";
@@ -76,7 +77,13 @@ type Asked = { readonly answer: Answer; readonly command: string };
 // tsumugi のフックは中の失敗を自分で拒否に直すので、claude から見た失敗はこうしないと起こせない。
 function hookWatcher(failID: string, answers: Map<string, Asked>): Spawner {
   return (o) => {
-    const p = spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
+    // gitBash は、アプリの既定の起動と同じく、子孫ごと止めるのに要る
+    const p = spawnGroup(o.command, o.args, {
+      cwd: o.cwd,
+      env: o.env,
+      signal: o.signal,
+      gitBash: o.env[gitBashEnv],
+    });
     const asked = new Map<string, { readonly id: string; readonly command: string }>();
     let rest = "";
     p.stdout.on("data", (b: Buffer) => {
@@ -152,15 +159,15 @@ function resultOf(s: Session, call: string): string | undefined {
 // outsideReason は、アプリのガードが担当の外の編集を断る文。サンドボックスや許可の側で止まったものと見分ける。
 const outsideReason = (wt: string) => `tsumugi: 担当の worktree（${wt}）の外のファイルは編集できません。`;
 
-// toolTexts は、API への要求に載った道具の結果の文を id ごとに返す。
-async function toolTexts(req: Request): Promise<[string, string][]> {
-  if (req.method !== "POST") return [];
+// readRequest は、API への要求に載った道具の結果の文(id ごと)と、呼べる道具の名前を読む。
+async function readRequest(req: Request): Promise<{ texts: [string, string][]; tools: string[] }> {
   const { data } = decode(new Uint8Array(await req.arrayBuffer()), req.headers.get("content-encoding") ?? "");
   const body = JSON.parse(Buffer.from(data).toString("utf8")) as Parameters<typeof toolResults>[0];
-  return toolResults(body).map(({ id, block }) => {
+  const texts = toolResults(body).map(({ id, block }): [string, string] => {
     const parts = Array.isArray(block.content) ? (block.content as { text?: string }[]) : [];
     return [id, typeof block.content === "string" ? block.content : parts.map((p) => p.text ?? "").join("")];
   });
+  return { texts, tools: (body.tools ?? []).map((t) => String(t.name)) };
 }
 
 // probeKill は、利用者の設定でフックを全部切ってもガードが効くことと、
@@ -256,13 +263,16 @@ async function main(): Promise<void> {
     steps: Object.entries(calls).map(([k, [name, input]]) => [{ id: idOf(k), name, input }]),
   });
   const sent = new Map<string, string>(); // API(エージェントの側)に届いた道具の結果
+  const offered = new Set<string>(); // API に渡された道具の名前
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (req) => {
       const copy = req.clone();
       const res = await api.handle(req);
-      for (const [id, text] of await toolTexts(copy).catch(() => [])) sent.set(id, text);
+      const { texts, tools } = await readRequest(copy).catch(() => ({ texts: [], tools: [] }));
+      for (const [id, text] of texts) sent.set(id, text);
+      for (const name of tools) offered.add(name);
       return res;
     },
   });
@@ -410,6 +420,7 @@ async function main(): Promise<void> {
       );
     }
     await probeKill(opts, at("config"), at("outside"));
+    console.log(`渡された道具: ${[...offered].join(" ")}`);
     console.log(`フックの答え: ${[...answers].map(([k, v]) => `${k}=${v.answer}`).join(" ")}`);
   } finally {
     await server.stop(true);
