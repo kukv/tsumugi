@@ -28,29 +28,19 @@ function powershell(command: string, env: NodeJS.ProcessEnv = {}): string {
   return spawnSync("powershell", args, { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } }).stdout;
 }
 
-// home で動かしているプロセスと、使った CPU の時間。2 度の記録で増えていれば遅いだけ、ほとんど増えていなければ止まっている
+// home で動かしているプロセスと、使った CPU の時間
 function processes(home: string): string {
   const command =
     'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:E2E_HOME) } | ForEach-Object { $type = if ($_.CommandLine -match "--type=(\\S+)") { $Matches[1] }; "$($_.ProcessId) $($_.Name) $type CPU $(($_.UserModeTime + $_.KernelModeTime) / 1e7) 秒" }';
   return powershell(`[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}`, { E2E_HOME: home });
 }
 
-// ポートが開くまで待ち、かかった時間を出す。遅ければ、途中と時間切れのときのプロセスも出す
-async function waitForPort(home: string): Promise<void> {
+// ポートが開くまで待ち、かかった時間を出す
+async function waitForPort(): Promise<void> {
   const started = Date.now();
-  const log = (what: string) => console.log(`起動から ${((Date.now() - started) / 1000).toFixed(1)} 秒: ${what}`);
-  const logProcesses = () => log(`ポート ${port} が開いていない\n${processes(home)}`);
-  const slow = setTimeout(logProcesses, startTimeoutMs / 2);
   const message = `ポート ${port} が開く(管理者で動かすなら、ci.yml と同じポリシーが要る)`;
-  try {
-    await expect.poll(isOpen, { timeout: startTimeoutMs, message }).toBe(true);
-    log(`ポート ${port} が開いた`);
-  } catch (e) {
-    logProcesses();
-    throw e;
-  } finally {
-    clearTimeout(slow);
-  }
+  await expect.poll(isOpen, { timeout: startTimeoutMs, message }).toBe(true);
+  console.log(`起動から ${((Date.now() - started) / 1000).toFixed(1)} 秒: ポート ${port} が開いた`);
 }
 
 // 起動し直したときは、前の WebView2 が少しのあいだ残る。空かなければ、何が残っているかを出す
@@ -134,8 +124,8 @@ export const windows: Platform = {
     return { file: path.join(dir, "tsumugi", "bin", "launcher.exe"), env };
   },
 
-  connect: async (pid, home) => {
-    await waitForPort(home);
+  connect: async (pid) => {
+    await waitForPort();
     const browser = await chromium.connectOverCDP(endpoint);
     const connected = Date.now();
     const context = browser.contexts()[0];
@@ -159,6 +149,13 @@ export const windows: Platform = {
       },
     };
   },
+
+  places: (home) => ({
+    data: path.join(home, "Roaming", "dev.kukv.tsumugi"),
+    log: path.join(home, "Local", "dev.kukv.tsumugi", "logs"),
+  }),
+
+  processes,
 
   // 起動に失敗して親だけが先に終わっていても残さないよう、親子でなく、コマンドラインに home があるかで探す
   killAll: (home) => {

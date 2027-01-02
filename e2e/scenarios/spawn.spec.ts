@@ -1,9 +1,6 @@
 import { test } from "../app/app";
 import { button, region } from "../app/screen";
-import { createTask, seeReply, send } from "./steps";
-
-// 偽の claude に、アプリの道具を呼ばせる文
-const call = (tool: string, args: Record<string, string>) => `道具 ${tool} ${new URLSearchParams(args)}`;
+import { call, createTask, seeReply, send } from "./steps";
 
 test("リードがエージェントを作り、エージェントの報告がリードに届く", async ({ app }) => {
   const { screen, home } = app;

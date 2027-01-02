@@ -534,7 +534,7 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 |---|---|---|---|
 | Enter で送る。変換中の Enter で送らない（画面の判断） | 両方 | 確認済み | `Composer.test.tsx`「Enter で送り、入力欄が空になる」「変換中の Enter では送らない」 |
 | 実際の日本語の変換で、確定の Enter が送信にならない | 両方 | 自動(未) | E2E。jsdom では、WebKit と WebView2 の変換の動きは分からない |
-| 入力欄に打ったり貼ったりした引用符などが、変わらずに送られる | macOS | 自動(未) | E2E。macOS の CI で、アクセシビリティから値を入れたときに `"` の 1 つが `”` に変わった（2027-01-03）。キーで打ったときと貼ったときにも起きるかは、まだ確かめていない |
+| 入力欄に打った引用符などが、打ったとおりに送られる | macOS | 自動(未) | TSUMUGI-44。今は、キーで打つと `"`、`'`、`--`、`...`、文の頭の小文字が OS の自動の置き換えで変わって送られる。貼り付けと Windows では変わらない（CI、2027-01-03）。置き換えを止める修正と一緒に E2E を足す |
 | 貼り付け、添付、ドロップ（画面の判断） | 両方 | 確認済み | `Composer.test.tsx`「選んだファイルを付け、文が空でも送れる。送ると添付も消える」「貼り付けた画像とファイルは添付にし、書式つきの文字と一緒の画像は文字として貼る」「ドロップしたファイルを付け、フォルダは断る」 |
 | OS のクリップボードからの貼り付け、選んだファイルの添付、ファイルのドラッグ | 両方 | 自動(未) | E2E |
 | OS のフォルダ選びのダイアログ（「置き場所を追加」「選択」） | 両方 | 自動(未) | E2E |
@@ -549,7 +549,7 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | ボタンの位置。Windows の閉じる・最大化・最小化のボタン | 両方 | 自動(未) | E2E |
 | 窓の見た目 | 両方 | 自動(未) | 記録した画面を AI のレビューが見る |
 | `ws_launch` の許可、起動、停止の手順 | 両方 | 確認済み | `app/launch/service.test.ts`「初めてのコマンドだけ確かめ、同じリポジトリの次の起動では確かめない」「許可されなければ、起動も保存もしない」、`infra/launch/launch.test.ts`「止めると、子のプロセスも止まる」 |
-| `ws_launch` を画面から通しで動かす | 両方 | 自動(未) | E2E |
+| `ws_launch` を画面から通しで動かす | 両方 | 確認済み | `launch.spec.ts`「ws_launch は初めてのコマンドだけ許可を求め、起動したものを止められる」 |
 | `ws_exec` の照らし方と停止 | macOS | 確認済み | `app/exec/service.test.ts`「ガード、外したもの、拒否したもの、rules の順に照らす」「取り消すと、コマンドを止めてから返る」 |
 | `ws_exec` を本物の Codex が呼び、サンドボックスの外で動く。中断で止まる | macOS | 自動(未) | `codex-guard` |
 | 落とした dmg を初めて開くときの確認 | macOS | 保証しない | OS の側の動き |
@@ -558,7 +558,7 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | 起動し、置き場所を決めてワークスペースとタスクを作り、会話する | 両方 | 確認済み | `setup.spec.ts`「初回の設定からタスクを作り、送った文に返事が出る」 |
 | 許可の確認に答える | 両方 | 確認済み | `permission.spec.ts`「許可の確認に答えると、続きが進む」 |
 | `ws_spawn` でエージェントを作り、`ws_msg` の報告がリードに届く | 両方 | 確認済み | `spawn.spec.ts`「リードがエージェントを作り、エージェントの報告がリードに届く」 |
-| `ws_branch` などほかの道具を通しで動かす | 両方 | 自動(未) | E2E |
+| `ws_branch` などほかの道具を通しで動かす | 両方 | 確認済み | `tools.spec.ts`「リードがエージェントの spec を承認し、閉じ、開き直し、削除できる。リポを足してブランチを切れる」 |
 | アプリを強制終了して開き直すと、会話が残り、続きを送れる | 両方 | 確認済み | `restart.spec.ts`「返事の途中で強制終了して開き直しても、会話が残り、続きを送れる」 |
 | 会話の途中で claude だけが落ちると、エラーが出て、次の送信で続きから動く | 両方 | 確認済み | `crash.spec.ts`「会話の途中で claude が落ちると、エラーが出て、次の送信で続きから動く」 |
 | 止めたあとに claude とその子が残らない | 両方 | 確認済み | `claude-guard`「ターンの途中で強制で止めても、コマンドが残らない」。Windows は `claude/process.test.ts`「ProcessStopKillsJob」も |
@@ -573,8 +573,8 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | PowerShell の道具を使わせない | Windows | 確認済み | `claude/hook.test.ts`「PowerShell の道具は拒否」 |
 | Git Bash が無ければ起動を断る | Windows | 確認済み | `gitbash.test.ts`「どこにも無い」。Scoop で入れた git だけだと見つからないので、`CLAUDE_CODE_GIT_BASH_PATH` で指す（6.4 節） |
 | npm で入れた claude（`claude.cmd`）で、起動と停止が動き、引数が崩れない | Windows | 自動(未) | `claude-guard`。動かなければ、ネイティブのインストーラを要件として README に書く |
-| 状態が `%AppData%\dev.kukv.tsumugi`、ログが `%LOCALAPPDATA%\dev.kukv.tsumugi\logs` に残る | Windows | 自動(未) | E2E |
-| tsumugi を 2 つ開いたときの動き | 両方 | 自動(未) | E2E。断る仕組みは無い（リモート接続だけは、先に開いた 1 つに限る） |
+| 状態が `%AppData%\dev.kukv.tsumugi`、ログが `%LOCALAPPDATA%\dev.kukv.tsumugi\logs` に残る | Windows | 確認済み | `setup.spec.ts`「初回の設定からタスクを作り、送った文に返事が出る」。macOS の場所も同じテストで見る |
+| tsumugi をもう 1 つ開くと、2 つ目は開かず、先の窓が前に出る | 両方 | 自動(未) | TSUMUGI-45。今は 2 つ目も開き（両方の OS）、あとから保存した側が、もう片方の変更を `state.json` から消す（macOS の CI で確認、2027-01-03）。リモート接続だけは、先に開いた 1 つに限る。直す修正と一緒に E2E を足す |
 | `release.yml` のビルドと zip、`bucket/v<版>` のブランチと PR | Windows | 確認済み | v2027.01.02.003 のリリースと PR #196 |
 
 ## 8. 作る順番

@@ -10,6 +10,8 @@ import { windows } from "./windows";
 
 // アプリの片づけの上限(10 秒)より長くする
 const stopTimeoutMs = 20_000;
+// 起動がこれより遅ければ、この間隔で、何が動いているかも出す
+const slowStartMs = 5_000;
 const late = "終わらない";
 
 // 動いているアプリの窓につないだもの
@@ -28,7 +30,11 @@ export type Platform = {
   // 動かしてよいかを確かめ、起動するものと環境変数を返す。1 つのテストの中の起動し直しでも呼ぶ
   prepare(home: string): Promise<{ file: string; env: Record<string, string> }>;
   // home で起動したアプリ(pid)の窓を操作できるようになるまで待つ
-  connect(pid: number, home: string): Promise<Connection>;
+  connect(pid: number): Promise<Connection>;
+  // アプリが状態とログを置く、その OS の決まった場所
+  places(home: string): { data: string; log: string };
+  // テストのアプリと、それが起こしたものの一覧。使った CPU の時間も入れる
+  processes(home: string): string;
   // テストのアプリと、それが起こしたものを強制終了し、止めたものを返す
   killAll(home: string): string;
   // 一時的なホームの外に残る、画面の好みを消す
@@ -39,6 +45,7 @@ const platform: Platform = process.platform === "win32" ? windows : macos;
 
 class App {
   readonly home: string;
+  readonly places: { data: string; log: string };
   #connection: Connection | undefined;
   #launcher: ChildProcess | undefined;
   #exited: Promise<number | null> = Promise.resolve(null);
@@ -46,6 +53,7 @@ class App {
 
   constructor(home: string) {
     this.home = home;
+    this.places = platform.places(home);
   }
 
   // 起動し直すとつなぎ直すので、使うたびに今の窓へ渡す
@@ -64,6 +72,10 @@ class App {
 
   async start(): Promise<void> {
     const { file, env } = await platform.prepare(this.home);
+    const started = Date.now();
+    const log = (what: string) => console.log(`起動から ${((Date.now() - started) / 1000).toFixed(1)} 秒: ${what}`);
+    // 記録のあいだに CPU の時間が増えていれば遅いだけ、ほとんど増えていなければ止まっている
+    const logProcesses = () => log(`まだ画面を操作できない\n${platform.processes(this.home)}`);
     const launcher = spawn(file, { env, stdio: ["ignore", "pipe", "pipe"] });
     this.#launcher = launcher;
     for (const stream of [launcher.stdout, launcher.stderr]) {
@@ -79,10 +91,19 @@ class App {
     const early = this.#exited.then((code) => {
       throw new Error(`アプリが起動の途中で終わりました(終了コード ${code})`);
     });
-    const connecting = platform.connect(launcher.pid ?? 0, this.home);
+    const connecting = platform.connect(launcher.pid ?? 0);
     // 負けたほうがあとで投げても、処理されない reject にしない
     for (const p of [early, connecting]) p.catch(() => {});
-    this.#connection = await Promise.race([connecting, early]);
+    const slow = setInterval(logProcesses, slowStartMs);
+    try {
+      this.#connection = await Promise.race([connecting, early]);
+      log("画面を操作できる");
+    } catch (e) {
+      logProcesses();
+      throw e;
+    } finally {
+      clearInterval(slow);
+    }
   }
 
   async stop(): Promise<void> {
