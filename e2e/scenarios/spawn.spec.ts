@@ -1,9 +1,9 @@
 import { test } from "../app/app";
-import { article, button } from "../app/screen";
-import { createTask, seeReply, seeText, send } from "./steps";
+import { button, region } from "../app/screen";
+import { createTask, seeReply, send } from "./steps";
 
 // 偽の claude に、アプリの道具を呼ばせる文
-const call = (tool: string, args: Record<string, string>) => `道具 ${tool} ${JSON.stringify(args)}`;
+const call = (tool: string, args: Record<string, string>) => `道具 ${tool} ${new URLSearchParams(args)}`;
 
 test("リードがエージェントを作り、エージェントの報告がリードに届く", async ({ app }) => {
   const { screen, home } = app;
@@ -13,7 +13,7 @@ test("リードがエージェントを作り、エージェントの報告が�
   await send(screen, call("ws_spawn", { repo: "app", title, branch: "fix-greeting", instruction }));
 
   await screen.see(button(`${title} のメニュー`));
-  // リードの会話に、エージェントの発言として出て、リードの claude にも渡っている
-  await seeText(screen, "直し終わりました", article(title));
+  // リードの会話に、エージェントから届いたこととして出て、リードの claude にも渡っている
+  await screen.see(region("会話"), button(`作業 1 件 メッセージを受信 ${title} 直し終わりました`));
   await seeReply(screen, "受け取りました: ［app より］直し終わりました");
 });

@@ -66,13 +66,13 @@ const tools = (handle: (args: Readonly<Record<string, string>>) => Promise<strin
 
 test("道具を呼び、その答えを許可の答えと取り違えない", async () => {
   const echo = tools(async (args) => `${args["text"]} を受け付けました`);
-  const { said } = await talk(['道具 ws_echo {"text":"許可"}', "許可をください"], echo);
+  const { said } = await talk(["道具 ws_echo text=許可", "許可をください"], echo);
   expect(said).toEqual(["道具の結果: 許可 を受け付けました", "許可されました"]);
 });
 
 test("道具の途中で届いた発言は、答え終わってから読む", async () => {
   const { said } = await talk(
-    ['道具 ws_echo {"text":"a"}', "次"],
+    ["道具 ws_echo text=a", "次"],
     tools(async () => "済み"),
   );
   expect(said).toEqual(["道具の結果: 済み", "受け取りました: 次"]);

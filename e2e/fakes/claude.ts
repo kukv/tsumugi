@@ -1,6 +1,6 @@
 // 偽の claude コマンド。bun build --compile で実行ファイルにする。Agent SDK と標準入出力で話し、受け取った文をそのまま返す。
 // 本物と同じく、1 つの発言に答え終わってから次の発言を読む。文に次の言葉があれば、決まったことをしてから返す(上から順に見る)。
-//   道具 <名前> <JSON>  アプリの道具(MCP)を JSON の引数で呼び、結果を返す
+//   道具 <名前> <引数>  アプリの道具(MCP)を呼び、結果を返す。引数は URL の検索と同じ形(JSON だと、macOS の入力欄が引用符を変えることがある)
 //   落ちて              途中まで答え、ターンを終えずに落ちる
 //   前の発言            このセッションで 1 つ前に受け取った文を返す
 //   許可                許可を求め、答えを待ってから結果を返す
@@ -100,8 +100,8 @@ async function callTool(name: string, args: Answer): Promise<string> {
 }
 
 async function answerTo(text: string, previous: string | undefined, signal: AbortSignal): Promise<string> {
-  const call = /道具 (\w+) (\{.*\})/s.exec(text);
-  if (call !== null) return `道具の結果: ${await callTool(call[1], JSON.parse(call[2]) as Answer)}`;
+  const call = /道具 (\w+) (\S+)/.exec(text);
+  if (call !== null) return `道具の結果: ${await callTool(call[1], Object.fromEntries(new URLSearchParams(call[2])))}`;
   if (text.includes("落ちて")) {
     sayText("途中まで");
     process.stderr.write("偽の claude が落ちました\n");
