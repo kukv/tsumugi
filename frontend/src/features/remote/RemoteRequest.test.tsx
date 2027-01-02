@@ -615,14 +615,16 @@ describe("ほかのものが開いているとき", () => {
       },
     ],
     [
-      "設定のダイアログ",
+      "設定画面",
       async ({ user }) => {
         await user.click(screen.getByRole("button", { name: "設定" }));
-        const dialog = await screen.findByRole("dialog", { name: "設定" });
-        const remote = await within(dialog).findByRole<HTMLInputElement>("checkbox", { name: /リモート接続/ });
+        const nav = screen.getByRole("navigation", { name: "設定の分類" });
+        await user.click(within(nav).getByRole("button", { name: "リモート接続" }));
+        const page = await screen.findByRole("region", { name: "リモート接続" });
+        const remote = within(page).getByRole<HTMLInputElement>("checkbox", { name: "リモート接続" });
         await user.click(remote);
         return () => {
-          expect(dialog.isConnected).toBe(true);
+          expect(page.isConnected).toBe(true);
           expect(remote.checked).toBe(false);
           expect(focused()).toBe(remote);
         };

@@ -12,7 +12,7 @@ import { useWindowFocused } from "./useWindowFocused";
 
 // いま出すワークスペース・タスク・エージェントを決め、切り替える。シェルで 1 回だけ使う。
 // 「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
-export function useViewing() {
+export function useViewing(hidden: boolean, onOpenWhileHidden: (open: () => void) => void) {
   const { api } = useApp();
   const tree = useTree();
   const { seen, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
@@ -22,35 +22,44 @@ export function useViewing() {
   // 開いている相手の会話。保存せず、手元の「最後に見ていたもの」にも書かない。無ければ手元の会話
   const [remoteTarget, setRemoteTarget] = useState<RemoteTarget | null>(null);
   useAgentEvents((target) => {
-    setOpenTarget(target);
-    // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
-    setRenamingTaskId((id) => (id === target.taskId ? id : null));
+    const open = () => {
+      setOpenTarget(target);
+      // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
+      setRenamingTaskId((id) => (id === target.taskId ? id : null));
+    };
+    if (hidden) onOpenWhileHidden(open);
+    else open();
   });
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
-  const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
-  // 通知では、手元がその会話に変わってから相手の会話を離れる。先に離れると、間の描画で前の手元の会話を見たことになる。
-  // effect でなく描画中に合わせるので、間の描画は出ない
-  if (remoteTarget && openTarget && openTarget.agentId === agent?.id) setRemoteTarget(null);
+  const lastSeen = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
+  // 通知先が揃えば、最後に見ていた会話を経由せずに出す。設定から移るときも、前の会話の完了を消さない
+  const notice = useMemo(() => {
+    if (hidden || !openTarget) return null;
+    const task = workspaces.flatMap((w) => w.tasks).find((t) => t.id === openTarget.taskId);
+    const agent = task?.agents.find((a) => a.id === openTarget.agentId);
+    const workspace = workspaces.find((w) => w.name === task?.workspace);
+    return workspace && task && agent ? { workspace, task, agent } : null;
+  }, [hidden, openTarget, workspaces]);
+  const { workspace, task, agent } = notice ?? lastSeen;
+  // ツリーに通知の会話が出るまでは、相手の会話を出したまま待つ
+  if (remoteTarget && notice) setRemoteTarget(null);
   const windowFocused = useWindowFocused();
   // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき。相手の会話の間は手元を見ていない
   const viewingTaskId =
-    !remoteTarget && windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
+    !hidden && !remoteTarget && windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
   const doneTaskIds = useDoneTasks(tree.data, viewingTaskId);
   const workspaceName = workspace?.name ?? null;
 
-  // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
-  // 開いているダイアログは入力中かもしれないので閉じない
+  // 通知からも、最後に見た会話を保存する。開いているダイアログは入力中かもしれないので閉じない
   useEffect(() => {
-    const t = workspaces.flatMap((w) => w.tasks).find((x) => x.id === openTarget?.taskId);
-    const a = t?.agents.find((x) => x.id === openTarget?.agentId);
-    if (t && a) seeTask(t, a);
-  }, [openTarget, workspaces, seeTask]);
+    if (notice) seeTask(notice.task, notice.agent);
+  }, [notice, seeTask]);
   const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
 
   // 出している会話をバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
   // 出ないだけなので、画面には出さない
-  const viewingAgentId = remoteTarget ? "" : (agent?.id ?? "");
+  const viewingAgentId = hidden || remoteTarget ? "" : (agent?.id ?? "");
   useEffect(() => {
     api.setViewing(viewingAgentId).catch(() => {});
   }, [api, viewingAgentId]);
@@ -107,7 +116,7 @@ export function useViewing() {
     agent,
     doneTaskIds,
     // 出している会話で、通知から送る確認
-    focusRequestId: openTarget && openTarget.agentId === agent?.id ? openTarget.requestId : null,
+    focusRequestId: !hidden && openTarget && openTarget.agentId === agent?.id ? openTarget.requestId : null,
     clearOpenTarget,
     openAgent,
     openTask,

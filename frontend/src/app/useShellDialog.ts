@@ -3,7 +3,7 @@ import type { AgentView, TaskView, WorkspaceView } from "../api/client";
 
 // 開くダイアログ。対象は ID か名前で持ち、描くたびにツリーから引く
 export type DialogTarget =
-  | { kind: "newTask" | "newWorkspace" | "settings" | "remote" }
+  | { kind: "newTask" | "newWorkspace" | "remote" }
   | { kind: "closeTask" | "archiveTask"; taskId: string }
   | { kind: "closeAgent"; agentId: string }
   | { kind: "deleteAgents"; agentIds: string[] }
@@ -11,7 +11,7 @@ export type DialogTarget =
 
 // 開いているダイアログと、その対象
 export type OpenDialog =
-  | { kind: "newWorkspace" | "settings" | "remote" }
+  | { kind: "newWorkspace" | "remote" }
   | { kind: "closeTask" | "archiveTask"; task: TaskView }
   | { kind: "closeAgent"; agent: AgentView }
   | { kind: "deleteAgents"; agents: AgentView[] }
@@ -28,7 +28,6 @@ function resolve(
     case "remote":
       return remote ? { kind: target.kind } : null;
     case "newWorkspace":
-    case "settings":
       return { kind: target.kind };
     case "newTask":
       return current && { kind: target.kind, workspace: current };

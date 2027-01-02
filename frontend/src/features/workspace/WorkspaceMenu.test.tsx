@@ -15,6 +15,7 @@ function open(workspaces: WorkspaceView[], current: WorkspaceView | null = works
     onNew: vi.fn(),
     onClose: vi.fn(),
     onEditPolicy: vi.fn(),
+    onOpenSettings: vi.fn(),
     onOpenPolicy: vi.fn(),
     onToggleSpecReview: vi.fn(),
     onToggleSandbox: vi.fn(),
@@ -48,7 +49,7 @@ const rows = () =>
       return copy.textContent?.replace(/\s+/g, " ").trim();
     });
 
-test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・名前の変更・方針・spec の承認・サンドボックス・閉じるを置く", () => {
+test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・名前の変更・方針・spec の承認・サンドボックス・設定・削除を置く", () => {
   open(sampleTree);
   expect(rows()).toEqual([
     "home-lab 対応待ち 2 ⌘1",
@@ -59,6 +60,7 @@ test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
+    "ワークスペースの設定",
     "home-lab を削除",
   ]);
   expect(
@@ -112,6 +114,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
+    "ワークスペースの設定",
     "home-lab を削除",
   ]);
 
@@ -123,6 +126,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
+    "ワークスペースの設定",
     "home-lab を削除",
   ]);
   expect(within(menu()).getByText("見つかりません")).toBeTruthy();
@@ -136,7 +140,7 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
   expect(screen.getByRole("textbox", { name: "絞り込み" })).toHaveProperty("value", "");
-  expect(rows()).toHaveLength(13);
+  expect(rows()).toHaveLength(14);
 });
 
 test("「新しいワークスペース」と「<名前> を閉じる」", async () => {

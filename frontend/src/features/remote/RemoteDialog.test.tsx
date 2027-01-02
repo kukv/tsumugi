@@ -231,20 +231,20 @@ const unreachable = "いまの状態ではできません: 相手の PC に届�
 test("閉じたあとに成功しても、何も起こさない", async () => {
   const { user, resolve } = await sendAndClose();
   await user.click(screen.getByRole("button", { name: "設定" }));
-  const dialog = await screen.findByRole("dialog", { name: "設定" });
+  const heading = await screen.findByRole("heading", { name: "設定" });
   await resolve();
-  expect(screen.getByRole("dialog", { name: "設定" })).toBe(dialog);
+  expect(screen.getByRole("heading", { name: "設定" })).toBe(heading);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(notice()).toBe("");
 });
 
-test("閉じたあとに失敗したら、理由を通知に出す。開いているダイアログは変えない", async () => {
+test("閉じたあとに失敗したら、理由を通知に出す。開いている設定画面は変えない", async () => {
   const { user, reject } = await sendAndClose();
   await user.click(screen.getByRole("button", { name: "設定" }));
-  const dialog = await screen.findByRole("dialog", { name: "設定" });
+  const heading = await screen.findByRole("heading", { name: "設定" });
   await reject(new ApiError("conflict", unreachable));
   await waitFor(() => expect(notice()).toBe(unreachable));
-  expect(screen.getByRole("dialog", { name: "設定" })).toBe(dialog);
+  expect(screen.getByRole("heading", { name: "設定" })).toBe(heading);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

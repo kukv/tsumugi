@@ -17,6 +17,7 @@ const meta: Meta<typeof WorkspaceMenu> = {
     onNew: () => {},
     onClose: () => {},
     onEditPolicy: () => {},
+    onOpenSettings: () => {},
     onOpenPolicy: () => {},
     onToggleSpecReview: () => {},
     onToggleSandbox: () => {},

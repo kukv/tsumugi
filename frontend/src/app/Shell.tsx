@@ -1,5 +1,5 @@
-import { Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { type MouseEvent, type ReactNode, useCallback, useRef, useState } from "react";
+import { ArrowLeft, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { type MouseEvent, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
@@ -8,20 +8,24 @@ import { SidePanel } from "../features/conversation/SidePanel";
 import { OpenedRemoteConversation, OpenedRemoteHeader } from "../features/remote/OpenedRemote";
 import { createRemoteDrafts } from "../features/remote/remoteDrafts";
 import { useRemoteRequest } from "../features/remote/useRemote";
+import { DiscardDialog } from "../features/settings/DiscardDialog";
+import { type SettingsPage, SettingsView } from "../features/settings/SettingsView";
 import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { taskActivity } from "../features/workspace/taskStatus";
+import { useWorkspaceActions } from "../features/workspace/useWorkspaceActions";
 import { WaitingMenu } from "../features/workspace/WaitingMenu";
 import { waitingMembers } from "../features/workspace/workspaceOrder";
 import { BarButton } from "../ui/BarButton";
 import { Button } from "../ui/Button";
 import { cx } from "../ui/cx";
-import { drag } from "../ui/drag";
+import { drag, noDrag } from "../ui/drag";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
+import { isComposing } from "../ui/keys";
 import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
 import { useApp } from "./AppProviders";
@@ -39,11 +43,31 @@ import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 // 何を出すかは useViewing、開いているダイアログは useShellDialog が決める
 export function Shell() {
   const { platform } = useApp();
-  const viewing = useViewing();
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [pendingExit, setPendingExit] = useState<{ after?: () => void } | null>(null);
+  const settingsShown = settingsPage !== null;
+
+  const closeSettings = (after?: () => void) => {
+    setPendingExit(null);
+    setSettingsDirty(false);
+    setSettingsPage(null);
+    after?.();
+  };
+  const leaveSettings = (after?: () => void) => {
+    if (settingsDirty) {
+      setPendingExit({ after });
+    } else {
+      closeSettings(after);
+    }
+  };
+
+  const viewing = useViewing(settingsShown, leaveSettings);
   const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace, remoteTarget } = viewing;
   // 読み込み中と読めないときは、オフと同じに扱う
   const remote = useSettings().data?.remote ?? false;
   const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace, remote);
+  const { openPolicy } = useWorkspaceActions();
   const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
@@ -55,6 +79,24 @@ export function Shell() {
   const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const switcherRef = useRef<HTMLButtonElement>(null);
+  const settingsMain = useRef<HTMLElement>(null);
+  const settingsTrigger = useRef<HTMLElement | null>(null);
+  const conversationMain = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    if (settingsShown) {
+      settingsMain.current?.focus();
+    } else if (settingsTrigger.current) {
+      const trigger = settingsTrigger.current;
+      settingsTrigger.current = null;
+      (trigger.isConnected ? trigger : conversationMain.current)?.focus();
+    }
+  }, [settingsShown]);
+
+  const openSettings = (page: SettingsPage, trigger: HTMLElement | null) => {
+    settingsTrigger.current = trigger ?? conversationMain.current;
+    setSettingsPage(page);
+  };
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
@@ -81,7 +123,7 @@ export function Shell() {
   const requested = useRemoteRequest() !== null;
   const dialogOpen = dialog !== null || requested;
   useShortcuts({
-    busy: dialogOpen || (openMenus > 0 && !switcherOpen),
+    busy: settingsShown || dialogOpen || (openMenus > 0 && !switcherOpen),
     menuOpen: openMenus > 0,
     workspaces,
     onToggleSidebar: toggleSidebar,
@@ -125,6 +167,7 @@ export function Shell() {
       onOpenChange={setSwitcherOpen}
       onPick={selectWorkspace}
       onOpenDialog={openDialog}
+      onOpenSettings={(name) => openSettings({ kind: "workspace", name }, switcherRef.current)}
       buttonRef={switcherRef}
     />
   );
@@ -156,7 +199,7 @@ export function Shell() {
         composerRef={composerRef}
         focusRequestId={viewing.focusRequestId}
         onFocused={viewing.clearOpenTarget}
-        dialogOpen={dialogOpen || openMenus > 0}
+        dialogOpen={settingsShown || dialogOpen || openMenus > 0}
       />
     );
   } else {
@@ -192,12 +235,65 @@ export function Shell() {
   // 全画面で macOS の帯が出ているあいだは、隠れる分だけ画面全体を下げる。
   // 帯を出したまま全画面を抜けると 0 が届かないことがあるので、全画面のときだけ使う
   const offset = fullscreen ? covered : 0;
+  const frameStyle = { marginTop: offset, height: `calc(100% - ${offset}px)` };
 
   return (
     <PopoverCounter value={countMenus}>
+      {settingsPage && (
+        <div style={frameStyle} className="flex bg-glass p-1.5">
+          <main
+            ref={settingsMain}
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-pane bg-surface shadow-pane outline-none"
+            onKeyDown={(e) => {
+              if (
+                e.key !== "Escape" ||
+                e.defaultPrevented ||
+                dialogOpen ||
+                openMenus > 0 ||
+                pendingExit ||
+                !e.currentTarget.contains(e.target as Node) ||
+                isComposing(e.nativeEvent)
+              )
+                return;
+              leaveSettings();
+            }}
+          >
+            <div
+              style={{ ...drag, paddingLeft: lead }}
+              className="flex h-11 shrink-0 items-center gap-3 border-b border-line pr-3"
+            >
+              <Button
+                size="sm"
+                variant="ghost"
+                style={noDrag}
+                onClick={(e) => {
+                  e.currentTarget.focus();
+                  leaveSettings();
+                }}
+              >
+                <ArrowLeft aria-hidden="true" className="size-3.5" />
+                戻る
+              </Button>
+              <h1 className="m-0 text-ui font-semibold">設定</h1>
+            </div>
+            <WarningBanner />
+            <SettingsView
+              page={settingsPage}
+              onPage={setSettingsPage}
+              workspaces={workspaces}
+              onDirtyChange={setSettingsDirty}
+              onOpenDialog={openDialog}
+              onOpenPolicy={(name) => openPolicy.mutate(name)}
+            />
+          </main>
+        </div>
+      )}
+      {/* 設定から戻ったとき、発言の編集とスクロール位置が残るようにする */}
       <div
-        style={{ marginTop: offset, height: `calc(100% - ${offset}px)` }}
-        className={cx("relative flex gap-1.5 bg-glass p-1.5", sidebarShown && "pl-0")}
+        hidden={settingsShown}
+        style={frameStyle}
+        className={cx("relative gap-1.5 bg-glass p-1.5", settingsShown ? "hidden" : "flex", sidebarShown && "pl-0")}
       >
         {/* 上端のボタンは欄の外に重ね、欄を開閉しても開閉のボタンを動かさない。ボタンの間もつかめるようにする */}
         <div style={{ ...drag, left: lead }} className="absolute top-3.5 z-10 flex">
@@ -246,7 +342,12 @@ export function Shell() {
             onSelectRemote={viewing.openRemote}
             doneTaskIds={viewing.doneTaskIds}
             onSelect={openAgent}
-            onSettings={() => openDialog({ kind: "settings" })}
+            onSettings={() =>
+              openSettings(
+                { kind: "general" },
+                document.activeElement instanceof HTMLElement ? document.activeElement : null,
+              )
+            }
             onRemote={remote ? () => openDialog({ kind: "remote" }) : undefined}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
@@ -255,6 +356,7 @@ export function Shell() {
         )}
         {/* tabIndex は、ダイアログを開いた元のボタンが消えたときに、フォーカスを受け取るため(ui/useRestoreFocus) */}
         <main
+          ref={conversationMain}
           tabIndex={-1}
           className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-pane bg-surface shadow-pane outline-none"
         >
@@ -279,7 +381,7 @@ export function Shell() {
               )
             )}
           </div>
-          <WarningBanner />
+          {!settingsShown && <WarningBanner />}
           {body}
         </main>
         {panelShown && <SidePanel task={task} agent={agent} onOpen={(a) => openAgent(task, a)} />}
@@ -293,17 +395,26 @@ export function Shell() {
             />
           </div>
         )}
-
-        <ShellDialogs
-          dialog={dialog}
-          onClose={closeDialog}
-          onOpenTask={openTask}
-          onArchiveTask={(t) => archive.mutate(t.id)}
-          onCloseAgent={(a) => closeAgent.mutate(a.id)}
-          onWorkspaceCreated={selectWorkspace}
-          onWorkspaceClosed={viewing.leaveClosedWorkspace}
-        />
       </div>
+      {pendingExit && (
+        <DiscardDialog onCancel={() => setPendingExit(null)} onDiscard={() => closeSettings(pendingExit.after)} />
+      )}
+
+      <ShellDialogs
+        dialog={dialog}
+        onClose={closeDialog}
+        onOpenTask={(t) => {
+          if (settingsShown) leaveSettings(() => openTask(t));
+          else openTask(t);
+        }}
+        onArchiveTask={(t) => archive.mutate(t.id)}
+        onCloseAgent={(a) => closeAgent.mutate(a.id)}
+        onWorkspaceCreated={selectWorkspace}
+        onWorkspaceClosed={(name) => {
+          viewing.leaveClosedWorkspace(name);
+          setSettingsPage((page) => (page?.kind === "workspace" && page.name === name ? { kind: "general" } : page));
+        }}
+      />
     </PopoverCounter>
   );
 }

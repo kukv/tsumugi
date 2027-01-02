@@ -1,4 +1,4 @@
-import { Archive, FilePen, FileText, Pencil, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
+import { Archive, FilePen, FileText, Pencil, Plus, Settings, Shield, ShieldCheck, ShieldOff } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -29,6 +29,7 @@ type Props = RowsProps & {
   onToggleSpecReview: (name: string, on: boolean) => void;
   onToggleSandbox: (name: string, on: boolean) => void;
   onRename: (name: string) => void;
+  onOpenSettings: (name: string) => void;
 };
 
 // ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの名前の変更・方針・spec の承認とサンドボックスの切り替え・閉じる操作も入れる
@@ -46,6 +47,7 @@ export function WorkspaceMenu({
   onToggleSpecReview,
   onToggleSandbox,
   onRename,
+  onOpenSettings,
 }: Props) {
   const { platform } = useApp();
   // Windows の claude はサンドボックスに対応していないので、切り替えさせない
@@ -82,6 +84,9 @@ export function WorkspaceMenu({
             onSelect={() => onToggleSandbox(current.name, !current.sandbox)}
           >
             {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックス: オン" : "サンドボックス: オフ"}
+          </PopoverItem>
+          <PopoverItem icon={Settings} onSelect={() => onOpenSettings(current.name)}>
+            ワークスペースの設定
           </PopoverItem>
           <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
             {current.title} を削除
