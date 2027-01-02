@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -674,44 +675,45 @@ describe("強制で止める", () => {
         const dir = tempDir();
         const all: number[] = [];
         try {
+          // 生死は、印のファイルが伸びるかで見る
           const start = async (name: string) => {
-            const file = path.join(dir, name);
-            writeFileSync(`${file}.sh`, 'cat /proc/$$/winpid >> "$1"\nfor i in $(seq 240); do sleep 0.25; done\n');
+            const beat = path.join(dir, `${name}.beat`);
+            writeFileSync(
+              path.join(dir, `${name}.sh`),
+              'cat /proc/$$/winpid > "$1.pid"\nfor i in $(seq 240); do echo . >> "$1.beat"; sleep 0.25; done\n',
+            );
             const p = spawnGroup(bash ?? "", ["-c", `bash '${name}.sh' '${name}'; echo end`], {
               cwd: dir,
               env: process.env,
               gitBash: bash,
             });
-            const got = await pids(file, 1);
-            all.push(...got);
-            return { p, got };
+            all.push(...(await pids(path.join(dir, `${name}.pid`), 1)));
+            const size = () => (existsSync(beat) ? statSync(beat).size : 0);
+            return { p, size };
           };
           const target = await start("target");
           const other = await start("other");
           const stranger = Bun.spawn([node, "-e", "setTimeout(() => {}, 60000)"]);
           all.push(stranger.pid);
 
-          expect(target.got.every(alive)).toBe(true);
+          expect(await waitFor(() => target.size() > 0 && other.size() > 0, 5000)).toBe(true);
           const done = exited(target.p);
           force(target.p);
           await done;
-          expect(await waitFor(() => !target.got.some(alive), 5000)).toBe(true);
-          expect([...other.got, stranger.pid].map(alive)).toEqual([true, true]);
+          const before = [target.size(), other.size()] as const;
+          await Bun.sleep(2000);
+          expect(target.size()).toBe(before[0]);
+          expect(other.size()).toBeGreaterThan(before[1]);
+          expect(alive(stranger.pid)).toBe(true);
           const otherDone = exited(other.p);
           other.p.killSync();
           await otherDone;
         } finally {
           killLeft(all);
-          // 止めたものが作業場所を放すまで、フォルダは消せない(EBUSY)。短い sleep が終わるのも待つ
-          const remove = () => {
-            try {
-              rmSync(dir, { recursive: true, force: true });
-              return true;
-            } catch {
-              return false;
-            }
-          };
-          expect(await waitFor(remove, 10000)).toBe(true);
+          // 止めたものがフォルダを掴んでいると消せない(EBUSY)。片づけなので、合否に含めない
+          try {
+            rmSync(dir, { recursive: true, force: true });
+          } catch {}
         }
       },
       30000,

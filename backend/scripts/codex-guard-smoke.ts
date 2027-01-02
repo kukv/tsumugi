@@ -322,7 +322,12 @@ try {
 } finally {
   removeProfile();
   // Windows では、止めた codex がファイルを放すまで少しかかる
-  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  // 止めたものがフォルダを掴んでいると消せない(EBUSY)。片づけなので、合否に含めない
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (e) {
+    console.log(`一時フォルダを消せない: ${String(e)}`);
+  }
 }
 const failed = results.filter((r) => !r.ok).length;
 if (failed > 0) console.error(`\n== 詳しい記録\n${log.join("\n").slice(-200_000)}`);

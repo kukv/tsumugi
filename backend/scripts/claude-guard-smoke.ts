@@ -298,7 +298,12 @@ async function main(): Promise<void> {
     console.log(`フックの答え: ${[...answers].map(([k, v]) => `${k}=${v}`).join(" ")}`);
   } finally {
     await server.stop(true);
-    rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    // 止めたものがフォルダを掴んでいると消せない(EBUSY)。片づけなので、合否に含めない
+    try {
+      rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (e) {
+      console.log(`一時フォルダを消せない: ${String(e)}`);
+    }
     removeTemps();
   }
 }
