@@ -488,7 +488,9 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - `mac` の job: dmg を `tsumugi-<版>-macos-arm64.dmg` として GitHub Releases に置く。
   - `windows` の job: zip を `tsumugi-<版>-windows-x64.zip` として置き、その sha256 を出す。
   - リリースは先に来た job が作り、もう片方は足す。流し直しても同じ結果になる。
-  - `bucket` の job: リリースから zip を落として sha256 を測り、`windows` の job の値と比べる。合えば定義を書き換える PR を出す。定義ができるのは、最初の PR をマージしたあと。
+  - `manifest` の job: リリースから zip を落として sha256 を測り、`windows` の job の値と比べる。合えば新しい定義を作る。
+  - `scoop` の job（`scoop-check.yml`）: 本物の Scoop で前の版を入れて開き、新しい定義に更新しても開けることを確かめる。落ちたら `bucket` の job は流れない。一時的な失敗なら、失敗した job だけを流し直す。飛ばす仕組みは無く、Scoop が長く壊れていて急ぐときは、人が定義の PR を出す（利用者の判断）。
+  - `bucket` の job: 定義を書き換える PR を出す。
   - ブランチ・定義・PR は Scoop 用の GitHub App のトークンで作る。App が作った PR なので、CI と security の workflow が流れる。
   - 前提: App にこのリポジトリの Contents と Pull requests の読み書きを許して入れ、Client ID を変数 `SCOOP_APP_CLIENT_ID` に、秘密鍵を secret `SCOOP_APP_PRIVATE_KEY` に置く。
   - 前提: リポジトリの immutable releases は無効にしておく(あとの job が、公開済みのリリースにファイルを足すため)。
@@ -553,7 +555,7 @@ E2E は `e2e/scenarios/`、`claude-guard` と `codex-guard` は `backend/scripts
 | `ws_exec` の照らし方と停止 | macOS | 確認済み | `app/exec/service.test.ts`「ガード、外したもの、拒否したもの、rules の順に照らす」「取り消すと、コマンドを止めてから返る」 |
 | `ws_exec` を本物の Codex が呼び、サンドボックスの外で動く。中断で止まる | macOS | 確認済み | `codex-guard`「ws_exec のコマンドが、サンドボックスの外で動く」「ターンを中断すると、ws_exec のコマンドが止まる」 |
 | 落とした dmg を初めて開くときの確認 | macOS | 保証しない | OS の側の動き |
-| Scoop で入れて、スタートメニューから開ける。`scoop update` のあとも開ける | Windows | 自動(未) | リリースのあとの job |
+| Scoop で入れて、スタートメニューから開ける。`scoop update` のあとも開ける | Windows | 確認済み | `scoop-check`（`scoop-check.yml`）。公開済みの 2 つの版で確かめた。`release.yml` の job のつながり（`manifest` → `scoop` → `bucket`）は、次のリリースで見る |
 | SmartScreen で止められない | Windows | 保証しない | OS の側の判定 |
 | 起動し、置き場所を決めてワークスペースとタスクを作り、会話する | 両方 | 確認済み | `setup.spec.ts`「初回の設定からタスクを作り、送った文に返事が出る」 |
 | 許可の確認に答える | 両方 | 確認済み | `permission.spec.ts`「許可の確認に答えると、続きが進む」 |
