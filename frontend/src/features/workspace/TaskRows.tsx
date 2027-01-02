@@ -11,19 +11,21 @@ import { deleteCheckQuery } from "../task/closeCheck";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { agentLabel, statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
-import { focusRing, MenuButton, Row } from "./SidebarRow";
+import { type Depth, focusRing, MenuButton, Row } from "./SidebarRow";
 import { visibleAgents } from "./taskSections";
 import { taskActivity } from "./taskStatus";
 import { waitingCount } from "./workspaceOrder";
 
 export type TaskRowsProps = {
   task: TaskView;
+  // タスクの行の字下げ。下の行は 1 段深くする
+  depth: 1 | 2;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
   // 完了(作業が終わり、まだ見ていない)のタスク
   doneTaskIds: string[];
   works: ReadonlyMap<string, CurrentWorkView>;
-  // 開いている「クローズ済み」と「アーカイブ済み」。絞り込みで行が外れても残すので、一覧が持つ
+  // 開いている「クローズ済み」と「アーカイブ済み」。親をたたんでも残すので、一覧が持つ
   isOpened: (key: string) => boolean;
   toggleOpened: (key: string) => void;
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
@@ -34,6 +36,7 @@ export type TaskRowsProps = {
 // タスクの行と、その下に並ぶリードとエージェントの行
 export function TaskRows({
   task,
+  depth,
   selectedTaskId,
   selectedAgentId,
   doneTaskIds,
@@ -56,16 +59,16 @@ export function TaskRows({
     const work = a && (a.status === "starting" || a.status === "working" || a.status === "waiting") && works.get(a.id);
     return work ? { detail: work.text, detailTitle: work.detail } : {};
   };
-  const agentRow = (agent: AgentView, indent: boolean, note: ReactNode = <StatusNote status={agent.status} />) => (
+  const below = (depth + 1) as Depth;
+  const agentRow = (agent: AgentView, at: Depth, note: ReactNode = <StatusNote status={agent.status} />) => (
     <li key={agent.id}>
       <Row
         rowId={`agent:${agent.id}`}
-        indent={indent}
+        depth={at}
+        minor
         glyph={<StatusGlyph status={agent.status} />}
         label={agent.title}
-        // 表示名の無いエージェントは、label がもう worktree の名前
-        sub={agent.title === agent.name ? undefined : agent.name}
-        // 切れた名前を確かめられるようにする
+        // 切れた名前と worktree の名前を確かめられるようにする。表示名が無ければ、label がもう worktree の名前
         tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
         note={note}
         {...detailOf(agent)}
@@ -89,6 +92,7 @@ export function TaskRows({
   return (
     <li className="flex flex-col gap-px">
       <Row
+        depth={depth}
         rowId={`task:${task.id}`}
         glyph={<StatusGlyph status={status} />}
         label={task.title}
@@ -100,39 +104,49 @@ export function TaskRows({
         onClick={() => onSelect(task, counterpart)}
         menu={<TaskMenu task={task} trigger={<MenuButton aria-label={`${task.title} のメニュー`} />} {...actions} />}
       />
-      {(lead || open.length > 0) && (
-        <ul className="m-0 flex list-none flex-col gap-px p-0">
-          {lead && (
-            <li>
-              {/* 選んだ印は、上のタスクの行に付ける */}
-              <Row
-                indent
-                glyph={<StatusGlyph status={lead.status} />}
-                label={agentLabel(lead)}
-                note={<StatusNote status={lead.status} />}
-                {...detailOf(lead)}
-                selected={false}
-                onClick={() => onSelect(task, lead)}
-              />
-            </li>
+      {(lead || open.length > 0 || closed.length > 0) && (
+        // 縦の線は、タスクの印の下に、下の行の最後まで引く
+        <div
+          className={cx(
+            "relative flex flex-col gap-px before:pointer-events-none before:absolute before:inset-y-0 before:z-10 before:w-px before:bg-line",
+            depth === 1 ? "before:left-[43px]" : "before:left-[59px]",
           )}
-          {open.map((a) => agentRow(a, true))}
-        </ul>
-      )}
-      {closed.length > 0 && (
-        <div className="pl-5">
-          <Disclosure
-            quiet
-            open={isOpened(`closed:${task.id}`)}
-            onOpenChange={() => toggleOpened(`closed:${task.id}`)}
-            summary={<span>クローズ済み {closed.length}</span>}
-          >
-            <ClosedAgents
-              agents={closed}
-              row={(a, note) => agentRow(a, false, note)}
-              onDeleteAll={() => onDeleteAgents(closed)}
-            />
-          </Disclosure>
+        >
+          <ul className="m-0 flex list-none flex-col gap-px p-0">
+            {lead && (
+              <li>
+                {/* 選んだ印は、上のタスクの行に付ける */}
+                <Row
+                  depth={below}
+                  minor
+                  glyph={<StatusGlyph status={lead.status} />}
+                  label={agentLabel(lead)}
+                  note={<StatusNote status={lead.status} />}
+                  {...detailOf(lead)}
+                  selected={false}
+                  onClick={() => onSelect(task, lead)}
+                />
+              </li>
+            )}
+            {open.map((a) => agentRow(a, below))}
+          </ul>
+          {closed.length > 0 && (
+            <div className={depth === 1 ? "pl-11" : "pl-[60px]"}>
+              <Disclosure
+                quiet
+                flush
+                open={isOpened(`closed:${task.id}`)}
+                onOpenChange={() => toggleOpened(`closed:${task.id}`)}
+                summary={<span>クローズ済み {closed.length}</span>}
+              >
+                <ClosedAgents
+                  agents={closed}
+                  row={(a, note) => agentRow(a, 0, note)}
+                  onDeleteAll={() => onDeleteAgents(closed)}
+                />
+              </Disclosure>
+            </div>
+          )}
         </div>
       )}
     </li>

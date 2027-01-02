@@ -8,7 +8,7 @@ import {
   sampleTeamTask,
   sampleTree,
 } from "../../testing/samples";
-import { collapsedBadge, filterWorkspaces, groupSections, visibleAgents } from "./taskSections";
+import { collapsedBadge, groupSections, visibleAgents } from "./taskSections";
 
 const group = (id: string, title: string) => ({ id, title });
 const inGroup = (task: TaskView, groupId: string, title = task.title): TaskView => ({
@@ -97,33 +97,4 @@ test.each<[string, TaskView[], string[], ReturnType<typeof collapsedBadge>]>([
   ["どれも無い", [task("1", "idle")], [], null],
 ])("たたんだ行の件数: %s", (_, tasks, done, badge) => {
   expect(collapsedBadge(tasks, done)).toEqual(badge);
-});
-
-const tree = [
-  {
-    ...ws(
-      [group("a", "認証まわり"), group("b", "空")],
-      [inGroup(sampleTask, "a", "Login"), inGroup(sampleTask, "", "renovate")],
-    ),
-    name: "lab",
-    title: "Home-Lab",
-    archivedTasks: [inGroup(sampleTask, "", "古い Login")],
-  },
-  { ...sampleTree[1], title: "仕事", tasks: [inGroup(sampleTask, "", "集計")], archivedTasks: [] },
-];
-const titles = (all: WorkspaceView[]) =>
-  all.map((w) => [w.title, w.groups.map((g) => g.title), w.tasks.map((t) => t.title), w.archivedTasks.length]);
-
-test.each<[string, string, unknown]>([
-  ["ワークスペースに当たれば中を全部残す", "home", [["Home-Lab", ["認証まわり", "空"], ["Login", "renovate"], 1]]],
-  ["グループに当たればその中を全部残す", "認証", [["Home-Lab", ["認証まわり"], ["Login"], 0]]],
-  ["タスクは大文字と小文字を区別せず、アーカイブ済みも当てる", "LOGIN", [["Home-Lab", ["認証まわり"], ["Login"], 1]]],
-  ["未分類のタスクだけ", "renov", [["Home-Lab", [], ["renovate"], 0]]],
-  ["どれにも当たらない", "zzz", []],
-])("絞り込み: %s", (_, query, expected) => {
-  expect(titles(filterWorkspaces(tree, query))).toEqual(expected);
-});
-
-test("空白だけの絞り込みは元のまま返す", () => {
-  expect(filterWorkspaces(tree, "  ")).toBe(tree);
 });

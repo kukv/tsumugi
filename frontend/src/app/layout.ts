@@ -1,10 +1,11 @@
 // 画面の列の幅(px)。会話は conversation を下回らせない
-const rail = 60;
+// 左端の列は、macOS の信号ボタン(左端 20〜80)が収まる幅
+export const rail = 84;
 const list = 300;
 const conversation = 480;
 const panel = 290;
 // 列の間と右端の余白
-const gap = 6;
+export const gap = 6;
 
 type Columns = { list: boolean; panel: boolean };
 

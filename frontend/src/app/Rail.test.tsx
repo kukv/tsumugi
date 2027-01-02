@@ -15,6 +15,7 @@ function renderRail(remote?: number) {
       items={items}
       current="tasks"
       lowered
+      divided
       onSelect={handlers.onSelect}
       onSettings={handlers.onSettings}
       remote={remote === undefined ? undefined : { connected: remote, onOpen: handlers.onOpen }}

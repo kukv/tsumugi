@@ -11,6 +11,8 @@ type Props = {
   current: RailView;
   // 信号ボタンが重なる分、上端を空ける
   lowered: boolean;
+  // 隣の一覧との間に縦の線を引くか
+  divided: boolean;
   onSelect: (view: RailView) => void;
   onSettings: () => void;
   // リモート接続の設定がオンのときだけ渡す
@@ -18,7 +20,7 @@ type Props = {
 };
 
 // 左端の機能の列。項目を足せば、一覧に出すものが増える
-export function Rail({ items, current, lowered, onSelect, onSettings, remote }: Props) {
+export function Rail({ items, current, lowered, divided, onSelect, onSettings, remote }: Props) {
   const connected = remote?.connected ?? 0;
   const note = connected === 0 ? "" : connected === 1 ? " 接続中" : ` ${connected} 台接続中`;
   return (
@@ -26,7 +28,13 @@ export function Rail({ items, current, lowered, onSelect, onSettings, remote }: 
       role="group"
       aria-label="機能"
       style={drag}
-      className={cx("flex w-[60px] shrink-0 flex-col items-center gap-1 pb-1", lowered ? "pt-[52px]" : "pt-3")}
+      // 枠の余白の分だけ上下に伸ばす。右の縦の線は、会話の見出しの下の横線の高さ(余白 6px + 見出し 44px の下端の 1px)から窓の下端まで引く
+      className={cx(
+        "relative -my-1.5 flex w-[84px] shrink-0 flex-col items-center gap-1 pb-2.5",
+        divided &&
+          "after:pointer-events-none after:absolute after:top-[49px] after:right-0 after:bottom-0 after:w-px after:bg-line",
+        lowered ? "pt-[58px]" : "pt-[18px]",
+      )}
     >
       {items.map((item) => (
         <RailButton

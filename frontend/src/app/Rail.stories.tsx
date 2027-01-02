@@ -12,6 +12,7 @@ const meta: Meta<typeof Rail> = {
     ],
     current: "tasks",
     lowered: true,
+    divided: true,
     onSelect: () => {},
     onSettings: () => {},
   },

@@ -118,29 +118,113 @@ test("⌘2 で 2 番目のワークスペースへ移り、そのあとも ⌘1 
   expect(await currentWorkspace("home-lab")).toBeTruthy();
 });
 
-const filter = () => screen.getByRole("textbox", { name: "絞り込み" });
+const searchBox = () => screen.getByRole("combobox", { name: "検索" });
+const option = (name: string | RegExp) => screen.findByRole("option", { name });
 const press = (user: User, keys: string) => user.keyboard(keys);
 
-test("⌘O で一覧の絞り込みにフォーカスが移り、もう一度押しても閉じない。一覧を閉じていれば開く", async () => {
+// ⌘O で検索を出し、打って、欄にフォーカスがある状態にする
+async function openSearch(user: User, text = "") {
+  await press(user, "{Meta>}o{/Meta}");
+  await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+  if (text) await user.keyboard(text);
+}
+
+test("⌘O で検索が出て欄にフォーカスが入り、Esc で閉じると元の場所に戻る。一覧は開閉しない", async () => {
   const { user } = await start();
-  await press(user, "{Meta>}o{/Meta}");
-  await waitFor(() => expect(document.activeElement).toBe(filter()));
-  await press(user, "{Meta>}o{/Meta}");
-  expect(document.activeElement).toBe(filter());
-  expect(screen.queryByRole("dialog")).toBeNull();
+  const composer = await composerFocused("warden-tf");
+  await openSearch(user);
+  await user.keyboard("{Escape}");
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(composer));
 
   await user.click(button("サイドバー"));
+  await openSearch(user);
   expect(screen.queryByRole("navigation")).toBeNull();
-  await press(user, "{Meta>}o{/Meta}");
-  await waitFor(() => expect(document.activeElement).toBe(filter()));
 });
 
-test("対応待ちを出している間に ⌘O を押すと、タスクの一覧に戻して絞り込みへ移る", async () => {
+test.each([false, true])("検索のボタン(一覧を閉じている: %s)から開き、閉じるとボタンに戻る", async (closed) => {
+  const { user } = await start();
+  if (closed) await user.click(button("サイドバー"));
+  fireEvent.click(button("検索"));
+  await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+  await user.keyboard("{Escape}");
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button("検索")));
+});
+
+test("↑↓ で選び、Enter でタスクの会話を開いて、入力欄にフォーカスが移る", async () => {
+  const { user } = await start();
+  await openSearch(user, "login");
+  expect((await option(/^fix-warden-login/)).getAttribute("aria-selected")).toBe("true");
+  await user.keyboard("{ArrowDown}");
+  expect((await option(/^feat\/login/)).getAttribute("aria-selected")).toBe("true");
+  await user.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}{ArrowDown}{Enter}");
+  await noDialog();
+  expect(await heading("feat/login")).toBeTruthy();
+  await composerFocused("harbor");
+});
+
+test("クリックで、いま開いているタスクを選んでも入力欄にフォーカスが移る", async () => {
+  const { user } = await start();
+  await openSearch(user, "fix-warden");
+  await user.click(await option(/^fix-warden-login/));
+  await noDialog();
+  await composerFocused("warden-tf");
+});
+
+test("ワークスペースを選ぶと、⌘2 と同じくそこへ移る", async () => {
+  const { user } = await start();
+  await openSearch(user, "task-mgmt");
+  await user.keyboard("{Enter}");
+  await noDialog();
+  expect(await currentWorkspace("task-mgmt")).toBeTruthy();
+  await composerFocused("harbor");
+});
+
+test("グループを選ぶと、閉じていた一覧を出し、親を開いて行にフォーカスを置く。会話は変えない", async () => {
+  localStorage.setItem("tsumugi.collapsed", '["ws:home-lab"]');
+  const { user } = await start();
+  await user.click(button("サイドバー"));
+  await openSearch(user, "認証");
+  await user.keyboard("{Enter}");
+  await noDialog();
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-row")).toBe("group:auth-group"));
+  expect(sidebar()).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "fix-warden-login" })).toBeTruthy();
+});
+
+test("対応待ちを出している間にグループを選ぶと、タスクの一覧に戻る", async () => {
   const { user } = await start();
   await user.click(button("対応待ち 2 件"));
-  await press(user, "{Meta>}o{/Meta}");
-  await waitFor(() => expect(document.activeElement).toBe(filter()));
+  await openSearch(user, "認証");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-row")).toBe("group:auth-group"));
   expect(screen.queryByRole("heading", { name: "対応待ち" })).toBeNull();
+});
+
+test.each([[{ isComposing: true }], [{ keyCode: 229 }]])("変換中(%o)の Enter と Esc は効かない", async (composing) => {
+  const { user } = await start();
+  await openSearch(user, "feat");
+  await option(/^feat\/login/);
+  fireEvent.keyDown(searchBox(), { key: "Enter", ...composing });
+  fireEvent.keyDown(searchBox(), { key: "Escape", ...composing });
+  expect(searchBox()).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 1, name: "feat/login" })).toBeNull();
+});
+
+test("当たらなければ「見つかりません」を出す", async () => {
+  const { user } = await start();
+  await openSearch(user);
+  expect(screen.queryByText("見つかりません")).toBeNull();
+  await user.keyboard("zzz");
+  expect(await screen.findByText("見つかりません")).toBeTruthy();
+});
+
+test("ワークスペースが 1 つも無くても、⌘O で検索が出る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [] }) });
+  await screen.findByText("ワークスペースを作成しましょう");
+  await openSearch(user);
 });
 
 test("一覧を閉じると、開閉と新しいタスクとワークスペースのアイコンが見出しの左に残り、アイコンから切り替えられる", async () => {
@@ -168,7 +252,7 @@ test("⌘⇧S で一覧を開閉する。消える場所にあったフォーカ
   const keys = () => press(user, "{Meta>}{Shift>}S{/Shift}{/Meta}");
   const toggle = button("サイドバー");
 
-  filter().focus();
+  act(() => button("home-lab の開閉").focus());
   await keys();
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(document.activeElement).toBe(toggle);
@@ -191,6 +275,7 @@ test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ 
   await composerFocused("warden-tf");
   const toggle = button("サイドバー");
   expect(toggle.getAttribute("title")).toBe("サイドバー Ctrl+Shift+S");
+  expect(button("検索").getAttribute("title")).toBe("検索 Ctrl+O");
 
   await press(user, "{Meta>}{Shift>}S{/Shift}{/Meta}");
   expect(sidebar()).toBeTruthy();
@@ -200,7 +285,9 @@ test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ 
   expect(sidebar()).toBeTruthy();
 
   await press(user, "{Control>}o{/Control}");
-  await waitFor(() => expect(document.activeElement).toBe(filter()));
+  await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+  await user.keyboard("{Escape}");
+  await noDialog();
 
   await press(user, "{Control>}2{/Control}");
   expect(await currentWorkspace("task-mgmt")).toBeTruthy();
@@ -208,13 +295,10 @@ test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ 
   expect(await currentWorkspace("home-lab")).toBeTruthy();
 });
 
-test.each([
-  ["mac", "88px"],
-  ["windows", "74px"],
-] as const)("%s の開閉のボタンの左端は %s", async (platform, left) => {
+test.each(["mac", "windows"] as const)("%s の開閉のボタンは、左端の列の右に置く", async (platform) => {
   renderWithApi(<Shell />, { platform });
   await composerFocused("warden-tf");
-  expect(button("サイドバー").parentElement?.style.left).toBe(left);
+  expect(button("サイドバー").parentElement?.style.left).toBe("98px");
 });
 
 const waitingHeading = () => screen.queryByRole("heading", { name: "対応待ち" });
@@ -823,7 +907,7 @@ test("ワークスペースのメニューは、見ているワークスペー�
   await waitFor(() => expect(document.activeElement).toBe(button("ワークスペース home-lab")));
 });
 
-test("ワークスペースのメニューを開いているあいだ、⌘⇧S は効かず、⌘O はメニューを閉じて絞り込みへ移る", async () => {
+test("ワークスペースのメニューを開いているあいだ、⌘⇧S は効かず、⌘O はメニューを閉じて検索を出す", async () => {
   const { user } = await start();
   const menu = await openSwitcher(user);
   await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
@@ -831,8 +915,11 @@ test("ワークスペースのメニューを開いているあいだ、⌘⇧S 
   expect(menu.contains(document.activeElement)).toBe(true);
 
   await user.keyboard("{Meta>}o{/Meta}");
+  await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+  expect(screen.queryByRole("dialog", { name: "ワークスペース" })).toBeNull();
+  await user.keyboard("{Escape}");
   await noDialog();
-  await waitFor(() => expect(document.activeElement).toBe(filter()));
+  await waitFor(() => expect(document.activeElement).toBe(button("ワークスペース home-lab")));
 });
 
 test.each([[{ isComposing: true }], [{ keyCode: 229 }]])("変換中(%o)の ⌘2 では移らない", async (composing) => {
@@ -894,7 +981,7 @@ test.each([
   expect(button("設定")).toHaveProperty("disabled", false);
 });
 
-test("全画面では開閉のボタンが左に寄り、帯が出ているあいだは画面全体がその分だけ下がる", async () => {
+test("全画面でも開閉のボタンの位置は変わらず、帯が出ているあいだは画面全体がその分だけ下がる", async () => {
   let emit: (change: Partial<WindowFrame>) => void = () => {};
   renderWithApi(<Shell />, {
     windowFrame: (onChange) => {
@@ -905,10 +992,10 @@ test("全画面では開閉のボタンが左に寄り、帯が出ているあ�
   await composerFocused("warden-tf");
   const lead = () => button("サイドバー").parentElement?.style.left;
   const root = screen.getByRole("main").parentElement as HTMLElement;
-  expect(lead()).toBe("88px");
+  expect(lead()).toBe("98px");
 
   act(() => emit({ fullscreen: true }));
-  expect(lead()).toBe("74px");
+  expect(lead()).toBe("98px");
   act(() => emit({ covered: 60 }));
   expect(root.style.marginTop).toBe("60px");
   expect(root.style.height).toBe("calc(100% - 60px)");
@@ -1479,7 +1566,7 @@ test("重ねた一覧は、タスクを作ったあとに閉じる", async () =>
 
 test("重ねた一覧は ⌘2 で移ると閉じ、中にあったフォーカスは入力欄へ移る", async () => {
   const { user } = await startPeek();
-  act(() => screen.getByRole("textbox", { name: "絞り込み" }).focus());
+  act(() => button("home-lab の開閉").focus());
   await press(user, "{Meta>}2{/Meta}");
   expect(await heading("feat/login")).toBeTruthy();
   expect(list()).toBeNull();
@@ -1520,7 +1607,7 @@ test("一覧や右のパネルの中のフォーカスは、窓を狭めて隠�
   );
   resize(1100);
   expect(document.activeElement).toBe(button("右のパネル"));
-  act(() => screen.getByRole("textbox", { name: "絞り込み" }).focus());
+  act(() => button("home-lab の開閉").focus());
   resize(800);
   expect(document.activeElement).toBe(button("サイドバー"));
 });

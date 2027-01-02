@@ -107,12 +107,24 @@ test("相手のタスクの行を押すとリードの会話が開き、エー�
   expect(within(sidebar()).queryByRole("button", { name: /^lead/ })).toBeNull();
   expect(within(sidebar()).getByRole("button", { name: /クローズ済み 1/ })).toBeTruthy();
 
-  await user.click(await row(/^API shop-api/));
+  const agent = await row(/^API/);
+  expect(agent.getAttribute("title")).toBe("API（shop-api）");
+  await user.click(agent);
 
   await waitFor(() => expect(remoteTimeline).toHaveBeenLastCalledWith(peer.id, sampleTeamAgent.id));
   expect(current()).toHaveLength(1);
-  expect(current()[0]).toContain("shop-api");
+  expect(current()[0]).toContain("API");
   expect((await remoteRow()).getAttribute("aria-current")).toBeNull();
+});
+
+test("検索で相手の PC のタスクを選ぶと、リードの会話が開く", async () => {
+  const { user, remoteTimeline } = await start();
+  await user.keyboard("{Meta>}o{/Meta}");
+  await user.type(await screen.findByRole("combobox", { name: "検索" }), "相手の集計");
+  await user.click(await screen.findByRole("option", { name: /^相手の集計/ }));
+
+  expect(await heading("相手の集計")).toBeTruthy();
+  expect(remoteTimeline).toHaveBeenLastCalledWith(peer.id, sampleLead.id);
 });
 
 test("開いている間は、右の欄とそのボタン、タスクのメニュー、手元の入力欄が無い", async () => {

@@ -47,17 +47,3 @@ export function collapsedBadge(tasks: TaskView[], doneTaskIds: string[]): Badge 
 }
 
 export const matches = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-
-// 当たった行と、その親だけを残す。親に当たれば中は全部残す
-export function filterWorkspaces(all: WorkspaceView[], query: string): WorkspaceView[] {
-  if (query.trim() === "") return all;
-  return all.flatMap((w) => {
-    if (matches(w.title, query)) return [w];
-    const hit = new Set(w.groups.filter((g) => matches(g.title, query)).map((g) => g.id));
-    const tasks = w.tasks.filter((t) => hit.has(t.groupId) || matches(t.title, query));
-    const archivedTasks = w.archivedTasks.filter((t) => matches(t.title, query));
-    const groups = w.groups.filter((g) => hit.has(g.id) || tasks.some((t) => t.groupId === g.id));
-    if (groups.length === 0 && tasks.length === 0 && archivedTasks.length === 0) return [];
-    return [{ ...w, groups, tasks, archivedTasks }];
-  });
-}

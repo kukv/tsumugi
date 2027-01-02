@@ -1,4 +1,4 @@
-import { useEffect, useId } from "react";
+import { useId } from "react";
 import { errorMessage, type RemoteAgentView, type RemoteTaskView, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
@@ -7,8 +7,7 @@ import { Spinner } from "../../ui/Spinner";
 import { StatusGlyph } from "../../ui/StatusGlyph";
 import { statusLabel } from "../workspace/agentStatus";
 import { leadOf } from "../workspace/lastSeen";
-import { Row } from "../workspace/SidebarRow";
-import { matches } from "../workspace/taskSections";
+import { type Depth, Row } from "../workspace/SidebarRow";
 import { taskActivity } from "../workspace/taskStatus";
 import type { RemoteTarget } from "./OpenedRemote";
 import { useRemoteStatus } from "./useRemote";
@@ -18,10 +17,6 @@ type Props = {
   // 開いている相手の会話
   selected: RemoteTarget | null;
   onOpen: (target: RemoteTarget) => void;
-  // 一覧の絞り込み。空でなければ、当たるタスクの無い PC は出さない
-  query?: string;
-  // 絞り込みに当たるタスクがあるかを知らせる。描き直しで変えない
-  onMatch?: (peerId: string, matched: boolean) => void;
 };
 
 // つないだ相手の PC のタスク。一覧のタスクの一覧(ul)の中に、相手ごとの li を並べる。行を押すと会話が開くだけで、相手への操作は無い
@@ -32,15 +27,12 @@ export function RemoteTasks(props: Props) {
   return peers?.filter((peer) => peer.connected).map((peer) => <PeerTasks key={peer.id} peer={peer} {...props} />);
 }
 
-function PeerTasks({ peer, selected, onOpen, query = "", onMatch }: { peer: RemoteView["peers"][number] } & Props) {
+function PeerTasks({ peer, selected, onOpen }: { peer: RemoteView["peers"][number] } & Props) {
   const headingId = useId();
   const tasks = useRemoteTasks(peer);
   const heading = `相手の PC: ${peer.name}`;
-  const filtering = query.trim() !== "";
   const listed = tasks.data?.flatMap((workspace) =>
-    workspace.tasks
-      .filter((task) => !filtering || matches(workspace.title, query) || matches(task.title, query))
-      .map((task) => ({ task, workspace: workspace.title })),
+    workspace.tasks.map((task) => ({ task, workspace: workspace.title })),
   );
   // ID は相手が決めるので重なりうる。選んだ印は最初の 1 つにだけ付ける
   const current =
@@ -57,19 +49,12 @@ function PeerTasks({ peer, selected, onOpen, query = "", onMatch }: { peer: Remo
     />
   ));
 
-  const matched = filtering && peer.canListTasks && (listed?.length ?? 0) > 0;
-  useEffect(() => {
-    onMatch?.(peer.id, matched);
-    return () => onMatch?.(peer.id, false);
-  }, [onMatch, peer.id, matched]);
-  if (filtering && !matched) return null;
-
   let note;
   if (!peer.canListTasks) {
-    note = <p className="m-0 px-2 py-1 text-ink-sub">相手の tsumugi では使えません</p>;
+    note = <p className="m-0 py-1 pr-2 pl-9 text-ink-sub">相手の tsumugi では使えません</p>;
   } else if (tasks.isError) {
     note = (
-      <div className="flex flex-col items-start gap-1 px-2 py-1">
+      <div className="flex flex-col items-start gap-1 py-1 pr-2 pl-9">
         <ErrorText size="2xs">{errorMessage(tasks.error)}</ErrorText>
         {/* 遅い回線でも結果が出るように、進行中の取得は捨てない */}
         <Button
@@ -89,16 +74,16 @@ function PeerTasks({ peer, selected, onOpen, query = "", onMatch }: { peer: Remo
       </div>
     );
   } else if (rows.length === 0) {
-    note = <p className="m-0 px-2 py-1 text-ink-sub">まだありません</p>;
+    note = <p className="m-0 py-1 pr-2 pl-9 text-ink-sub">まだありません</p>;
   }
 
   return (
-    <li className="mt-2 flex shrink-0 flex-col">
+    <li className="mt-1.5 flex shrink-0 flex-col">
       {/* 名前は相手が決めた文字なので、長ければ切る */}
       <h3
         id={headingId}
         title={heading}
-        className="m-0 block h-7 shrink-0 truncate px-2 text-2xs leading-7 font-semibold text-ink-sub"
+        className="m-0 block h-7 shrink-0 truncate pr-2 pl-5 text-2xs leading-7 font-bold text-ink-sub"
       >
         {heading}
       </h3>
@@ -151,16 +136,16 @@ function TaskRows({
   const open = members.filter((a) => !a.closed);
   const closed = members.filter((a) => a.closed);
   const keys = rowKeys(members);
-  const agentRow = (agent: RemoteAgentView, indent: boolean) => {
+  const agentRow = (agent: RemoteAgentView, depth: Depth) => {
     const label = agent.title || agent.name;
     const name = agent.name && agent.name !== label ? agent.name : undefined;
     return (
       <li key={keys[members.indexOf(agent)]}>
         <Row
-          indent={indent}
+          depth={depth}
+          minor
           glyph={<StatusGlyph status={agent.status} />}
           label={label}
-          sub={name}
           tooltip={name ? `${label}（${name}）` : label}
           note={<StatusNote status={agent.status} />}
           selected={agent === current}
@@ -173,24 +158,26 @@ function TaskRows({
   return (
     <li className="flex flex-col gap-px">
       <Row
+        depth={1}
         glyph={<StatusGlyph status={status} />}
         label={task.title}
         labelTitle={task.title}
         sub={workspace}
         subTitle={workspace}
-        narrowSub
         note={<StatusNote status={status} />}
         selected={selected && !current}
         onClick={() => onSelect(counterpart)}
       />
-      {open.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a) => agentRow(a, true))}</ul>
-      )}
-      {closed.length > 0 && (
-        <div className="pl-5">
-          <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
-            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, false))}</ul>
-          </Disclosure>
+      {(open.length > 0 || closed.length > 0) && (
+        <div className="relative flex flex-col gap-px before:pointer-events-none before:absolute before:inset-y-0 before:left-[43px] before:z-10 before:w-px before:bg-line">
+          <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a) => agentRow(a, 2))}</ul>
+          {closed.length > 0 && (
+            <div className="pl-11">
+              <Disclosure quiet flush summary={<span>クローズ済み {closed.length}</span>}>
+                <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, 0))}</ul>
+              </Disclosure>
+            </div>
+          )}
         </div>
       )}
     </li>

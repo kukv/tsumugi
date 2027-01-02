@@ -1,4 +1,4 @@
-import { Inbox, ListPlus, ListTodo, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { Inbox, ListPlus, ListTodo, PanelLeft, PanelRight, Search, SquarePen } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
@@ -13,7 +13,9 @@ import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
-import { TaskList } from "../features/workspace/TaskList";
+import type { SearchResult } from "../features/workspace/search";
+import { SearchDialog } from "../features/workspace/SearchDialog";
+import { type Jump, TaskList } from "../features/workspace/TaskList";
 import { taskActivity } from "../features/workspace/taskStatus";
 import { useWorkspaceActions } from "../features/workspace/useWorkspaceActions";
 import { WaitingList } from "../features/workspace/WaitingList";
@@ -27,6 +29,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
 import { useApp } from "./AppProviders";
+import { gap, rail } from "./layout";
 import { keyLabel } from "./platform";
 import { Rail, type RailItem, type RailView } from "./Rail";
 import { ShellDialogs } from "./ShellDialogs";
@@ -66,12 +69,15 @@ export function Shell() {
   const layout = useLayout(moveFocusOut);
   const { docked, shown, peek, closePeek } = layout;
   const [view, setView] = useState<RailView>("tasks");
-  const [filterRequest, setFilterRequest] = useState(0);
+  const [searching, setSearching] = useState(false);
+  // 検索で選んだグループやアーカイブ済みの行
+  const [jump, setJump] = useState<Jump | null>(null);
+  // 検索で選んだものがあれば、閉じたあとのフォーカスの移し方。無ければ開く前の場所へ戻る
+  const searchFocus = useRef<(() => void) | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState(0);
   const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
   const switcherRef = useRef<HTMLButtonElement>(null);
-  const filterRef = useRef<HTMLInputElement>(null);
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
@@ -93,15 +99,13 @@ export function Shell() {
     setView(next);
     layout.open("list");
   };
-  const focusFilter = () => {
+  const openSearch = () => {
+    // メニューは閉じる。閉じたあとにフォーカスが戻るよう、開く前にメニューを出すボタンへ移す
+    if (switcherOpen) switcherRef.current?.focus();
     setSwitcherOpen(false);
-    showList("tasks");
-    setFilterRequest((n) => n + 1);
+    searchFocus.current = null;
+    setSearching(true);
   };
-  // 一覧を出してから移る
-  useEffect(() => {
-    if (filterRequest > 0) filterRef.current?.focus();
-  }, [filterRequest]);
 
   // ⌘1〜⌘5 と切り替えのメニュー。たたんであれば開いて、行が見える所まで送る
   const pickWorkspace = useCallback(
@@ -125,15 +129,41 @@ export function Shell() {
   );
   // 許可を求めるポップアップ(App が出す)の間は、ダイアログを開いているのと同じに扱う
   const requested = useRemoteRequest() !== null;
-  const dialogOpen = settingsPage !== null || dialog !== null || requested;
+  const dialogOpen = settingsPage !== null || dialog !== null || searching || requested;
   useShortcuts({
     busy: dialogOpen || (openMenus > 0 && !switcherOpen),
     menuOpen: openMenus > 0,
     workspaces,
     onToggleSidebar: toggleSidebar,
-    onFocusFilter: focusFilter,
+    onSearch: openSearch,
     onPickWorkspace: jumpToWorkspace,
   });
+
+  const focusConversation = () => {
+    const input = composerRef.current ?? document.querySelector<HTMLElement>("main textarea");
+    (input ?? document.querySelector<HTMLElement>("main"))?.focus();
+  };
+  // 検索で選んだもの。会話のあるものは会話を開き、無いものは一覧の行まで送る
+  const openResult = (result: SearchResult) => {
+    searchFocus.current = focusConversation;
+    if (result.kind === "task") {
+      closePeek();
+      viewing.openTask(result.task);
+      reveal();
+    } else if (result.kind === "remote") {
+      closePeek();
+      const { peerId, peerName, taskId, agentId } = result;
+      viewing.openRemote({ peerId, peerName, taskId, agentId });
+    } else if (result.kind === "workspace") {
+      jumpToWorkspace(result.workspace);
+    } else {
+      // 行へのフォーカスは一覧が移す
+      searchFocus.current = () => {};
+      showList("tasks");
+      const row = result.kind === "group" ? `group:${result.groupId}` : `archived:${result.taskId}`;
+      setJump({ workspace: result.workspace, row, archived: result.kind === "archived" });
+    }
+  };
 
   // 重ねて出した列は、外を押すと閉じる。列から開いたメニューとダイアログの中は、外に数えない
   useEffect(() => {
@@ -244,10 +274,10 @@ export function Shell() {
 
   // 信号ボタンがあるか。全画面と Windows には無いので詰める
   const trafficLights = !fullscreen && platform !== "windows";
-  // 上端の開閉のボタンの左端。一覧を開閉しても動かさない
-  const lead = trafficLights ? 88 : 74;
   // 一覧の左端(機能の列と間)
-  const listLeft = 66;
+  const listLeft = rail + gap;
+  // 上端の開閉のボタンの左端。一覧を開閉しても動かさない
+  const lead = listLeft + 8;
   // 全画面で macOS の帯が出ているあいだは、隠れる分だけ画面全体を下げる。
   // 帯を出したまま全画面を抜けると 0 が届かないことがあるので、全画面のときだけ使う
   const offset = fullscreen ? covered : 0;
@@ -267,6 +297,8 @@ export function Shell() {
           items={railItems}
           current={view}
           lowered={trafficLights}
+          // 一覧を閉じているときと重ねたときは、カードの枠と二重になるので引かない
+          divided={docked.list}
           onSelect={showList}
           onSettings={() => setSettingsPage({ kind: "general" })}
           remote={remote ? { connected, onOpen: () => openDialog({ kind: "remote" }) } : undefined}
@@ -285,9 +317,19 @@ export function Shell() {
         {/* 一覧を出しているときは一覧の右端、閉じているときは開閉のボタンの隣 */}
         <div
           data-peek
-          style={{ ...drag, left: shown.list ? listLeft + 264 : lead + 32 }}
+          style={{ ...drag, left: shown.list ? listLeft + 232 : lead + 32 }}
           className="absolute top-3.5 z-[35] flex items-center gap-1"
         >
+          <BarButton
+            icon={Search}
+            label="検索"
+            hint={keyLabel(platform, "O")}
+            onClick={(e) => {
+              // macOS の WebKit は押してもフォーカスを当てない。閉じたときに戻れるよう、自分で当てる
+              e.currentTarget.focus();
+              openSearch();
+            }}
+          />
           <BarButton
             icon={SquarePen}
             label="新しいタスク"
@@ -318,7 +360,7 @@ export function Shell() {
           )}
         </div>
 
-        {/* 閉じていても外さず、絞り込みと開閉を保つ */}
+        {/* 閉じていても外さず、開閉を保つ */}
         <nav
           ref={navRef}
           aria-label="ワークスペースとタスク"
@@ -327,7 +369,7 @@ export function Shell() {
           className={cx(
             "flex w-[300px] shrink-0 flex-col",
             peek === "list" &&
-              "absolute top-1.5 bottom-1.5 left-[66px] z-30 rounded-pane border border-line bg-surface shadow-overlay",
+              "absolute top-1.5 bottom-1.5 left-[90px] z-30 rounded-pane border border-line bg-surface shadow-overlay",
           )}
         >
           <TaskList
@@ -343,7 +385,7 @@ export function Shell() {
               viewing.openRemote(target);
             }}
             remote={remote}
-            filterRef={filterRef}
+            jump={jump}
             revealSeq={viewing.revealSeq}
             visible={shown.list}
             headerStart={lead + 32 - listLeft}
@@ -389,7 +431,7 @@ export function Shell() {
         >
           {/* 会話の見出しの帯。一覧を閉じているときは、左の重ねたボタンの場所を空ける */}
           <div
-            style={{ ...drag, paddingLeft: docked.list ? 20 : lead + 100 - listLeft }}
+            style={{ ...drag, paddingLeft: docked.list ? 20 : lead + 132 - listLeft }}
             className="flex h-11 shrink-0 items-center gap-1 border-b border-line pr-2"
           >
             <div className="flex min-w-0 flex-1 items-center">
@@ -442,6 +484,19 @@ export function Shell() {
           </div>
         )}
 
+        {searching && (
+          <SearchDialog
+            workspaces={workspaces}
+            remote={remote}
+            onClose={() => setSearching(false)}
+            onPick={openResult}
+            onCloseAutoFocus={(e) => {
+              if (!searchFocus.current) return;
+              e.preventDefault();
+              searchFocus.current();
+            }}
+          />
+        )}
         {settingsPage && (
           <SettingsDialog
             page={settingsPage}
