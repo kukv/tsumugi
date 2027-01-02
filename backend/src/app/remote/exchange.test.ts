@@ -392,7 +392,7 @@ describe("変化の知らせ", () => {
 });
 
 const switched = "いまの状態ではできません: 別の会話を開いたので、読み込みをやめました";
-const noTask = "いまの状態ではできません: 相手の PC にこのタスクはありません";
+const noTask = "いまの状態ではできません: 相手の PC にこのタスクかエージェントはありません";
 
 const conversation = (text: string): remote.SharedTimeline => ({
   omitted: 0,

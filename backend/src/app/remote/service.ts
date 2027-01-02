@@ -5,7 +5,6 @@
 // 待ちから戻ったら世代を見て、終わっていれば(オフか鍵の再作成)、開いたものを閉じて、終わった理由を投げる。
 import { ConflictError, errorText, NotFoundError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
-import { trimSpace } from "../../domain/strings";
 import type { Event, Publisher } from "../events";
 import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
@@ -47,6 +46,8 @@ const notChangeable = () => new ConflictError("この相手のアドレスは変
 const addressNotSaved = "アドレスを保存できませんでした。もう一度試してください";
 const notAllowable = () => new ConflictError("この相手の送信の許可は変更できません");
 const sendNotSaved = "送信の許可を保存できませんでした。もう一度試してください";
+const sendOffNotSaved =
+  "いまは送信を止めています。保存できなかったので、このまま tsumugi を開き直すと許可に戻ります。もう一度試してください";
 
 export type Deps = {
   readonly transport: Transport;
@@ -497,7 +498,7 @@ export class Service implements RemoteSwitch {
       if (turnedDown) throw e;
       console.warn("リモート接続の相手の送信の許可を保存できません", { err: errorText(e) });
       // 取り消されていれば、もう一度試しても直せないので、その理由を出す
-      throw this.cutSince(fingerprint, before) ?? new ConflictError(sendNotSaved);
+      throw this.cutSince(fingerprint, before) ?? new ConflictError(allow ? sendNotSaved : sendOffNotSaved);
     }
     // 後ろに並んだ保存の merge より先に消すので、keeper.save を await したあと、ほかを挟まない
     // (Keeper.save が並びの Promise をそのまま返すことにも頼る)
@@ -515,9 +516,9 @@ export class Service implements RemoteSwitch {
 
   // 相手から届いた 1 通を受け付ける。断るときは Refused を投げる。文、名前、エラーの文はログに出さない。
   private async acceptSend(fingerprint: remote.Fingerprint, s: Sending): Promise<void> {
-    // 画面に出る文と、エージェントに渡る文を同じにする
-    const text = remote.stripDisguising(s.text);
-    if (trimSpace(text) === "") throw new Refused("failed");
+    // 画面に出る文と、エージェントに渡る文を同じにする。
+    // 見える文字があることは通信の側で確かめ済みで、ここで除くのは見えない文字だけなので、空かは確かめ直さない
+    const text = remote.sentText(s.text);
     const elapsed = () => this.d.now().getTime() - s.receivedAt.getTime();
     const claim = new Claim();
     // 起動の前と記録の直前に呼ばれるので、同期で確かめる

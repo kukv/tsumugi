@@ -21,3 +21,6 @@ export function Divider({ children }: { children: ReactNode }) {
     </p>
   );
 }
+
+// 別の PC から届いた発言(via のある項目)の書き手。送った PC の名前は相手が決めるので、書き手にはしない
+export const viaAuthor = "別の PC から";

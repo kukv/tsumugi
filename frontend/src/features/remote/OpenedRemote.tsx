@@ -2,6 +2,7 @@ import { errorMessage } from "../../api/client";
 import { useSettings } from "../settings/useSettings";
 import { leadOf } from "../workspace/lastSeen";
 import { RemoteConversation, RemoteConversationHeader } from "./RemoteConversation";
+import type { RemoteDrafts } from "./remoteDrafts";
 import { useRemoteStatus } from "./useRemote";
 import { useDropGoneRemoteTasks, useRemoteTasks } from "./useRemoteTasks";
 
@@ -45,6 +46,14 @@ export function OpenedRemoteHeader({ target }: { target: RemoteTarget }) {
   return <RemoteConversationHeader {...useRemoteTarget(target)} />;
 }
 
-export function OpenedRemoteConversation({ target, onLeave }: { target: RemoteTarget; onLeave: () => void }) {
-  return <RemoteConversation {...useRemoteTarget(target)} onLeave={onLeave} />;
+export function OpenedRemoteConversation({
+  target,
+  drafts,
+  onLeave,
+}: {
+  target: RemoteTarget;
+  drafts: RemoteDrafts;
+  onLeave: () => void;
+}) {
+  return <RemoteConversation {...useRemoteTarget(target)} drafts={drafts} onLeave={onLeave} />;
 }

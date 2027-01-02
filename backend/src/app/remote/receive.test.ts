@@ -5,7 +5,7 @@ import * as model from "../../domain/model/model";
 import * as remote from "../../domain/remote/remote";
 import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
-import type * as timeline from "../../domain/timeline/timeline";
+import * as timeline from "../../domain/timeline/timeline";
 import { Recorder } from "../apptest/recorder";
 import { settle } from "../apptest/settle";
 import { Service as Orchestration } from "../orchestration/service";
@@ -23,7 +23,6 @@ import { Service } from "./service";
 
 const text = "届いた文の目印";
 const peerName = "書斎の PC の目印";
-const withSend: readonly remote.Operation[] = ["tasks", "timeline", "send"];
 
 let net: FakeNetwork;
 let clock: FakeClock;
@@ -52,7 +51,13 @@ afterEach(() => {
 
 type Catalog = ConstructorParameters<typeof Service>[0]["catalog"];
 
-function pc(host: string, name: string, catalog: Catalog, ops = withSend, repository = new MemoryRepository()) {
+function pc(
+  host: string,
+  name: string,
+  catalog: Catalog,
+  ops = remote.operations,
+  repository = new MemoryRepository(),
+) {
   const events = new Recorder();
   const service = new Service({
     catalog,
@@ -98,7 +103,7 @@ function catalogOf(env: Env): Catalog {
 // この PC(a)と、送ってくる相手(b)をつなぐ。allow が偽なら、送信は許していない
 async function setup(o: { allow?: boolean; operations?: readonly remote.Operation[] } = {}) {
   const env = newEnv("");
-  const a = pc("a", "この PC", catalogOf(env), o.operations ?? withSend);
+  const a = pc("a", "この PC", catalogOf(env), o.operations ?? remote.operations);
   const b = pc("b", peerName, new FakeCatalog());
   await a.service.issueCode();
   const code = remote.parseCode(a.service.status().code ?? "");
@@ -156,9 +161,9 @@ describe("相手からの送信", () => {
     expect(await e.send()).toBe("accepted");
     expect(await e.messages()).toMatchObject([{ role: "user", text, via: peerName }]);
     expect(e.delivered()).toEqual([text]);
-    // リードには、手元の送信と同じ写しが届く
+    // リードには、別の PC から届いたと分かる写しが、PC の名前なしで届く
     await settle();
-    expect(e.env.cli.processes()[1]?.sent()).toEqual([`［利用者 → tsumugi］${text}`]);
+    expect(e.env.cli.processes()[1]?.sent()).toEqual([`［別の PC の利用者 → tsumugi］${text}`]);
   });
 
   test("表示の向きを変える文字と、改行とタブ以外の制御文字を除いてから記録して渡す", async () => {
@@ -170,7 +175,39 @@ describe("相手からの送信", () => {
 
   test("除いたあとに空白だけなら failed で、起動しない", async () => {
     const e = await setup();
-    expect(await e.send("s1", { text: "\u202e \u0007" })).toBe("failed");
+    expect(await e.send("s1", { text: "\u202e \u0007\u200b\u3164" })).toBe("failed");
+    expect(e.env.cli.starts()).toEqual([]);
+    expect(await e.messages()).toEqual([]);
+  });
+
+  test("画面に出ない文字を除いてから記録して渡し、表示に要るものは残す", async () => {
+    const e = await setup();
+    const shown = "か\u3099 ❤\ufe0f 👩\u200d💻\n\t";
+    expect(await e.send("s1", { text: `a\u200bb\u{e0041}\u3164\ufff9${shown}` })).toBe("accepted");
+    expect((await e.messages())[0]?.text).toBe(`ab${shown}`);
+    expect(e.delivered()).toEqual([`ab${shown}`]);
+  });
+
+  test.each(["\u200b\u3164\u2800", "\u200c\u200d\ufe0f", "\ud83d \ude00"])(
+    "見える文字が無い文は failed で、記録も起動もしない %j",
+    async (unseen) => {
+      const e = await setup();
+      expect(await e.send("s1", { text: unseen })).toBe("failed");
+      expect(e.env.cli.starts()).toEqual([]);
+      expect(await e.messages()).toEqual([]);
+    },
+  );
+
+  test.each(["🇯🇵", "1\ufe0f\u20e3", "مرحبا", "?!…→★"])("%s だけの文は受け付ける", async (shown) => {
+    const e = await setup();
+    expect(await e.send("s1", { text: shown })).toBe("accepted");
+    expect(e.delivered()).toEqual([shown]);
+  });
+
+  test("長さは、除く前の受け取った文で数える", async () => {
+    const e = await setup();
+    const full = "a".repeat(remote.maxSendLength);
+    expect(await e.send("s1", { text: `${full}\u200b` })).toBe("failed");
     expect(e.env.cli.starts()).toEqual([]);
     expect(await e.messages()).toEqual([]);
   });
@@ -183,7 +220,7 @@ describe("相手からの送信", () => {
   });
 
   test("許可があっても、operations に send が無ければ unsupported", async () => {
-    const e = await setup({ operations: remote.operations });
+    const e = await setup({ operations: ["tasks", "timeline"] });
     expect(await e.send()).toBe("unsupported");
     expect(await e.messages()).toEqual([]);
   });
@@ -293,7 +330,7 @@ describe("つながる前に届いた送信", () => {
       address: undefined,
       acceptsSend: true,
     });
-    const a = pc("a", "この PC", catalogOf(env), withSend, repository);
+    const a = pc("a", "この PC", catalogOf(env), remote.operations, repository);
     await settle();
     const save = new Gate();
     repository.saveGate = save;
@@ -840,6 +877,37 @@ describe("返事は 20 秒で打ち切る", () => {
     expect(await e.send()).toBe("accepted");
     await clock.advance(5_000);
     expect(clock.pending).toBeLessThanOrEqual(before);
+  });
+});
+
+describe("Codex のリードへの写し", () => {
+  // リードだけを Codex にする。宛先は Claude のまま
+  async function codexLead() {
+    const e = await setup();
+    const def = settings.defaultAISettings;
+    e.env.setAI(settings.newAISettings({ ...def, openai: { ...def.openai, enabled: true } }));
+    const t = await e.env.store.findByAgent(e.env.id);
+    const lead = t.lead?.id;
+    if (lead === undefined) throw new Error("リードがいない");
+    const openai = new model.Choice({ ai: "openai", model: undefined, effort: "" });
+    await e.env.store.update(t.id, (cur) => cur.choose(lead, openai));
+    return { ...e, lead };
+  }
+  const copy = `［別の PC の利用者 → tsumugi］${text}`;
+
+  test("別の PC から届いたと分かる形で届く", async () => {
+    const e = await codexLead();
+    expect(await e.send()).toBe("accepted");
+    await settle();
+    expect(e.env.codex.last().sent()).toEqual([copy]);
+  });
+
+  test("起動できずに溜めた写しも、次の起動で同じ形で流れる", async () => {
+    const e = await codexLead();
+    e.env.codex.failStart(new Error("起動できない"));
+    expect(await e.send()).toBe("accepted");
+    await settle();
+    expect((await e.env.box.list(e.lead)).map((ev) => timeline.prompt(ev))).toEqual([copy]);
   });
 });
 

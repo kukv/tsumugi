@@ -23,6 +23,11 @@ describe("TestPrompt", () => {
       ev: timelinetest.event({ ...msg, to: "aurora", text: "止めて" }),
       want: "［利用者 → aurora］止めて",
     },
+    {
+      name: "別の PC から届いた文の写し。PC の名前は入れない",
+      ev: timelinetest.event({ ...msg, to: "aurora", via: "居間の PC", text: "止めて" }),
+      want: "［別の PC の利用者 → aurora］止めて",
+    },
   ];
   test("添付は、名前とコピーの場所を本文の後ろに書く", () => {
     const file = new attachment.Attachment({

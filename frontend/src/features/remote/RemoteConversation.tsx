@@ -16,18 +16,20 @@ import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { AttachmentList } from "../conversation/AttachmentList";
-import { clock, Divider, Inset } from "../conversation/itemParts";
+import { clock, Divider, Inset, viaAuthor } from "../conversation/itemParts";
 import { PermissionSummary, permissionStatusLabels } from "../conversation/PermissionCard";
 import { Answers, questionStatusLabels } from "../conversation/QuestionCard";
 import { Scroller } from "../conversation/Scroller";
 import { WorkGroup } from "../conversation/WorkGroup";
 import { appSender, appToUserSender, displayName, isLeadName, leadLabel } from "../workspace/agentStatus";
 import { ItemBoundary } from "./ItemBoundary";
+import { RemoteComposer } from "./RemoteComposer";
+import type { RemoteDrafts } from "./remoteDrafts";
 import { FormatterContext, newFormatter, RemoteMarkdown } from "./RemoteMarkdown";
 import { useRemoteTimeline } from "./useRemoteTimeline";
 
-// つないだ相手の会話。表示だけで、相手の PC への操作は無い。
-// 手元の TimelineItem は使わず、返事を送る部品も添付の中身を取る部品も載せない(ID が手元と同じでも届かないように)
+// つないだ相手の会話。相手の PC への操作は、下の入力欄から文を送ることだけ。
+// 手元の TimelineItem と Composer は使わず、返事を送る部品も添付の中身を取る部品も載せない(ID が手元と同じでも届かないように)
 
 type Peer = RemoteView["peers"][number];
 
@@ -78,12 +80,14 @@ type Props = {
   // 無ければ、相手の PC でアーカイブか削除された
   task: RemoteTaskView | undefined;
   agent: RemoteAgentView | undefined;
+  // 相手への書きかけ。会話を移っても残るよう、外側が持つ
+  drafts: RemoteDrafts;
   // 手元のタスクに戻る
   onLeave: () => void;
 };
 
 // 会話を取る部品は Conversation だけに載せる。切れたら外れて中身が消え、戻ったら取り直す
-export function RemoteConversation({ peerName, peer, listing, task, agent, onLeave }: Props) {
+export function RemoteConversation({ peerName, peer, listing, task, agent, drafts, onLeave }: Props) {
   if (!peer?.connected) {
     return (
       <Centered>
@@ -119,15 +123,25 @@ export function RemoteConversation({ peerName, peer, listing, task, agent, onLea
       </Centered>
     );
   }
-  if (!task || !agent) return <Centered>相手の PC にこのタスクはありません</Centered>;
+  if (!task || !agent) return <Centered>相手の PC にこのタスクかエージェントはありません</Centered>;
   return (
     // 別の会話へ移ったら、スクロールの位置と開いた作業を引き継がない
     <section key={JSON.stringify([peer.id, agent.id])} aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Conversation peer={peer} agent={agent} agents={task.agents} />
       <div className="mx-auto w-full max-w-[780px] shrink-0 px-6 pb-5">
-        <p className="m-0 rounded-[18px] border border-edge bg-surface-2 px-4 py-3 text-center break-words text-ink-sub">
-          {peer.name} の会話です。表示だけできます
-        </p>
+        {peer.canSend ? (
+          <RemoteComposer
+            peerId={peer.id}
+            peerName={peer.name}
+            agentId={agent.id}
+            agentLabel={remoteAgentLabel(agent)}
+            drafts={drafts}
+          />
+        ) : (
+          <p className="m-0 rounded-[18px] border border-edge bg-surface-2 px-4 py-3 text-center break-words text-ink-sub">
+            相手の tsumugi では使えません
+          </p>
+        )}
       </div>
     </section>
   );
@@ -271,14 +285,19 @@ function RemoteItem({ peer, agent, agents, item }: ItemProps) {
 
 const waitingOnPeer = "相手の PC で対応待ち";
 
-// 本文を整えて出す項目か。相手の PC の人の発言と、利用者への知らせは、書いたまま出す
+// 本文を整えて出す項目か。相手の PC の人の発言、別の PC から届いた文、利用者への知らせは、書いたまま出す
 function isFormatted(item: ItemView): boolean {
-  return item.kind === "message" && item.from !== appToUserSender && !(item.role === "user" && item.from === "");
+  return (
+    item.kind === "message" &&
+    item.via === "" &&
+    item.from !== appToUserSender &&
+    !(item.role === "user" && item.from === "")
+  );
 }
 
 function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
   // 相手の PC のアプリからの知らせ。この PC のアプリの案内に見えないようにする
-  if (item.from === appSender || item.from === appToUserSender) {
+  if (item.via === "" && (item.from === appSender || item.from === appToUserSender)) {
     return (
       <Inset>
         <Banner tone="info">
@@ -290,14 +309,22 @@ function RemoteMessage({ peer, agent, agents, item }: ItemProps) {
   }
   const fromUser = item.role === "user";
   // 名前の無い利用者の発言は、相手の PC の人のもの(手元の「あなた」と取り違えない)
-  const author = !fromUser ? remoteAgentLabel(agent) : item.from === "" ? peer.name : displayName(item.from, agents);
+  // via の名前は渡ってこないので、相手の会話では名前の行を出さない
+  const via = item.via !== "";
+  const author = !fromUser
+    ? remoteAgentLabel(agent)
+    : via
+      ? viaAuthor
+      : item.from === ""
+        ? peer.name
+        : displayName(item.from, agents);
   const lead = fromUser ? isLeadName(item.from) : agent.role === "lead";
   return (
     <Message
       author={author}
       to={fromUser || item.to === "" ? undefined : displayName(item.to, agents)}
       initial={author.charAt(0).toUpperCase()}
-      tone={fromUser && item.from === "" ? "user" : lead ? "lead" : "agent"}
+      tone={fromUser && (via || item.from === "") ? "user" : lead ? "lead" : "agent"}
       side={item.outgoing ? "right" : "left"}
       time={clock(item.at)}
       failure={item.failure || undefined}

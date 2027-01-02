@@ -128,7 +128,8 @@ export type MessageEvent = {
   readonly responseID?: string; // エージェントの応答。ToolUseEvent と同じ
   readonly replyTo?: readonly string[]; // エージェントの応答。ToolUseEvent と同じ
   readonly attachments?: readonly attachment.Attachment[]; // user。利用者が付けたもの
-  // user。つないだ別の PC から届いた文の、送った PC の名前。利用者の発言として扱うので、from には入れない
+  // user。つないだ別の PC から届いた文の、送った PC の名前。利用者の発言として扱うので、from には入れない。
+  // リードへの写しにも付き、手元の利用者の写しと見分ける
   readonly via?: string;
 };
 
@@ -225,10 +226,15 @@ export function body(ev: MessageEvent): string {
 }
 
 // CLI に流す文。本文は body()。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
-// 宛先があれば「［利用者 → <to>］」を本文の前に付ける。
+// 宛先があれば「［<copyHead>］」を本文の前に付ける。
 export function prompt(ev: MessageEvent): string {
   if (ev.from === fromApp) return "［tsumugi アプリより］" + body(ev);
   if (ev.from !== undefined) return "［" + ev.from + " より］" + body(ev);
-  if (ev.to !== undefined) return "［利用者 → " + ev.to + "］" + body(ev);
+  if (ev.to !== undefined) return "［" + copyHead(ev) + "］" + body(ev);
   return body(ev);
+}
+
+// 利用者が宛先に書いた文の、写しの見出し。送った PC の名前は相手が決める文字なので、入れない。
+export function copyHead(ev: MessageEvent): string {
+  return (ev.via === undefined ? "利用者 → " : "別の PC の利用者 → ") + ev.to;
 }

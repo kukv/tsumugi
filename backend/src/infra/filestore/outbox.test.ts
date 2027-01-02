@@ -119,3 +119,12 @@ test("別の PC から届いた文は、送った PC の名前ごと溜まる", 
   await open(dir).outbox().push(id, want);
   expect(await open(dir).outbox().list(id)).toEqual([want]);
 });
+
+test("リードへの写しは、開き直したあとも、別の PC から届いた印で流れる", async () => {
+  const dir = abs(tempDir());
+  const id = agent.newID();
+  const copy = { kind: "message", at: new Date(0), role: "user", to: "api", text: "やあ", via: "居間の PC" } as const;
+  await open(dir).outbox().push(id, timelinetest.event(copy));
+  const [got] = await open(dir).outbox().list(id);
+  expect(got && timeline.prompt(got)).toBe("［別の PC の利用者 → api］やあ");
+});
