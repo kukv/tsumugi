@@ -123,10 +123,6 @@ jobs:
       # Windows は子のプロセスを起こすテストが遅いので、分けて同時に流す。1 つが落ちても、残りの結果は見る
       - name: Test (Windows)
         if: runner.os == 'Windows'
-        env:
-          # 一時ファイルは、既定の C: より速い D: に置く
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
         run: mise run --continue-on-error test-split
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
@@ -337,6 +333,7 @@ jobs:
     if: always()
     needs: [ts-test, ts-app, web-windows]
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     name: ts (${{ matrix.os }})
