@@ -64,6 +64,15 @@ Codex では、tsumugi が渡す道具 `ws_exec` が、この設定を読んで�
 - シェルを通さず、単純なコマンド 1 つだけを動かす。変数、`~` とワイルドカードの展開、対話の入力は使えない。30 分で止まる。
 - この道具ができる前に始めた Codex の会話では使えない。新しい会話を始める。
 
+自分の Codex の設定 `~/.codex/config.toml` の権限プロファイルで `~/.ssh` を `deny` にしていると、Codex では SSH での push と、SSH の鍵でのコミットの署名が落ちる(tsumugi は、利用者が禁止した場所を開けない)。秘密でない次の 2 つだけを読めるようにすると通る。プロファイルと公開鍵の名前は、自分のものに合わせる。
+
+```toml
+[permissions.dev.filesystem]
+"~/.ssh" = "deny"
+"~/.ssh/known_hosts" = "read"
+"~/.ssh/git_signing_key.pub" = "read"
+```
+
 詳しくは、Claude Code の文書の [設定の一覧](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands) と [サンドボックスの困りごと](https://code.claude.com/docs/en/sandbox-troubleshooting) を見る。
 
 ## 開発
