@@ -117,8 +117,14 @@ jobs:
         working-directory: backend
         run: bunx oxfmt --check
 
-      - name: Test
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
         run: mise run test
+
+      # Windows は子のプロセスを起こすテストが遅いので、分けて同時に流す。1 つが落ちても、残りの結果は見る
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: mise run --continue-on-error test-split
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、

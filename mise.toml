@@ -32,21 +32,26 @@ run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend &
 
 [tasks.test]
 description = "バックエンドのテストを流す"
-# ファイルを 4 つに分けて、同時に流す。hutch test --parallel は使わない
-# (ワーカーの中で setImmediate が起こされないことがあり、テストが時間切れまで止まる。Bun 1.4.4 の CI で確かめた)
+run = "cd backend && hutch install && hutch test"
+
+# CI の Windows が使う。macOS の CI で同時に流すと、子のプロセスの終わりが届かずに時間切れになることがあるので、macOS では使わない。
+# hutch test --parallel は、ワーカーの中で setImmediate が起こされずに止まることがあるので使わない(Bun 1.4.4)
+[tasks.test-split]
+description = "バックエンドのテストを 4 つに分けて同時に流す(CI の Windows 用)"
 depends = [
-  { task = "test:shard", args = ["1/4"] },
-  { task = "test:shard", args = ["2/4"] },
-  { task = "test:shard", args = ["3/4"] },
-  { task = "test:shard", args = ["4/4"] },
+  { task = "test-shard", args = ["1/4"] },
+  { task = "test-shard", args = ["2/4"] },
+  { task = "test-shard", args = ["3/4"] },
+  { task = "test-shard", args = ["4/4"] },
 ]
 
-[tasks."test:shard"]
-description = "バックエンドのテストの一部を流す(例: mise run test:shard 1/4)"
-depends = ["test:install"]
+[tasks.test-shard]
+description = "バックエンドのテストの一部を流す"
+hide = true
+depends = ["test-install"]
 run = "cd backend && hutch test --shard"
 
-[tasks."test:install"]
+[tasks.test-install]
 description = "バックエンドのテストの依存を入れる"
 hide = true
 run = "cd backend && hutch install"
