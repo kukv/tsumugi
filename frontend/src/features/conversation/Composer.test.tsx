@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AgentStatus, AgentView, AttachmentView, TaskView } from "../../api/client";
 import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
+import { advance } from "../../testing/advance";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleAgent, sampleBothAISettings, sampleCommands, sampleLead, sampleTask } from "../../testing/samples";
@@ -12,6 +13,7 @@ import { Composer } from "./Composer";
 import { createDrafts } from "./drafts";
 
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
+afterEach(() => vi.useRealTimers());
 afterEach(() => act(clearNotice));
 
 const idle: AgentView = { ...sampleAgent, status: "idle" };
@@ -125,30 +127,33 @@ test("Enter で送り、入力欄が空になる", async () => {
 });
 
 test("空の欄(空白だけのときも)の Enter では送らず、改行も入らない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ send }) });
 
   await user.type(textbox(), "{Enter} {Enter}");
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(send).not.toHaveBeenCalled();
   expect(textbox().value).toBe(" ");
 });
 
 test("Shift+Enter では改行し、送らない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ send }) });
 
   await user.type(textbox(), "直して{Shift>}{Enter}{/Shift}ください");
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(send).not.toHaveBeenCalled();
   expect(textbox().value).toBe("直して\nください");
 });
 
 test("変換中の Enter では送らない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={sampleAgent} />, { api: fakeApi({ send }) });
@@ -159,7 +164,7 @@ test("変換中の Enter では送らない", async () => {
   fireEvent.keyDown(box, { key: "Enter", isComposing: true });
   fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
   // 送るのは非同期なので、呼ばれるならここまでに呼ばれる
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(send).not.toHaveBeenCalled();
   expect(box.value).toBe("なしで");
@@ -178,11 +183,12 @@ test.each([
   ["windows", { metaKey: true }, false],
   ["windows", { altKey: true }, false],
 ] as const)("%s で %o の Enter は、送る: %s", async (platform, keys, sends) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send }), platform });
 
   fireEvent.keyDown(textbox(), { key: "Enter", ...keys });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(send).toHaveBeenCalledTimes(sends ? 1 : 0);
 });
@@ -262,12 +268,13 @@ test("Esc で消え、もう 1 文字打つとまた出る", async () => {
 });
 
 test("当たるものが無いときは候補を出さず、Enter で送る", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
 
   await user.type(textbox(), "/zzz");
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
   expect(screen.queryByRole("listbox")).toBeNull();
 
   await user.keyboard("{Enter}");
@@ -275,11 +282,12 @@ test("当たるものが無いときは候補を出さず、Enter で送る", as
 });
 
 test("文の途中の / では候補を出さない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   renderWithApi(<Written agent={idle} />, { api: withCommands() });
 
   await user.type(textbox(), "直して /bra");
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
 
   expect(screen.queryByRole("listbox")).toBeNull();
 });
@@ -298,6 +306,7 @@ test("変換中の Enter では候補を選ばない", async () => {
 });
 
 test("コマンドの一覧が取れないときは、候補も通知も出さない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const commands = vi.fn(failing);
   renderWithApi(
@@ -310,13 +319,14 @@ test("コマンドの一覧が取れないときは、候補も通知も出さ�
 
   await user.type(textbox(), "/");
   await waitFor(() => expect(commands).toHaveBeenCalledWith(sampleAgent.id));
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
 
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.queryByRole("status")?.textContent ?? "").toBe("");
 });
 
 test("候補が出ているときの Enter は候補を選び、送らない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
@@ -324,13 +334,14 @@ test("候補が出ているときの Enter は候補を選び、送らない", a
   await user.type(textbox(), "/brain");
   await suggestions();
   await user.keyboard("{Enter}");
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(textbox().value).toBe("/superpowers:brainstorming ");
   expect(send).not.toHaveBeenCalled();
 });
 
 test("候補が出ているときの Shift+Enter は改行し、候補を選ばない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
@@ -338,7 +349,7 @@ test("候補が出ているときの Shift+Enter は改行し、候補を選ば�
   await user.type(textbox(), "/bra");
   await suggestions();
   await user.keyboard("{Shift>}{Enter}{/Shift}");
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(textbox().value).toBe("/bra\n");
   expect(send).not.toHaveBeenCalled();
@@ -348,6 +359,7 @@ test.each([
   ["mac", { metaKey: true }],
   ["windows", { ctrlKey: true }],
 ] as const)("候補が出ているとき、%s で %o の Enter は候補を選ばず、送らない", async (platform, keys) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }), platform });
@@ -355,7 +367,7 @@ test.each([
   await user.type(textbox(), "/bra");
   await suggestions();
   fireEvent.keyDown(textbox(), { key: "Enter", ...keys });
-  await act(() => new Promise((r) => setTimeout(r, 50)));
+  await advance(50);
 
   expect(textbox().value).toBe("/bra");
   expect(send).not.toHaveBeenCalled();
@@ -696,10 +708,11 @@ test("矢印のキーだけで選べる。← で前の一覧に戻り、Esc で
 });
 
 test("会話を開いてすぐメニューを開いても、入力欄がフォーカスを奪って閉じない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   renderWithApi(<Written agent={chosen("opus", "high")} />);
   await user.click(await picker("モデル: Claude Opus・高"));
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await advance(150);
   expect(rows()).toEqual(["Claude"]);
 });
 

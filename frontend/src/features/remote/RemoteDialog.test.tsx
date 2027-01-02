@@ -249,13 +249,14 @@ test("閉じたあとに失敗したら、理由を通知に出す。開いて�
 });
 
 test("設定をオフにして打ち切られた分は、通知しない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { reject, settings, turnOff } = await sendAndClose();
   // 画面が持っている設定は、まだオンのまま
   turnOff();
   const reads = settings.mock.calls.length;
   await reject(new ApiError("conflict", "いまの状態ではできません: リモート接続がオフです"));
   await waitFor(() => expect(settings.mock.calls.length).toBeGreaterThan(reads));
-  await act(() => new Promise((done) => setTimeout(done, 10)));
+  await advance(10);
   expect(notice()).toBe("");
 });
 
@@ -276,6 +277,7 @@ test("閉じて開き直しても、返事を待つあいだは送れない。�
 });
 
 test("開いたまま失敗したら、理由はダイアログの中だけに出す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   renderWithApi(
     <>
@@ -287,7 +289,7 @@ test("開いたまま失敗したら、理由はダイアログの中だけに�
   await fill(user, "192.168.1.20", code);
   await user.click(button("接続"));
   expect((await screen.findByRole("alert")).textContent).toBe(unreachable);
-  await act(() => new Promise((done) => setTimeout(done, 10)));
+  await advance(10);
   expect(notice()).toBe("");
 });
 

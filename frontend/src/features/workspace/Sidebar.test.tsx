@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { AgentView, Api, RemoteWorkspaceView, TaskView } from "../../api/client";
+import { advance } from "../../testing/advance";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -14,6 +15,8 @@ import {
   sampleTree,
 } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
+
+afterEach(() => vi.useRealTimers());
 
 function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api, version?: string) {
   const handlers = {
@@ -268,9 +271,10 @@ const remoteApi = () => {
 };
 
 test("リモート接続の設定がオフなら、相手のタスクを出さず、問い合わせもしない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { api, remoteStatus, remoteTasks } = remoteApi();
   renderSidebar({}, api);
-  await new Promise((r) => setTimeout(r, 20));
+  await advance(20);
   expect(remoteStatus).not.toHaveBeenCalled();
   expect(remoteTasks).not.toHaveBeenCalled();
   expect(screen.queryByText("在庫の集計")).toBeNull();

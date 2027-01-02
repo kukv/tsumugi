@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { AgentStatus, AgentView, Api, TaskView, WorkspaceView } from "../api/client";
+import { advance } from "../testing/advance";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import {
@@ -23,6 +24,7 @@ import type { WindowFrame } from "./windowFrame";
 
 // 最後に見ていたものは localStorage に残るので、テストごとに消す
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.useRealTimers());
 afterEach(() => vi.restoreAllMocks());
 
 const sidebar = () => screen.getByRole("navigation", { name: "ワークスペースとタスク" });
@@ -298,6 +300,7 @@ test("ワークスペースを閉じるシートで止まるタスクを開く�
 });
 
 test("サイドバーの行のメニューの「名前を変える」で、そのタスクが開き、見出しが欄になってフォーカスが入る", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user } = await start();
   await user.click(button("コールバックを揃える のメニュー"));
   await user.click(button("名前を変更"));
@@ -306,7 +309,7 @@ test("サイドバーの行のメニューの「名前を変える」で、そ�
   expect(field).toHaveProperty("value", "コールバックを揃える");
   expect(screen.getByText("あなた ⇄ リード")).toBeTruthy();
   // 会話の入力欄がフォーカスを取る時間が過ぎても奪われない
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await advance(120);
   expect(document.activeElement).toBe(field);
 });
 
@@ -363,11 +366,12 @@ test.each(["{Enter}", "{Escape}"])(
 );
 
 test("名前の変更を外を押して終えたときは、押した先からフォーカスを奪わない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user } = await startRename();
   await user.click(button("右のパネル"));
 
   expect(await heading("fix-warden-login")).toBeTruthy();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await advance(120);
   expect(document.activeElement).toBe(button("右のパネル"));
 });
 
@@ -629,13 +633,14 @@ test("送信の返事を待つあいだに別の会話へ移って戻っても�
 });
 
 test("ツリーの取り直しに失敗しても、会話と書きかけの文は残る", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let broken = false;
   const { user, queryClient } = await start({ tree: () => (broken ? failing() : Promise.resolve(sampleTree)) });
   await user.keyboard("書きかけ");
   broken = true;
   await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
   // 失敗が画面に届くのは少し後
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  await advance(50);
 
   expect(queryClient.getQueryState(["tree"])?.status).toBe("error");
   expect(await composerValue("warden-tf")).toBe("書きかけ");
@@ -872,6 +877,7 @@ test("見ている会話を伝えられなくても、何も出さずに会話�
 });
 
 test("通知から開くと、別のワークスペースの会話に変わり、確認に移ったフォーカスは入力欄に奪われない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { open, scrollIntoView } = await startWithEvents();
 
   open(soloOther, soloOther.agents[0]);
@@ -882,7 +888,7 @@ test("通知から開くと、別のワークスペースの会話に変わり�
   await waitFor(() => expect(document.activeElement).toBe(card));
   expect(scrollIntoView).toHaveBeenCalledTimes(1);
   // 会話を開いたときに入力欄がフォーカスを取る時間が過ぎても奪われない
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await advance(120);
   expect(document.activeElement).toBe(card);
 });
 
