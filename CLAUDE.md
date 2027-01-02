@@ -38,7 +38,7 @@
 
 ## 絶対に守る原則
 
-詳細は `.claude/rules/*.md` に置かれ、編集対象に応じて自動ロードされる。ここでは絶対に外せない 4 原則だけ:
+詳細は `.claude/rules/*.md` に置かれ、Claude Code では編集対象に応じて自動ロードされる(Codex は `AGENTS.md` の手順で読む)。ここでは絶対に外せない 4 原則だけ:
 
 1. **層責務と依存方向**: main → app ← infra / domain は横断・逆方向の依存禁止
 2. **不在は型で表す**: 無いことが普通にある値は `T | undefined` で返す。無ければ困る検索は `NotFoundError` を投げる。`null` は JSON と React の境界でだけ使う
