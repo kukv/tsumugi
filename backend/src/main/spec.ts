@@ -59,7 +59,9 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
   const ai = a.choice.ai;
   const execs = ai === "openai" ? d.execs : undefined;
   const tail =
-    (execs !== undefined && w.sandbox ? execNote : "") + withPolicy(await readPolicy(w.dir, a.role, d, signal));
+    (ai === "openai" ? agentsNote : "") +
+    (execs !== undefined && w.sandbox ? execNote : "") +
+    withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const guard = a.role === "lead" ? leadGuard(t, d) : agentGuard(t, a, d, w.specReview);
   const tools = [
     ...roleTools(a, d.handlers(), w.specReview),
@@ -111,6 +113,10 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
     tools,
   };
 }
+
+// agentsNote はリポの決まりを自分で読ませる指示。Codex は、信頼しないものとして渡したリポの AGENTS.md を読み込まない(0.180.0 で確かめた)。
+const agentsNote =
+  "\n\nリポの `AGENTS.md` は自動では読み込まれません。worktree で作業する前に、その worktree のルートと、触るファイルまでの途中のフォルダに `AGENTS.md` があれば、読んで従ってください。";
 
 // execNote は ws_exec の使いどころの指示。道具ができる前に始めた会話には無いので、あれば使うように書く。
 const execNote =
