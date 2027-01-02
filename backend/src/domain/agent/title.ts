@@ -3,7 +3,7 @@ import { ValidationError } from "../errors";
 import { trimSpace } from "../strings";
 
 // 表示名の長さの上限(文字数)。
-const titleMaxLen = 101;
+const titleMaxLen = 100;
 
 // 制御文字(C0 と DEL と C1)。
 const control = /[\x00-\x1f\x7f-\x9f]/u;
