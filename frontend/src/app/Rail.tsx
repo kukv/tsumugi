@@ -31,7 +31,8 @@ export function Rail({ items, current, lowered, divided, onSelect, onSettings, r
       // 枠の余白の分だけ上下に伸ばす。右の縦の線は、会話の見出しの下の横線の高さ(余白 6px + 見出し 44px の下端の 1px)から窓の下端まで引く
       className={cx(
         "relative -my-1.5 flex w-[84px] shrink-0 flex-col items-center gap-1 pb-2.5",
-        divided && "after:pointer-events-none after:absolute after:top-[49px] after:right-0 after:bottom-0 after:w-px after:bg-line",
+        divided &&
+          "after:pointer-events-none after:absolute after:top-[49px] after:right-0 after:bottom-0 after:w-px after:bg-line",
         lowered ? "pt-[58px]" : "pt-[18px]",
       )}
     >
