@@ -22,7 +22,8 @@ export function AllowSendDialog({ peer, onClose }: Props) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            キャンセル
+            {/* 待つ間に押しても保存は続くので、取りやめの言葉にしない */}
+            {changing ? "閉じる" : "キャンセル"}
           </Button>
           <Button variant="primary" loading={changing} onClick={() => change.mutate(true, { onSuccess: onClose })}>
             許可する
@@ -38,6 +39,8 @@ export function AllowSendDialog({ peer, onClose }: Props) {
           でコマンドを動かせます。コマンドは、この PC で確認を出さずに動くことがあります。自分の PC
           だけを許可してください
         </p>
+        {/* 名前が同じ相手を取り違えないように、一覧の行と同じ形で出して見比べる */}
+        <p className="m-0 text-xs text-ink-sub">確認番号 {peer.number}</p>
         {change.isError && <ErrorText>{errorMessage(change.error)}</ErrorText>}
       </div>
     </Dialog>

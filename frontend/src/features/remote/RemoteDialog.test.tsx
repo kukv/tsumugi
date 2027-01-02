@@ -1032,6 +1032,11 @@ const sendLine = /^この PC への送信: /;
 const allowConfirm = () => screen.getByRole("dialog", { name: "送信の許可" });
 const allowShown = () => screen.queryByRole("dialog", { name: "送信の許可" });
 const inAllow = (name: string) => within(allowConfirm()).getByRole<HTMLButtonElement>("button", { name });
+// 見出しの × も読み上げは「閉じる」なので、文のあるボタンを引く
+const allowClose = () =>
+  within(allowConfirm())
+    .getAllByRole<HTMLButtonElement>("button", { name: "閉じる" })
+    .find((b) => b.textContent === "閉じる")!;
 const peerRow = async () => within(await region("相手の PC")).getByRole("listitem");
 const askAllow = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(within(await peerRow()).getByRole("button", { name: "許可する" }));
@@ -1071,6 +1076,43 @@ test.each([
   expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可しています");
 });
 
+test("同じ名前の相手が 2 台あっても、確かめに押した相手の確認番号を出し、その相手を許可する", async () => {
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(async () => {});
+  const second = { ...lostPeer, name: connectedPeer.name };
+  const { user } = open({ remoteStatus: async () => remembered(connectedPeer, second), setRemoteSend });
+  const [, other] = within(await region("相手の PC")).getAllByRole("listitem");
+  await user.click(within(other!).getByRole("button", { name: "許可する" }));
+  expect(within(allowConfirm()).getByText(`確認番号 ${second.number}`)).toBeTruthy();
+  expect(allowConfirm().textContent).not.toContain(connectedPeer.number);
+  await user.click(inAllow("許可する"));
+  expect(setRemoteSend.mock.calls).toEqual([[second.id, true]]);
+});
+
+test("許可の保存を待つ間は「閉じる」になり、閉じても許可は通る", async () => {
+  let resolve = () => {};
+  const setRemoteSend = vi.fn<Api["setRemoteSend"]>(
+    () =>
+      new Promise<void>((ok) => {
+        resolve = () => {
+          opened.set(accepting);
+          ok();
+        };
+      }),
+  );
+  const opened = openSending(connectedPeer, { setRemoteSend });
+  await askAllow(opened.user);
+  await opened.user.click(inAllow("許可する"));
+  await waitFor(() => expect(allowClose()).toBeTruthy());
+  expect(within(allowConfirm()).queryByRole("button", { name: "キャンセル" })).toBeNull();
+  await opened.user.click(allowClose());
+  await waitFor(() => expect(allowShown()).toBeNull());
+  expect(setRemoteSend).toHaveBeenCalledTimes(1);
+
+  await act(async () => resolve());
+  await waitFor(async () => expect(await sendButtons()).toEqual(["許可をやめる"]));
+  expect(within(await peerRow()).getByText(sendLine).textContent).toBe("この PC への送信: 許可しています");
+});
+
 test("許可をやめるときは確かめない", async () => {
   const { user, setRemoteSend } = openSending(accepting);
   await user.click(await stop());
@@ -1090,6 +1132,7 @@ test("許可できなければ理由を確かめの中に出し、状態を取�
   const reads = remoteStatus.mock.calls.length;
   await user.click(inAllow("許可する"));
   expect((await within(allowConfirm()).findByRole("alert")).textContent).toBe(reason);
+  expect(inAllow("キャンセル")).toBeTruthy();
   expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
   await user.click(inAllow("許可する"));
   expect(setRemoteSend).toHaveBeenCalledTimes(2);
@@ -1141,7 +1184,7 @@ test("許可を送っている間は、開き直しても二重に送らない",
   await askAllow(user);
   await user.click(inAllow("許可する"));
   await waitFor(() => expect(inAllow("許可する").disabled).toBe(true));
-  await user.click(inAllow("キャンセル"));
+  await user.click(allowClose());
   await askAllow(user);
   expect(inAllow("許可する").disabled).toBe(true);
   expect(setRemoteSend).toHaveBeenCalledTimes(1);
@@ -1252,7 +1295,7 @@ test("許可の失敗は、確かめを開いていれば中に出し、閉じ�
   expect(notice()).toBe("");
 
   await user.click(inAllow("許可する"));
-  await user.click(inAllow("キャンセル"));
+  await user.click(allowClose());
   await waitFor(() => expect(allowShown()).toBeNull());
   await fail();
   await waitFor(() => expect(notice()).toBe(sendFailure));
