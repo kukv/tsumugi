@@ -17,7 +17,7 @@ import { ActivityTracker } from "./activity";
 import { arr, type Obj, obj, str } from "./json";
 import { idleStopMs, type Launched } from "./launch";
 import { type Approval, appliedOf, approvalOf, type CatalogModel, contextOf, Transcript, turnEnd } from "./protocol";
-import { type AppServer, type RequestID, RpcError } from "./server";
+import { type AppServer, refusal, type RequestID, RpcError, ServerError, shownReason } from "./server";
 import { listModels, listSkills, readPlan, resumeThread, rewindTo, type Skill, startThread } from "./thread";
 import { callTool, recordName, toolResponse } from "./tools";
 
@@ -25,6 +25,9 @@ import { callTool, recordName, toolResponse } from "./tools";
 const applyTimeoutMs = 5000;
 // 会話を圧縮するコマンドの名前。
 const compactName = "compact";
+
+const errScope = "サンドボックスの範囲を変えられません";
+const errNoRecord = "会話の記録が見つかりません";
 
 // Launcher は、サンドボックスの範囲を scope にして守りを掛けた app-server を起こす。onSpawn には起こしたものを渡す。
 export type Launcher = (
@@ -51,6 +54,12 @@ export function commandsOf(skills: readonly Skill[]): command.Command[] {
     ...skills.map((s) => new command.Command({ name: s.name, description: s.description, argumentHint: "" })),
     new command.Command({ name: compactName, description: "会話を要約して短くします", argumentHint: "" }),
   ];
+}
+
+// targetOf は切り替える先の文。「既定」のものは書かない。
+function targetOf({ model: id, effort }: model.Choice): string {
+  if (id === undefined) return effort === "" ? "モデルを" : `エフォートを ${effort} に`;
+  return `モデルを ${id.toString()}${effort === "" ? " " : `（エフォートは ${effort}）`}に`;
 }
 
 // CodexProcess は 1 つの会話を動かす。サンドボックスの範囲が変わると app-server を起こし直すので、
@@ -195,7 +204,8 @@ export class CodexProcess implements Process {
         applyTimeoutMs,
       );
     } catch (cause) {
-      throw new ConflictError(`モデルを切り替えられません: ${errorText(cause)}`, { cause });
+      const advice = cause instanceof RpcError ? "別のモデルかエフォートを選んでください。" : "";
+      throw refusal(`${targetOf(choice)}切り替えられません`, cause, advice);
     }
     this.#choice = choice;
     this.#settings = {
@@ -206,6 +216,7 @@ export class CodexProcess implements Process {
 
   // sendUser は作業中ならそのターンに渡し、そうでなければ新しいターンを始める。
   // 圧縮の途中などで今は渡せないものは、ターンが終わってから渡す(待たずに返る)。
+  // 渡せなければ ConflictError。codex の出した文は入れない(溜めた発言なら、送った側の記録にも残るため)。
   async sendUser(
     text: string,
     images: readonly attachment.Attachment[],
@@ -225,7 +236,8 @@ export class CodexProcess implements Process {
       await this.#deliver();
     } catch (e) {
       this.#waiting = this.#waiting.filter((w) => w !== m);
-      throw e;
+      if (e instanceof ConflictError) throw e;
+      throw refusal("メッセージを送れません", e);
     }
   }
 
@@ -304,7 +316,11 @@ export class CodexProcess implements Process {
     this.#asks.clear();
     for (const a of asks) a.expire();
     this.#activities.clear();
-    if (!this.#stopped) this.#events.push({ kind: "error", at: new Date(), text: this.#current.server.reason() });
+    if (!this.#stopped) {
+      const err = this.#current.server.endError();
+      console.error("Codex が途中で終わりました", { err: err.message });
+      this.#events.push({ kind: "error", at: new Date(), text: shownReason(err) });
+    }
     this.#events.close();
     this.#finished.resolve();
   }
@@ -423,7 +439,7 @@ export class CodexProcess implements Process {
         if (this.#stopped) s.kill();
       });
     } catch (cause) {
-      throw new ConflictError(`サンドボックスの範囲を変えられません: ${errorText(cause)}`, { cause });
+      throw refusal(errScope, cause);
     } finally {
       this.#starting = undefined;
     }
@@ -446,9 +462,9 @@ export class CodexProcess implements Process {
       await old.server.stop(idleStopMs);
       await old.closed;
       await this.#openThread(this.#hasTurn ? this.#threadID : undefined);
-      if (this.#isLost) throw new Error("会話の記録が見つかりません");
+      if (this.#isLost) throw new ServerError(errNoRecord, errNoRecord);
     } catch (cause) {
-      const err = new ConflictError(`サンドボックスの範囲を変えられません: ${errorText(cause)}`, { cause });
+      const err = refusal(errScope, cause);
       if (!this.#stopped) this.#events.push({ kind: "error", at: new Date(), text: err.message });
       this.#stopped = true;
       void next.server.stop(idleStopMs);
@@ -534,7 +550,9 @@ export class CodexProcess implements Process {
     if (this.#waiting.length === 0) return;
     void this.#deliver().catch((e: unknown) => {
       if (this.#stopped || this.#current.server.ended) return;
-      const text = `送れなかったメッセージがあります。次に送信したときに届けます: ${errorText(e)}`;
+      console.error("溜めたメッセージを Codex に送れません", { err: errorText(e) });
+      const why = shownReason(e);
+      const text = `送れなかったメッセージがあります。次に送信したときに届けます${why === "" ? "" : `: ${why}`}`;
       this.#events.push({ kind: "error", at: new Date(), text });
     });
   }

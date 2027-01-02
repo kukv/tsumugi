@@ -192,14 +192,16 @@ describe("catalog", () => {
     expect(await adapter(codex).catalog(startOpts())).toBeUndefined();
   });
 
-  test("起動できなければ、理由を添えて断る", async () => {
+  test("起動できなければ、codex の出した文を含まない理由で断る", async () => {
     const codex = new FakeCodex();
     codex.on("initialize", () => {
-      throw new Refusal("config.toml が壊れています");
+      throw new Refusal(`config.toml が壊れています: token = "sk-secret"`);
     });
     const err = await failure(adapter(codex).catalog(startOpts()));
     expect(err).toBeInstanceOf(ConflictError);
-    expect(err?.message).toBe("いまの状態ではできません: Codex を起動できません: config.toml が壊れています");
+    expect(err?.message).toBe(
+      "いまの状態ではできません: Codex を起動できません: codex に要求を断られました。ターミナルで codex が起動するかを確かめてください。詳しい理由はログにあります",
+    );
   });
 
   test("返事が無いまま取り消されたら、どの段でも、止めて signal.reason を投げる", async () => {

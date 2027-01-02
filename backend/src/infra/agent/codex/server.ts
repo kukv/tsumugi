@@ -1,6 +1,6 @@
 // codex app-server 1 つと、標準入出力の JSON-RPC(1 行に 1 つの JSON)で話す。
 import { StringDecoder } from "node:string_decoder";
-import { errorText } from "../../../domain/errors";
+import { ConflictError, errorText } from "../../../domain/errors";
 import { trimSpace } from "../../../domain/strings";
 import type { GroupProcess } from "../../proc/proc";
 import { num, type Obj, obj, str } from "./json";
@@ -32,6 +32,23 @@ export class RpcError extends ServerError {
   constructor(message: string) {
     super(message, "codex に要求を断られました");
   }
+}
+
+const inLog = "詳しい理由はログにあります";
+
+// shownReason は、cause のうち画面と記録に出してよい理由。出せるものが無ければ空。codex の文はログにだけあることも添える。
+export function shownReason(cause: unknown): string {
+  if (cause instanceof ConflictError) return cause.message;
+  return cause instanceof ServerError ? `${cause.shown}。${inLog}` : "";
+}
+
+// refusal は、codex とのやり取りの失敗を、画面と記録に出してよい文の ConflictError にし、全文をログに残す。
+// what はできなかったこと、advice は利用者が次にすること(「。」で終える)。
+export function refusal(what: string, cause: unknown, advice = ""): ConflictError {
+  console.error(what, { err: errorText(cause) });
+  if (cause instanceof ConflictError) return new ConflictError(`${what}: ${cause.message}`, { cause });
+  const why = cause instanceof ServerError ? `: ${cause.shown}` : "";
+  return new ConflictError(`${what}${why}。${advice}${inLog}`, { cause });
 }
 
 // app-server から来る要求の番号。返事に同じ値を付ける。
@@ -89,7 +106,7 @@ export class AppServer {
     return this.#exited.promise;
   }
 
-  // 自分から終わった理由の文。終わってから読む。
+  // 自分から終わった理由の文。終わってから読む。codex の出した文が入るので、画面と記録には endError の shown を使う。
   reason(): string {
     if (this.#failure !== undefined) return `codex を起動できません: ${this.#failure}`;
     // 末尾だけを残したので、先頭で文字が欠けていることがある(壊れた文字は落とす)
@@ -103,7 +120,8 @@ export class AppServer {
     return `codex が終了しました（コード ${this.#p.exitCode ?? -1}）`;
   }
 
-  #endError(): ServerError {
+  // 自分から終わったことを表すエラー。終わってから読む。
+  endError(): ServerError {
     const shown = this.#failure === undefined ? this.#exitText() : "codex を実行できません";
     return new ServerError(this.reason(), shown);
   }
@@ -116,7 +134,7 @@ export class AppServer {
 
   // request は要求を送り、返事を待つ。断られたら RpcError、終わっているか上限を過ぎたら ServerError を投げる。
   async request(method: string, params: Obj, timeoutMs = defaultRequestTimeoutMs): Promise<Obj> {
-    if (this.#ended) throw this.#endError();
+    if (this.#ended) throw this.endError();
     const id = ++this.#lastID;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -196,7 +214,7 @@ export class AppServer {
   #end(): void {
     if (this.#ended) return;
     this.#ended = true;
-    for (const w of this.#waiters.values()) w.reject(this.#endError());
+    for (const w of this.#waiters.values()) w.reject(this.endError());
     this.#exited.resolve();
   }
 }

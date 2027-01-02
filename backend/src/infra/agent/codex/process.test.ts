@@ -27,6 +27,10 @@ const failure = (p: Promise<unknown>) => p.then(() => undefined).catch((e: unkno
 const choice = (name: string | undefined, effort: model.Effort = "") =>
   new model.Choice({ ai: "openai", model: name === undefined ? undefined : model.newID(name), effort });
 const resumed = { resume: newSessionID(threadID) };
+// codex の出す文には、利用者の config.toml の行がそのまま入ることがある
+const secret = `config.toml:3:1: だめ\n3 | experimental_bearer_token = "sk-secret"`;
+const hint = "詳しい理由はログにあります";
+const refused = `codex に要求を断られました。${hint}`;
 const textOf = (params: unknown) => str(obj((obj(params)["input"] as unknown[]).at(-1))["text"]);
 
 function scope(...writes: string[]): sandbox.Scope {
@@ -114,12 +118,29 @@ describe("送信", () => {
     await p.stop(1000);
   });
 
+  test("溜めた発言をあとで送れなければ、codex の出した文を含まない理由を記録に残す", async () => {
+    const { codex, p, it } = await start();
+    await p.sendUser("/compact", [], "m1");
+    await p.sendUser("次", [], "m2");
+    codex.on("turn/start", () => {
+      throw new Refusal(secret);
+    });
+    codex.last.end(codex.begin(codex.last));
+    const evs = await until(it, (e) => e.kind === "error");
+    expect(evs.at(-1)).toMatchObject({
+      text: `送れなかったメッセージがあります。次に送信したときに届けます: ${refused}`,
+    });
+    await p.stop(1000);
+  });
+
   test("断られたら投げ、次の送信で一緒に送らない", async () => {
     const { codex, p } = await start();
     codex.on("turn/start", () => {
-      throw new Refusal("だめ");
+      throw new Refusal(secret);
     });
-    expect((await failure(p.sendUser("1", [], "m1")))?.message).toBe("だめ");
+    const err = await failure(p.sendUser("1", [], "m1"));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err?.message).toBe(`いまの状態ではできません: メッセージを送れません: ${refused}`);
     codex.on("turn/start", () => ({ turn: { id: codex.begin(codex.last) } }));
     await p.sendUser("2", [], "m2");
     expect(codex.params("turn/start").map((x) => x["clientUserMessageId"])).toEqual(["m1", "m2"]);
@@ -408,11 +429,11 @@ describe("applySandbox", () => {
     const { codex, p } = await start({ sandbox: scope("/a") });
     await p.applySandbox(scope("/b"));
     codex.on("skills/extraRoots/set", () => {
-      throw new Refusal("だめ");
+      throw new Refusal(secret);
     });
     const err = await failure(p.sendUser("1", [], "m1"));
     expect(err).toBeInstanceOf(ConflictError);
-    expect(err?.message).toBe("いまの状態ではできません: サンドボックスの範囲を変えられません: だめ");
+    expect(err?.message).toBe(`いまの状態ではできません: サンドボックスの範囲を変えられません: ${refused}`);
     expect(codex.params("turn/start")).toEqual([]);
     codex.on("skills/extraRoots/set", () => ({}));
     await p.sendUser("2", [], "m2");
@@ -425,12 +446,12 @@ describe("applySandbox", () => {
     const { codex, p } = await start({ ...resumed, sandbox: scope("/a") });
     await p.applySandbox(scope("/b"));
     codex.on("thread/resume", () => {
-      throw new Refusal("だめ");
+      throw new Refusal(secret);
     });
     expect(await failure(p.sendUser("1", [], "m1"))).toBeInstanceOf(ConflictError);
     const evs = await drain(p);
     expect(evs).toMatchObject([
-      { kind: "error", text: "いまの状態ではできません: サンドボックスの範囲を変えられません: だめ" },
+      { kind: "error", text: `いまの状態ではできません: サンドボックスの範囲を変えられません: ${refused}` },
     ]);
     expect(codex.guards.every((g) => g.closed)).toBe(true);
   });
@@ -453,11 +474,19 @@ describe("モデルと使用量", () => {
   test("切り替えを断られたら ConflictError", async () => {
     const { codex, p } = await start();
     codex.on("thread/settings/update", () => {
-      throw new Refusal("知らないモデル");
+      throw new Refusal(secret);
     });
-    const err = await failure(p.applyChoice(choice("x")));
-    expect(err).toBeInstanceOf(ConflictError);
-    expect(err?.message).toBe("いまの状態ではできません: モデルを切り替えられません: 知らないモデル");
+    for (const [want, what] of [
+      [choice("x", "high"), "モデルを x（エフォートは high）に"],
+      [choice("x"), "モデルを x に"],
+      [choice(undefined, "high"), "エフォートを high に"],
+    ] as const) {
+      const err = await failure(p.applyChoice(want));
+      expect(err).toBeInstanceOf(ConflictError);
+      expect(err?.message).toBe(
+        `いまの状態ではできません: ${what}切り替えられません: codex に要求を断られました。別のモデルかエフォートを選んでください。${hint}`,
+      );
+    }
     await p.stop(1000);
   });
 
@@ -495,6 +524,16 @@ describe("モデルと使用量", () => {
 });
 
 describe("終わり", () => {
+  test("ターンの失敗の理由は、利用者が手を打てるよう、codex の文のまま残す", async () => {
+    const { codex, p, it } = await start();
+    await p.sendUser("1", [], "m1");
+    const message = "Your access token could not be refreshed. Please log out and sign in again.";
+    codex.last.end("turn-1", { status: "failed", error: { message } });
+    const evs = await until(it, (e) => e.kind === "turn_end");
+    expect(evs.at(-1)).toMatchObject({ isError: true, text: message });
+    await p.stop(1000);
+  });
+
   test("自分で止めたときは error を出さない", async () => {
     const { p } = await start();
     await p.stop(1000);
@@ -504,9 +543,9 @@ describe("終わり", () => {
 
   test("勝手に終わったら、理由を error に出して守りを片づける", async () => {
     const { codex, p } = await start();
-    codex.last.stderr.write("panic\n");
+    codex.last.stderr.write(secret);
     codex.last.exit(101);
-    expect(await drain(p)).toMatchObject([{ kind: "error", text: "codex が終了しました（コード 101）: panic" }]);
+    expect(await drain(p)).toMatchObject([{ kind: "error", text: `codex が終了しました（コード 101）。${hint}` }]);
     expect(codex.guards.map((g) => g.closed)).toEqual([true]);
   });
 

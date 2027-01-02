@@ -7,9 +7,12 @@ import { unavailable } from "./available";
 import type { OpenGuard } from "./guard";
 import { idleStopMs, launch, launchBare, type Spawner } from "./launch";
 import { CodexProcess, commandsOf } from "./process";
-import { type AppServer, ServerError } from "./server";
+import { type AppServer, refusal } from "./server";
 import { listModels, listSkills, readPlan, requireLogin } from "./thread";
 import { executable, requireMinVersion } from "./version";
+
+const cannotStart = (cause: unknown) =>
+  refusal("Codex を起動できません", cause, "ターミナルで codex が起動するかを確かめてください。");
 
 // CodexAdapter は codex を動かす。openGuard は起動ごとの守りを開く。bin は codex の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで差し替える。
@@ -47,12 +50,7 @@ export class CodexAdapter implements Adapter {
     } catch (cause) {
       signal?.throwIfAborted();
       if (cause instanceof ConflictError) throw cause;
-      console.error("Codex を起動できませんでした", { err: errorText(cause) });
-      const why = cause instanceof ServerError ? `: ${cause.shown}` : "";
-      throw new ConflictError(
-        `Codex を起動できません${why}。ターミナルで codex が起動するかを確かめてください。詳しい理由はログにあります`,
-        { cause },
-      );
+      throw cannotStart(cause);
     }
   }
 
@@ -77,7 +75,7 @@ export class CodexAdapter implements Adapter {
     } catch (cause) {
       signal?.throwIfAborted();
       if (cause instanceof ConflictError) throw cause;
-      throw new ConflictError(`Codex を起動できません: ${errorText(cause)}`, { cause });
+      throw cannotStart(cause);
     }
   }
 
