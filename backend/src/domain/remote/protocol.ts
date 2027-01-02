@@ -7,7 +7,7 @@ const knownOperations = ["tasks", "timeline", "send"] as const;
 export type Operation = (typeof knownOperations)[number];
 
 // この版が相手に許し、こちらからも頼む操作。
-export const operations: readonly Operation[] = ["tasks", "timeline"];
+export const operations: readonly Operation[] = ["tasks", "timeline", "send"];
 
 // denied は送信の許可が無い、unavailable はそのエージェントに送れない、uncertain は届いたか分からない
 // 知らない理由は failed(届いていない)と読まれるので、届いたかもしれない意味の理由を足すときは注意する

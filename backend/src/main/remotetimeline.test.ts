@@ -97,8 +97,8 @@ function flows(open: () => Promise<Net>) {
     // 操作を渡さず、compose の既定の値で組み立てる
     const { a, b, sa, sb, aId, bId, lines } = await connected(n, {}, talked);
     expect(parsed(lines).filter((m) => m["type"] === "hello")).toMatchObject([
-      { operations: ["tasks", "timeline"] },
-      { operations: ["tasks", "timeline"] },
+      { operations: ["tasks", "timeline", "send"] },
+      { operations: ["tasks", "timeline", "send"] },
     ]);
     expect((await b.status()).peers[0]?.canReadTimeline).toBe(true);
 

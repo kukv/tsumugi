@@ -204,7 +204,7 @@ describe("hello の operations", () => {
       type: "hello",
       protocols: remote.protocols,
       name: "あ".repeat(255),
-      operations: ["tasks", "timeline"] satisfies remote.Operation[],
+      operations: ["tasks", "timeline", "send"] satisfies remote.Operation[],
     });
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(1024);
   });
@@ -231,9 +231,8 @@ describe("相手に 1 通送る", () => {
     }
   });
 
-  // 許すのは画面と切り替えを入れる版から
-  test("この版は、相手に send を許さず、頼みもしない", () => {
-    expect(remote.operations).toEqual(["tasks", "timeline"]);
+  test("この版は、相手に send を許し、こちらからも頼む", () => {
+    expect(remote.operations).toEqual(["tasks", "timeline", "send"]);
   });
 
   test.each([

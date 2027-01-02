@@ -296,7 +296,7 @@ describe("つなぐ", () => {
     expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
       { type: "paired" },
       // 許可していないので、この PC の名前は渡さない
-      { type: "hello", protocols: [1], name: "", operations: ["tasks", "timeline"] },
+      { type: "hello", protocols: [1], name: "", operations: ["tasks", "timeline", "send"] },
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
@@ -3742,10 +3742,10 @@ const messages = (sent: readonly string[]) => sent.map((line) => JSON.parse(line
 const tasksOnly: readonly remote.Operation[] = ["tasks"];
 
 describe("相手の会話", () => {
-  test("この版の hello の操作は tasks と timeline", async () => {
+  test("この版の hello の操作は tasks と timeline と send", async () => {
     await connected();
     const hello = messages(lastLink().dialed.sent).find((m) => m.type === "hello");
-    expect(hello).toMatchObject({ operations: ["tasks", "timeline"] });
+    expect(hello).toMatchObject({ operations: ["tasks", "timeline", "send"] });
   });
 
   test("会話が届き、大きい会話は分かれて届いてもつながる", async () => {

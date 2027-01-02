@@ -673,7 +673,7 @@ test("addresses は、この PC の外から届く IPv4 だけを、つなぎ口
 test("一番膨らむ送信の頼みも、1 通の上限に収まる", () => {
   const worst = "\u0001";
   // 見える文字が 1 つも無い文は送れないので、最後の 1 文字だけを見える文字にする
-  const text = `${worst.repeat(remote.maxSendLength - 1)}a`;
+  const text = `${worst.repeat(remote.maxSendLength - 1)}😀`;
   const sendId = worst.repeat(64);
   expect(remote.isSend(text, sendId)).toBe(true);
   const request: remote.Message = {

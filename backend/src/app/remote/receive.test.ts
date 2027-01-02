@@ -23,7 +23,6 @@ import { Service } from "./service";
 
 const text = "届いた文の目印";
 const peerName = "書斎の PC の目印";
-const withSend: readonly remote.Operation[] = ["tasks", "timeline", "send"];
 
 let net: FakeNetwork;
 let clock: FakeClock;
@@ -52,7 +51,13 @@ afterEach(() => {
 
 type Catalog = ConstructorParameters<typeof Service>[0]["catalog"];
 
-function pc(host: string, name: string, catalog: Catalog, ops = withSend, repository = new MemoryRepository()) {
+function pc(
+  host: string,
+  name: string,
+  catalog: Catalog,
+  ops = remote.operations,
+  repository = new MemoryRepository(),
+) {
   const events = new Recorder();
   const service = new Service({
     catalog,
@@ -98,7 +103,7 @@ function catalogOf(env: Env): Catalog {
 // この PC(a)と、送ってくる相手(b)をつなぐ。allow が偽なら、送信は許していない
 async function setup(o: { allow?: boolean; operations?: readonly remote.Operation[] } = {}) {
   const env = newEnv("");
-  const a = pc("a", "この PC", catalogOf(env), o.operations ?? withSend);
+  const a = pc("a", "この PC", catalogOf(env), o.operations ?? remote.operations);
   const b = pc("b", peerName, new FakeCatalog());
   await a.service.issueCode();
   const code = remote.parseCode(a.service.status().code ?? "");
@@ -215,7 +220,7 @@ describe("相手からの送信", () => {
   });
 
   test("許可があっても、operations に send が無ければ unsupported", async () => {
-    const e = await setup({ operations: remote.operations });
+    const e = await setup({ operations: ["tasks", "timeline"] });
     expect(await e.send()).toBe("unsupported");
     expect(await e.messages()).toEqual([]);
   });
@@ -325,7 +330,7 @@ describe("つながる前に届いた送信", () => {
       address: undefined,
       acceptsSend: true,
     });
-    const a = pc("a", "この PC", catalogOf(env), withSend, repository);
+    const a = pc("a", "この PC", catalogOf(env), remote.operations, repository);
     await settle();
     const save = new Gate();
     repository.saveGate = save;

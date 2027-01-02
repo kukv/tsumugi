@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import * as remote from "../domain/remote/remote";
 import { gitT, hasGit, isolate, setup, timeout } from "../infra/git/helpers.test";
+import * as timelinetest from "../timelinetest/timelinetest";
 import {
   cannotListen,
   connected,
   dirs,
+  issue,
+  join,
   memory,
   type Net,
   type PC,
@@ -24,11 +26,9 @@ const conflict = (message: string) => ({
 });
 const invalid = { ok: false, error: { code: "validation" } };
 
-// 製品の operations にはまだ send が無いので、テストだけが足して渡す
-const sending: readonly remote.Operation[] = [...remote.operations, "send"];
-
 const text = "sent-marker";
 const sendId = "send-id-marker";
+const reply = "reply-marker";
 
 let logs: Mock<(...args: unknown[]) => void>[] = [];
 
@@ -62,7 +62,7 @@ async function arrived(pc: PC, agentId: string) {
 function flows(open: () => Promise<Net>) {
   test("許可すると 1 通送れて、相手の会話に 1 つ入り、送った PC が付く。許可する前とやめたあとは送れない", async () => {
     const n = await open();
-    const { a, b, sa, aId, bId, lines } = await connected(n, { a: sending, b: sending });
+    const { a, b, sa, aId, bId, lines } = await connected(n);
     const agentId = leadOf(sa.shown);
     const send = (id = sendId) => b.c.handlers.sendRemote({ peerId: aId, agentId, text, sendId: id });
     expect((await b.status()).peers[0]).toMatchObject({ canSend: true, acceptsSend: false });
@@ -83,6 +83,15 @@ function flows(open: () => Promise<Net>) {
     const seen = await b.c.handlers.remoteTimeline({ peerId: aId, agentId });
     if (!seen.ok) throw new Error(seen.error.message);
     expect(seen.value.items.filter((i) => i.text === text)).toMatchObject([{ via: "別の PC" }]);
+    // エージェントの返事が、送った側の会話に出る
+    a.cli.processes()[0]?.emit(timelinetest.event({ kind: "message", role: "assistant", text: reply }));
+    await a.messages.until("返事の記録", async () => {
+      const got = await a.c.handlers.timeline({ agentId });
+      return got.ok && got.value.some((i) => i.text === reply);
+    });
+    const answered = await b.c.handlers.remoteTimeline({ peerId: aId, agentId });
+    if (!answered.ok) throw new Error(answered.error.message);
+    expect(answered.value.items.map((i) => i.text)).toContain(reply);
 
     expect(await a.c.handlers.setRemoteSend({ id: bId, allow: false })).toMatchObject({ ok: true });
     expect((await a.status()).peers[0]?.acceptsSend).toBe(false);
@@ -96,13 +105,42 @@ function flows(open: () => Promise<Net>) {
     }
     expect(lines.length).toBeGreaterThan(0);
   }, 20_000);
+
+  test.each<[string, (a: PC, bId: string) => Promise<unknown>]>([
+    ["取り消し", (a, bId) => a.c.handlers.revokeRemote({ id: bId })],
+    ["鍵の再作成", (a) => a.c.handlers.renewRemoteKey(undefined)],
+  ])(
+    "%sの直後は 1 通も記録されず、つなぎ直しても、許可し直すまで送れない",
+    async (_, forget) => {
+      const n = await open();
+      const { a, b, sa, aId, bId } = await connected(n);
+      const agentId = leadOf(sa.shown);
+      const send = (peerId: string, id: string) => b.c.handlers.sendRemote({ peerId, agentId, text, sendId: id });
+      expect(await a.c.handlers.setRemoteSend({ id: bId, allow: true })).toMatchObject({ ok: true });
+      expect(await send(aId, "s1")).toEqual({ ok: true, value: "sent" });
+
+      expect(await forget(a, bId)).toMatchObject({ ok: true });
+      expect(await send(aId, "s2")).not.toEqual({ ok: true, value: "sent" });
+      await b.until((v) => v.peers.length === 0);
+      expect(await arrived(a, agentId)).toHaveLength(1);
+
+      await join(a, b, n.address, (await issue(a)).code);
+      const again = (await b.status()).peers[0]?.id ?? "";
+      expect((await a.status()).peers[0]?.acceptsSend).toBe(false);
+      expect(await send(again, "s3")).toEqual(
+        conflict("相手の PC で送信が許可されていません。相手の PC の「リモート接続」で許可してください"),
+      );
+      expect(await arrived(a, agentId)).toHaveLength(1);
+    },
+    30_000,
+  );
 }
 
 describe("偽の Transport", () => {
   flows(memory);
 
-  test("製品の operations では、許可があっても送れず、1 通も頼まない", async () => {
-    const { a, b, sa, aId, bId, lines } = await connected(await memory());
+  test("send の無い相手とは、許可があっても送れず、1 通も頼まない。一覧と会話は読める", async () => {
+    const { a, b, sa, aId, bId, lines } = await connected(await memory(), { a: ["tasks", "timeline"] });
     const agentId = leadOf(sa.shown);
     expect((await b.status()).peers[0]?.canSend).toBe(false);
     expect(await a.c.handlers.setRemoteSend({ id: bId, allow: true })).toMatchObject({ ok: true });
@@ -112,10 +150,12 @@ describe("偽の Transport", () => {
     );
     expect(lines.join("\n")).not.toContain(text);
     expect(await arrived(a, agentId)).toEqual([]);
+    expect(await b.c.handlers.remoteTasks({ peerId: aId })).toMatchObject({ ok: true });
+    expect(await b.c.handlers.remoteTimeline({ peerId: aId, agentId })).toMatchObject({ ok: true });
   }, 20_000);
 
   test("形の違う入力は validation、いない相手は conflict で断る", async () => {
-    const { a, b, sa, aId, lines } = await connected(await memory(), { a: sending, b: sending });
+    const { a, b, sa, aId, lines } = await connected(await memory());
     const params = { peerId: aId, agentId: leadOf(sa.shown), text, sendId };
     for (const wrong of [{ peerId: "x" }, { agentId: "" }, { text: " " }, { sendId: "" }]) {
       expect(await b.c.handlers.sendRemote({ ...params, ...wrong })).toMatchObject(invalid);
@@ -140,7 +180,7 @@ describe.skipIf(!hasGit)("受信の途中でクローズして削除する", () 
   // 宛先のエージェントに本物の worktree を作り、送信を許してつなぐ
   async function deletable() {
     isolate();
-    const k = await connected(await memory(), { a: sending, b: sending }, async (sa) => {
+    const k = await connected(await memory(), {}, async (sa) => {
       const m = sa.shown.agents[0];
       if (m === undefined) throw new Error("エージェントがいない");
       const repoDir = m.repoDir.toString();
