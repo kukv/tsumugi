@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, createRef, useState } from "react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentView, Api, RemoteWorkspaceView, TaskView, WorkspaceView } from "../../api/client";
 import type { Platform } from "../../app/platform";
+import { advance } from "../../testing/advance";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -20,6 +21,7 @@ import { stubScroll } from "../../testing/stubScroll";
 import { TaskList } from "./TaskList";
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.useRealTimers());
 
 type Props = ComponentProps<typeof TaskList>;
 
@@ -517,9 +519,10 @@ const remoteApi = () => {
 };
 
 test("リモート接続の設定がオフなら、相手のタスクを出さず、問い合わせもしない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { api, remoteStatus, remoteTasks } = remoteApi();
   renderList({}, { api });
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
   expect(remoteStatus).not.toHaveBeenCalled();
   expect(remoteTasks).not.toHaveBeenCalled();
   expect(screen.queryByText("在庫の集計")).toBeNull();

@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AgentView, Api, TaskView } from "../../api/client";
 import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
+import { advance } from "../../testing/advance";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleAgent, sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
@@ -12,6 +13,7 @@ import { useTree } from "../workspace/useTree";
 import { ConversationHeader } from "./ConversationHeader";
 
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
+afterEach(() => vi.useRealTimers());
 afterEach(() => act(clearNotice));
 
 // 会話の入力欄は無いことにする(フォーカスの行き先は Shell のテストで確かめる)
@@ -89,9 +91,10 @@ function rename(overrides: Partial<Api> = {}) {
 
 const field = () => screen.getByRole("textbox", { name: "タスク名" }) as HTMLInputElement;
 // API を呼ぶのは非同期なので、呼ばれるならここまでに呼ばれる
-const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+const settle = () => advance(50);
 
 test("欄に今の名前が全部選ばれて入り、書いて Enter で 1 回だけ名前を変える", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, onRenameEnd } = rename();
   expect(document.activeElement).toBe(field());
   expect(field().value).toBe("コールバックを揃える");
@@ -106,6 +109,7 @@ test("欄に今の名前が全部選ばれて入り、書いて Enter で 1 回�
 });
 
 test("外を押しても決まる", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, onRenameEnd } = rename();
 
   await user.keyboard("ログインの修正");
@@ -121,6 +125,7 @@ test.each([
   ["変えずに Enter", "{Enter}"],
   ["前後に空白を足しただけで Enter", "{End} {Enter}"],
 ])("%s では名前を変えずに終わる", async (_, keys) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, onRenameEnd } = rename();
 
   await user.keyboard(keys);
@@ -132,6 +137,7 @@ test.each([
 });
 
 test("窓がフォーカスを失っただけでは決めず、戻っても全部は選び直さないので、続きから書ける", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, onRenameEnd } = rename();
   await user.keyboard("ログイン");
 
@@ -153,6 +159,7 @@ test("名前は 100 文字までしか打てない", async () => {
 });
 
 test("空にして Enter なら、空の名前を渡す(作ったときのタスク名の表示に戻る)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask } = rename();
 
   await user.clear(field());
@@ -163,6 +170,7 @@ test("空にして Enter なら、空の名前を渡す(作ったときのタス
 });
 
 test("変換中の Enter では決まらず、Esc でもやめない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, onRenameEnd } = rename();
   await user.keyboard("ログイン");
 
@@ -179,6 +187,7 @@ test("変換中の Enter では決まらず、Esc でもやめない", async () 
 });
 
 test("書いている途中で見出しごと消えたら、名前を変えない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, renameTask, unmount } = rename();
   await user.keyboard("ログインの修正");
 

@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { type AgentStatus, ApiError, type PullRequestView } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useNotice } from "../../app/notice";
 import { useAgentEvents } from "../../app/useAgentEvents";
+import { advance } from "../../testing/advance";
 import { failing, fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -20,6 +21,8 @@ import {
   sampleTeamOutcome,
 } from "../../testing/samples";
 import { Outcomes } from "./Outcomes";
+
+afterEach(() => vi.useRealTimers());
 
 // 通知が出たかを見るための覗き窓
 function NoticeProbe() {
@@ -43,7 +46,7 @@ function fakeEvents() {
   const status = (agentId: string, value: AgentStatus) =>
     act(async () => {
       listeners.forEach((l) => l({ type: "status", agentId, status: value }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(1);
     });
   return { events, status };
 }
@@ -192,6 +195,7 @@ function failThenWait<T>(message: string, value: T) {
 }
 
 test("前の値が無いまま差分を取り直すあいだ、理由を出したままにし、読めたら消す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { fetch, settle } = failThenWait("git を読めません", sampleChanges);
   const { queryClient } = renderWithApi(<Outcomes rows={[sampleTeamOutcome, sampleOutcome]} />, {
     api: fakeApi({ changes: (id) => (id === sampleTeamAgent.id ? fetch() : Promise.resolve(sampleChanges)) }),
@@ -200,7 +204,7 @@ test("前の値が無いまま差分を取り直すあいだ、理由を出し�
 
   act(() => void queryClient.invalidateQueries({ queryKey: ["changes", sampleTeamAgent.id] }));
   await waitFor(() => expect(queryClient.isFetching()).toBe(1));
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
   expect(within(row("aurora")).getByText("差分を読めません")).toBeTruthy();
   // ほかのエージェントの行には出さない
   expect(within(row("warden-tf")).queryByText("差分を読めません")).toBeNull();
@@ -211,6 +215,7 @@ test("前の値が無いまま差分を取り直すあいだ、理由を出し�
 });
 
 test("前の値が無いまま PR を調べ直すあいだ、理由を出したままにし、調べられたら消す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { fetch, settle } = failThenWait(ghMessage, sampleNoPullRequest);
   const { queryClient } = renderWithApi(<Outcomes rows={[sampleTeamOutcome, sampleOutcome]} />, {
     api: fakeApi({ pullRequest: (id) => (id === sampleAgent.id ? fetch() : Promise.resolve(samplePullRequest)) }),
@@ -219,7 +224,7 @@ test("前の値が無いまま PR を調べ直すあいだ、理由を出した�
 
   act(() => void queryClient.invalidateQueries({ queryKey: ["pull-request", sampleAgent.id] }));
   await waitFor(() => expect(queryClient.isFetching()).toBe(1));
-  await act(() => new Promise((r) => setTimeout(r, 20)));
+  await advance(20);
   expect(within(row("warden-tf")).getByText(ghMessage)).toBeTruthy();
   expect(within(row("aurora")).queryByText(ghMessage)).toBeNull();
   expect(createButton("warden-tf")).toBeNull();
@@ -392,6 +397,7 @@ test("依頼したら「依頼済み」にして、もう押せない", async ()
 });
 
 test.each<AgentStatus>(["idle", "stopped"])("依頼のあと PR が無いまま %s になったら、また押せる", async (end) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { user, requestPullRequest, status } = await requestPullRequestOnce();
 
   await status(sampleAgent.id, "working");
@@ -425,6 +431,7 @@ test("リードの行は worktree ごとに出し、名前にリードの印を�
 });
 
 test("リードへの依頼は、押した行だけを依頼済みにし、リードのターンが終わったら外す。ほかの行の失敗の理由は残す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const requestPullRequest = vi.fn(async (_: string, worktree: string) => {
     if (worktree === "aurora") throw new ApiError("conflict", "頼めませんでした");
@@ -454,6 +461,7 @@ test("リードへの依頼は、押した行だけを依頼済みにし、リ�
 });
 
 test("依頼のあとの取り直しが終わる前にターンが終わっても、また押せる", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   // 1 回目は答え、依頼のあとの取り直しは答えない
   const pullRequest = vi
     .fn<() => Promise<PullRequestView>>()
@@ -467,6 +475,7 @@ test("依頼のあとの取り直しが終わる前にターンが終わって�
 });
 
 test("ほかのエージェントのターンが終わっても、依頼済みのまま", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { status } = await requestPullRequestOnce();
 
   await status("other", "idle");
@@ -489,6 +498,7 @@ test("依頼のあと PR が出たら、PR の行を出してボタンを消す"
 });
 
 test("欄を離れて戻っても「依頼済み」で、離れているあいだに終わっていれば、また押せる", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup();
   const { events, status } = fakeEvents();
   renderWithApi(<Panel />, { api: fakeApi({ pullRequest: async () => sampleNoPullRequest }), events });
@@ -507,6 +517,7 @@ test("欄を離れて戻っても「依頼済み」で、離れているあい�
 });
 
 test("依頼済みを外しても、その前の失敗の理由は戻らない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const requestPullRequest = vi
     .fn<() => Promise<void>>()
     .mockRejectedValueOnce(new ApiError("conflict", requestMessage))
