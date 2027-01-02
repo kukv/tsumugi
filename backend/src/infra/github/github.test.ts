@@ -207,7 +207,26 @@ describe("TestRunRetriesTimeout", () => {
     expect(runs()).toBe(2);
   });
 
-  unix("時間切れでない失敗は、やり直さない", async () => {
+  // gh が GitHub から応答を受け取れなかったときに出す文
+  const dialError = `Post "https://api.github.com/graphql": dial tcp 192.0.2.1:443: connect: operation timed out`;
+
+  unix("GitHub につながらなければ、やり直しの結果を返す", async () => {
+    const ran = path.join(tempDir(), "ran");
+    fakeGh(`if [ -e "${ran}" ]; then echo '[]'; else echo x > "${ran}"; echo '${dialError}' >&2; exit 1; fi`);
+    const got = await new GitHub(ghRun(5000)).pullRequests(appRepo(), name("fix-login"));
+    expect(got).toEqual([]);
+  });
+
+  unix("やり直してもつながらなければ、2 回でやめて gh の理由を残す", async () => {
+    const ran = path.join(tempDir(), "ran");
+    fakeGh(`echo x >> "${ran}"; echo '${dialError}' >&2; exit 1`);
+    const e = await rejection(new GitHub(ghRun(5000)).pullRequests(appRepo(), name("fix-login")));
+    expect(e).toBeInstanceOf(ConflictError);
+    expect((e as Error).message).toBe(`いまの状態ではできません: GitHub と通信できませんでした: ${dialError}`);
+    expect(readFileSync(ran, "utf8")).toBe("x\nx\n");
+  });
+
+  unix("GitHub が応答した失敗は、やり直さない", async () => {
     const ran = path.join(tempDir(), "ran");
     fakeGh(`echo x >> "${ran}"; echo "HTTP 502" >&2; exit 1`);
     const e = await rejection(new GitHub(ghRun(5000)).pullRequests(appRepo(), name("fix-login")));
