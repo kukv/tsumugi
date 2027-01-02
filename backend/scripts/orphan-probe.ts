@@ -2,7 +2,8 @@
 //   cd backend && bun scripts/orphan-probe.ts codex|claude    # CI が macOS と Windows で流す。サンドボックスの中では動かない
 // モデルの代わりに手元の偽の API が、決めたコマンドを 1 つ呼ばせる(ログインも利用枠も使わない)。ホームと設定の置き場所は一時フォルダに向ける。
 // コマンドの生死は、コマンドが書き足す印のファイルが伸びるかで見る(Windows の Git Bash の pid は OS のものと違うため)。
-// コマンドは止めの印のファイルを見るか lifeSec がたてば自分から終わる。ほかのプロセスにはシグナルを送らない。
+// コマンドは止めの印のファイルを見るか lifeSec がたてば自分から終わる。止めるのは、自分が起こした CLI とその子孫だけ。
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { CodexAdapter } from "../src/infra/agent/codex/adapter";
 import { newOpenGuard } from "../src/infra/agent/codex/guard";
+import { gitBash } from "../src/infra/agent/gitbash";
 import { type GroupOptions, type GroupProcess, run, spawnGroup } from "../src/infra/proc/proc";
 import { fakeApi as fakeClaude } from "./claude-import-probe-judge";
 import { type Call, fakeApi as fakeCodex, listen, log, modelNames } from "./codex-common";
@@ -24,19 +26,67 @@ const lifeSec = 120;
 // 止めたあとに、残っているかを見るまでの時間(ミリ秒)。
 const lateMs = 13_000;
 
-const stops = {
-  "stop(5000)": (p: Process) => p.stop(5000),
-  "stop(0)": (p: Process) => p.stop(0),
-  "kill()": async (p: Process) => p.kill(),
-} as const;
-type Stop = keyof typeof stops;
+type Stop = "stop(5000)" | "stop(30000)" | "試作";
 const commands = ["長いだけ", "SIGTERM を無視"] as const;
 const states = ["ターンの途中", "裏に残してターンが終わったあと"] as const;
 type Case = {
   readonly stop: Stop;
-  readonly command: (typeof commands)[number];
+  readonly command: (typeof commands)[number] | "なし";
   readonly state: (typeof states)[number];
 };
+
+// prototype は直し方の試作。CLI(root)の子孫だと確かめたものだけを止める。同期で、かかった内訳を返す。
+// macOS: root のグループを止めて(SIGSTOP)子孫が増えないようにし、親をたどって、子孫とそのグループを SIGKILL する。
+// Windows: taskkill /T の前に Git Bash の ps を控え、taskkill が止めたものの、Git Bash の中だけで分かる子孫も止める
+// (Git Bash の exec は途中のプロセスを挟んで終わるので、Windows の親子がそこで切れる)。
+function prototype(root: number): string {
+  const began = Date.now();
+  const lap = () => `${Date.now() - began}ms`;
+  if (!onWindows) {
+    process.kill(-root, "SIGSTOP");
+    const r = spawnSync("/bin/ps", ["-axo", "pid=,ppid=,pgid="], { encoding: "utf8", timeout: 2000 });
+    const rows = r.stdout.split("\n").map((l) => l.trim().split(/\s+/).map(Number));
+    const listed = lap();
+    const found = new Set([root]);
+    for (let n = 0; n !== found.size;) {
+      n = found.size;
+      for (const [pid = 0, ppid = 0] of rows) if (pid > 1 && found.has(ppid)) found.add(pid);
+    }
+    const targets = rows.flatMap(([pid = 0, , pgid = 0]) =>
+      !found.has(pid) || pid === root || pgid === root ? [] : [pid === pgid ? -pid : pid],
+    );
+    for (const t of [...targets, -root]) {
+      try {
+        process.kill(t, "SIGKILL");
+      } catch {
+        // もう居ない
+      }
+    }
+    return `一覧 ${listed} 全部 ${lap()} 対象 ${targets.join(",")}`;
+  }
+  const opts = { encoding: "utf8", timeout: 5000, windowsHide: true } as const;
+  const system = path.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
+  const ps = path.join(path.dirname(gitBash()), "..", "usr", "bin", "ps.exe");
+  const list = spawnSync(ps, ["-el"], opts);
+  const listed = lap();
+  const rows = (list.stdout ?? "").split(/\r?\n/).flatMap((l) => {
+    const m = /^\s*[A-Z]?\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s/.exec(l);
+    return m === null ? [] : [{ pid: Number(m[1]), ppid: Number(m[2]), win: Number(m[3]) }];
+  });
+  const killed = spawnSync(system, ["/T", "/F", "/PID", String(root)], opts);
+  const first = lap();
+  const wins = new Set([...`${killed.stdout}${killed.stderr}`.matchAll(/\d+/g)].map((m) => Number(m[0])));
+  wins.delete(process.pid);
+  const found = new Set(rows.filter((r) => wins.has(r.win)).map((r) => r.pid));
+  for (let n = 0; n !== found.size;) {
+    n = found.size;
+    for (const r of rows) if (r.ppid > 1 && found.has(r.ppid)) found.add(r.pid);
+  }
+  const rest = rows.filter((r) => found.has(r.pid) && !wins.has(r.win)).map((r) => r.win);
+  if (rest.length > 0) spawnSync(system, ["/T", "/F", ...rest.flatMap((w) => ["/PID", String(w)])], opts);
+  log.push(`ps -el:\n${list.stdout}${list.stderr}`, `taskkill:\n${killed.stdout}${killed.stderr}`);
+  return `一覧 ${listed} taskkill ${first} 全部 ${lap()} 対象 ${rest.join(",")}`;
+}
 
 // beat.sh <印のファイル> <止めの印> <ignore か plain>
 const beat = `[ "$3" = ignore ] && trap '' TERM HUP INT
@@ -262,13 +312,14 @@ async function one(name: string, base: string, c: Case, open: Opener): Promise<s
         if (e.kind === "turn_end") ended = true;
       }
     })();
-    await p.sendUser("CASE:beat", [], "");
+    await p.sendUser(c.command === "なし" ? "CASE:none" : "CASE:beat", [], "");
     const wantEnd = c.state !== "ターンの途中";
     const until = Date.now() + 45_000;
-    while (Date.now() < until && !(sizeOf(mark) > 0 && ended === wantEnd)) await Bun.sleep(100);
+    while (Date.now() < until && !((c.command === "なし" || sizeOf(mark) > 0) && ended === wantEnd))
+      await Bun.sleep(100);
 
     // コマンドが動いていて、状態も狙いどおりのときだけ数える
-    const isRunning = await growing(mark);
+    const isRunning = c.command === "なし" || (await growing(mark));
     const before = await processes();
     const root = agent.root();
     const tree = root === undefined ? [] : treeOf(before, root);
@@ -279,7 +330,9 @@ async function one(name: string, base: string, c: Case, open: Opener): Promise<s
 
     kills.length = 0;
     const at = Date.now();
-    await stops[c.stop](p);
+    let detail = "";
+    if (c.stop === "試作") detail = root === undefined ? "" : ` | ${prototype(root)}`;
+    else await p.stop(c.stop === "stop(5000)" ? 5000 : 30_000);
     const took = Date.now() - at;
     const soon = await growing(mark);
     await Bun.sleep(lateMs);
@@ -290,7 +343,7 @@ async function one(name: string, base: string, c: Case, open: Opener): Promise<s
     const left = tree.filter((t) => after.some((a) => a.pid === t.pid && tail(a) === tail(t)));
     out.push("  止めたあとに残ったもの:", ...left.map((r) => `    ${r.line}`));
     const how = kills.length === 0 ? "なし" : kills.join(",");
-    return `${title} | ${took}ms | kill: ${how} | 直後: ${soon ? "動いている" : "止まった"} | ${Math.round(lateMs / 1000)} 秒後: ${late ? "残った" : "残らない"} | 残ったプロセス ${left.length}`;
+    return `${title} | ${took}ms | kill: ${how} | 直後: ${soon ? "動いている" : "止まった"} | ${Math.round(lateMs / 1000)} 秒後: ${late ? "残った" : "残らない"} | 残ったプロセス ${left.length}${detail}`;
   } catch (e) {
     return `${title} | 無効(${String(e)})`;
   } finally {
@@ -301,12 +354,16 @@ async function one(name: string, base: string, c: Case, open: Opener): Promise<s
   }
 }
 
-const cases = states.flatMap((state) =>
-  commands.flatMap((command) => (Object.keys(stops) as Stop[]).map((stop): Case => ({ stop, command, state }))),
-);
-
 const target = process.argv[2];
 if (target !== "codex" && target !== "claude") throw new Error("codex か claude を渡してください");
+const cases: Case[] = [
+  ...(target === "codex"
+    ? [{ stop: "stop(5000)", command: "なし", state: "裏に残してターンが終わったあと" } as const]
+    : []),
+  ...(target === "codex" && onWindows ? (["stop(30000)", "試作"] as const) : (["試作"] as const)).flatMap((stop) =>
+    states.flatMap((state) => commands.map((command): Case => ({ stop, command, state }))),
+  ),
+];
 // macOS では、Codex のサンドボックスが書き込みを許す一時ディレクトリを避ける
 const parent = onWindows ? tmpdir() : path.join(homedir(), "Library", "Caches");
 const root = realpathSync.native(mkdtempSync(path.join(parent, "top-")));
@@ -320,7 +377,7 @@ const rows = await Promise.all(
     return got;
   }),
 );
-if (rows.flat().some((r) => r.includes("無効"))) console.log(`\n== 詳しい記録\n${log.join("\n").slice(-60_000)}`);
+if (rows.flat().some((r) => /無効|残った \|/.test(r))) console.log(`\n== 詳しい記録\n${log.join("\n").slice(-60_000)}`);
 console.log(`\n== 結果(${process.platform})\n${rows.flat().join("\n")}`);
 try {
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
