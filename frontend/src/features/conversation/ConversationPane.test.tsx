@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, useRef, useState } from "react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { advance } from "../../testing/advance";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -20,6 +21,8 @@ import {
 import { stubScroll } from "../../testing/stubScroll";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
+
+afterEach(() => vi.useRealTimers());
 
 // 書きかけの文と入力欄の ref は外側が持つ(本番では Shell)
 function Pane(props: Omit<ComponentProps<typeof ConversationPane>, "task" | "drafts" | "composerRef">) {
@@ -77,7 +80,7 @@ test("質問の項目は許可確認ではなく、答える欄で出す", async
 const composerName = "あなたとして warden-tf に送信";
 const composer = () => screen.getByRole("textbox", { name: composerName }) as HTMLTextAreaElement;
 // フォーカスを移すのは少し後なので、移すならここまでに移る
-const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
+const settle = () => advance(150);
 
 test("会話を開くと入力欄にフォーカスが移る", async () => {
   renderWithApi(<Pane agent={sampleAgent} />);
@@ -88,6 +91,7 @@ test.each([
   ["input", <input key="other" aria-label="ほかの欄" />],
   ["textarea", <textarea key="other" aria-label="ほかの欄" />],
 ])("ほかの入力欄(%s)にフォーカスがあるときは、会話を開いても奪わない", async (_, field) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   renderWithApi(
     <>
       {field}
@@ -103,6 +107,7 @@ test.each([
 test.each(["dialog", "alertdialog"])(
   "%s が開いているあいだは、会話を開いても入力欄へフォーカスを移さない",
   async (role) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithApi(
       <>
         <div role={role} aria-label="新しいタスク">

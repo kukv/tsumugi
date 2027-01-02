@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { errorMessage, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { ConnectionState } from "../../ui/ConnectionState";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorText } from "../../ui/ErrorText";
 import { useRenewRemoteKey } from "./useRemote";
@@ -70,7 +71,7 @@ export function RenewKeyDialog({ canRenew, broken, peers, onClose }: Props) {
                     <li key={peer.id} className="flex flex-col">
                       {/* 名前は相手が決めた文字で、切れ目が無いこともあるので、途中で折り返す */}
                       <span className="font-semibold break-words">{peer.name}</span>
-                      <span className="text-xs text-ink-sub">{peer.connected ? "接続中" : "切断中"}</span>
+                      <ConnectionState connected={peer.connected} />
                     </li>
                   ))}
                 </ul>

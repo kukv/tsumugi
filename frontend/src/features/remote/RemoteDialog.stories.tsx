@@ -86,6 +86,11 @@ const remembered = (...peers: (typeof sampleRemote)["peers"]) =>
 
 export const 接続中と切断中: Story = { decorators: [remembered(connectedPeer, lostPeer)] };
 
+// 長い名前(64 文字)は途中で切り、状態は名前の横に残る
+export const 長い名前の切断中: Story = {
+  decorators: [remembered({ ...lostPeer, name: "long-pc-name-".repeat(5).slice(0, 64) })],
+};
+
 export const 理由のある相手: Story = {
   decorators: [
     remembered({

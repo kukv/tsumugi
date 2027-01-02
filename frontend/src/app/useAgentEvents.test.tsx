@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { act, waitFor } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { ChangesView, ItemView, PullRequestView } from "../api/client";
+import { advance } from "../testing/advance";
 import { fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import { sampleChanges, samplePullRequest, sampleTimeline, sampleTree } from "../testing/samples";
@@ -9,6 +10,8 @@ import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { useApp } from "./AppProviders";
 import { queryKeys } from "./queryKeys";
 import { useAgentEvents } from "./useAgentEvents";
+
+afterEach(() => vi.useRealTimers());
 
 // 偽の ConnectAgentEvents。emit で購読者にイベントを流す
 function fakeEvents() {
@@ -97,6 +100,7 @@ function setup() {
 }
 
 test("agent:event で timeline を取り直す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { tree, emit, calls } = setup();
   await waitFor(() => expect(calls("a1")).toBe(1));
   await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
@@ -107,7 +111,7 @@ test("agent:event で timeline を取り直す", async () => {
   emit({ type: "event", agentId: "a1", kind: "message" });
 
   await waitFor(() => expect(calls("a1")).toBe(2));
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(calls("a1")).toBe(2);
   // ほかのエージェントの時系列とツリーは取り直さない
   expect(calls("a2")).toBe(1);
@@ -163,6 +167,7 @@ test("remote でリモート接続の状態を取り直し、ほかは取り直�
 });
 
 test("turn_end で差分と PR も取り直し、ほかの種類では取り直さない", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { emit, calls, changes, pullRequest } = setup();
   await waitFor(() => expect(calls("a1")).toBe(1));
   await waitFor(() => expect(pullRequest).toHaveBeenCalledTimes(2));
@@ -170,7 +175,7 @@ test("turn_end で差分と PR も取り直し、ほかの種類では取り直�
 
   emit({ type: "event", agentId: "a1", kind: "tool_result" });
   await waitFor(() => expect(calls("a1")).toBe(2));
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(changes).toHaveBeenCalledTimes(2);
   expect(pullRequest).toHaveBeenCalledTimes(2);
 
@@ -179,7 +184,7 @@ test("turn_end で差分と PR も取り直し、ほかの種類では取り直�
   emit({ type: "event", agentId: "a1", kind: "turn_end" });
   emit({ type: "event", agentId: "a1", kind: "turn_end" });
   await waitFor(() => expect(pullRequest).toHaveBeenCalledTimes(3));
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(calls("a1")).toBe(3);
   // 取り直すのは、ターンが終わったエージェントの分だけ
   expect(changes.mock.calls.slice(2)).toEqual([["a1", "w"]]);
@@ -198,12 +203,15 @@ test("agent:status で tree を取り直す", async () => {
 });
 
 test("agent:status で、そのエージェントの実際のモデルを取り直す", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { emit, appliedModel } = setup();
   await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(1));
   emit({ type: "status", agentId: "a2", status: "working" });
+  await advance(300);
+  expect(appliedModel).toHaveBeenCalledTimes(1);
   emit({ type: "status", agentId: "a1", status: "working" });
   await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(2));
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(appliedModel).toHaveBeenCalledTimes(2);
 });
 
@@ -220,6 +228,7 @@ test("task:changed で tree を取り直す", async () => {
 });
 
 test("open ではクエリを取り直さず、onOpen を呼ぶ", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { tree, emit, calls, onOpen } = setup();
   await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(calls("a1")).toBe(1));
@@ -227,7 +236,7 @@ test("open ではクエリを取り直さず、onOpen を呼ぶ", async () => {
   emit({ type: "open", taskId: "t1", agentId: "a1", requestId: "r1" });
 
   expect(onOpen).toHaveBeenCalledWith({ taskId: "t1", agentId: "a1", requestId: "r1" });
-  await act(() => new Promise((r) => setTimeout(r, 300)));
+  await advance(300);
   expect(tree).toHaveBeenCalledTimes(1);
   expect(calls("a1")).toBe(1);
 });
